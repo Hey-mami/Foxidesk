@@ -1,0 +1,14 @@
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+*.pfx
+*.pem
+*.key
+ids.json
+relay/foxidesk-relay
+relay/state/
+TestResults/
+*.log
