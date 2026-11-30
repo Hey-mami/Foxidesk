@@ -36,6 +36,8 @@ type Server struct {
 	connectIP    *ratelimit.Limiter // viewer connects per IP
 	connectID    *ratelimit.Limiter // viewer connects per target ID
 	concurrentIP *ratelimit.Counter // open connections per IP
+	newIDIP      *ratelimit.Limiter // new IDs per IP
+	newIDGlobal  *ratelimit.Limiter // new IDs overall (single key)
 
 	quit chan struct{} // closed by Shutdown
 	wg   sync.WaitGroup
@@ -64,6 +66,8 @@ func New(cfg Config, ident *certs.Identity, ids *idstore.Store, log *slog.Logger
 		connectIP:    ratelimit.New(cfg.ConnectPerIP, cfg.RateWindow),
 		connectID:    ratelimit.New(cfg.ConnectPerID, cfg.RateWindow),
 		concurrentIP: ratelimit.NewCounter(cfg.MaxConnsPerIP),
+		newIDIP:      ratelimit.New(cfg.NewIDPerIP, cfg.NewIDWindow),
+		newIDGlobal:  ratelimit.New(cfg.NewIDGlobal, cfg.NewIDWindow),
 		quit:         make(chan struct{}),
 		conns:        make(map[*conn]struct{}),
 		hosts:        make(map[string]*hostCtl),
@@ -210,6 +214,13 @@ func (s *Server) admit(raw net.Conn) {
 		s.mu.Unlock()
 		s.concurrentIP.Release(key)
 		_ = raw.Close()
+		return
+	}
+	if s.cfg.MaxConns > 0 && len(s.conns) >= s.cfg.MaxConns {
+		s.mu.Unlock()
+		s.concurrentIP.Release(key)
+		_ = raw.Close()
+		s.log.Warn("conn_rejected", "ip", ip, "code", "too_many_conns_total")
 		return
 	}
 	s.conns[c] = struct{}{}

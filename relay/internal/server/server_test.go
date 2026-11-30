@@ -66,6 +66,8 @@ func testConfig() Config {
 	c.MaxConnsPerIP = 1000
 	c.ConnectPerIP = 1000
 	c.ConnectPerID = 1000
+	c.NewIDPerIP = 1000
+	c.NewIDGlobal = 1000
 	return c
 }
 
@@ -706,5 +708,85 @@ func TestHandshakeTimeout(t *testing.T) {
 	_ = raw.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := raw.Read(make([]byte, 1)); err == nil || isTimeout(err) {
 		t.Fatalf("raw conn not closed: %v", err)
+	}
+}
+
+// registerExpectError runs §2.1 up to the proof and expects an error code.
+func (r *testRelay) registerExpectError(k *hostKey, code string) {
+	r.t.Helper()
+	c := r.dial()
+	c.send(map[string]any{"t": "register", "v": 1, "pub": base64.StdEncoding.EncodeToString(k.spki)})
+	ch := c.expect(proto.TypeChallenge)
+	n, _ := base64.StdEncoding.DecodeString(ch.N)
+	c.send(map[string]any{"t": "proof", "sig": base64.StdEncoding.EncodeToString(k.sign(r.t, n, r.pin))})
+	c.expectError(code)
+	c.expectClosed()
+}
+
+// S1-4: minting new IDs is rate limited per IP; known keys are not affected.
+func TestNewIDRateLimitPerIP(t *testing.T) {
+	cfg := testConfig()
+	cfg.NewIDPerIP = 2
+	r := startRelay(t, cfg, t.TempDir())
+	known := newHostKey(t)
+	ctl, id := r.register(known)
+	_ = ctl.c.Close()
+	r.register(newHostKey(t))
+	r.registerExpectError(newHostKey(t), proto.CodeRateLimited)
+	r.waitLog("handshake_failed", "new_id_rate_limited")
+	if n := r.srv.ids.Len(); n != 2 {
+		t.Fatalf("ids.json has %d entries, want 2", n)
+	}
+	// A host whose key already has an ID can always come back.
+	_, again := r.register(known)
+	if again != id {
+		t.Fatalf("known key got %s, want %s", again, id)
+	}
+}
+
+// S1-4: a global budget stops many addresses from growing ids.json quickly.
+func TestNewIDRateLimitGlobal(t *testing.T) {
+	cfg := testConfig()
+	cfg.NewIDGlobal = 1
+	r := startRelay(t, cfg, t.TempDir())
+	r.register(newHostKey(t))
+	r.registerExpectError(newHostKey(t), proto.CodeRateLimited)
+}
+
+// S1-4: total open connections are capped over all IPs (botnet / fd exhaustion).
+func TestGlobalConnectionCap(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxConns = 2
+	r := startRelay(t, cfg, t.TempDir())
+	r.dial()
+	r.dial()
+	if _, err := r.dialErr(); err == nil {
+		t.Fatal("3rd connection was accepted")
+	}
+	r.waitLog("conn_rejected", "too_many_conns_total")
+}
+
+// S1-4: client-controlled strings never reach the log (log injection,
+// content leakage). Only validated IDs/sids and fixed codes are logged.
+func TestUntrustedStringsAreNeverLogged(t *testing.T) {
+	r := startRelay(t, testConfig(), t.TempDir())
+	const marker = "EVIL-MARKER"
+	for _, m := range []map[string]any{
+		{"t": "connect", "v": 1, "id": marker + "\n{\"event\":\"forged\"}"},
+		{"t": "join", "v": 1, "sid": marker},
+		{"t": "register", "v": 1, "pub": marker},
+		{"t": marker, "v": 1},
+		{"t": "connect", "v": 2, "id": marker},
+	} {
+		c := r.dial()
+		c.send(m)
+		_, _ = c.recvErr()
+	}
+	c := r.dial()
+	c.sendRaw(`{"t":"connect","v":1,"id":"` + marker + strings.Repeat("x", 5000) + "\n")
+	r.waitLog("handshake_failed", "line_too_long")
+	r.waitLog("join_failed")
+	if strings.Contains(r.logs.String(), marker) || strings.Contains(r.logs.String(), "forged") {
+		t.Fatalf("untrusted input reached the log:\n%s", r.logs.String())
 	}
 }

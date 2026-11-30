@@ -145,6 +145,7 @@ public sealed class ViewerSession : IAsyncDisposable
                 case MessageType.Tiles:
                     RequireAccepted();
                     var tiles = Messages.DecodeTiles(p);
+                    Messages.ValidateJpegTiles(tiles); // kod çözücüye gitmeden önce boyut denetimi
                     CoreLog.Raise(TilesReceived, tiles, nameof(TilesReceived));
                     await _conn.SendAsync(MessageType.Ack, Messages.EncodeU32(tiles.FrameNo)).ConfigureAwait(false);
                     break;

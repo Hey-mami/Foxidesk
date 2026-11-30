@@ -77,6 +77,7 @@ internal sealed class RelayConnection : IAsyncDisposable
                     return true;
                 },
             };
+            TlsPolicy.Harden(opts);
             try
             {
                 await ssl.AuthenticateAsClientAsync(opts, ct).ConfigureAwait(false);

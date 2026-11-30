@@ -379,7 +379,7 @@ public sealed class EndToEndTests
         foreach (var (r, data) in update.Tiles)
         {
             for (int y = 0; y < r.Height; y++)
-                data.AsSpan(y * r.Width * 4, r.Width * 4).CopyTo(screen.AsSpan(((r.Y + y) * width + r.X) * 4));
+                data.AsSpan(RawEncoder.HeaderBytes + y * r.Width * 4, r.Width * 4).CopyTo(screen.AsSpan(((r.Y + y) * width + r.X) * 4));
         }
     }
 }

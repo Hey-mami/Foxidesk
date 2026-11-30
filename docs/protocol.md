@@ -33,6 +33,7 @@ R→H {"t":"registered","id":"482913075"}
 ```
 - `pub`: ECDSA P-256 açık anahtarı, **kanonik** SPKI DER (.NET `ExportSubjectPublicKeyInfo` ve Go bu biçimi üretir). Başka algoritma veya kanonik olmayan biçim → `bad_request`.
 - Geçersiz `proof` imzası → `bad_request`.
+- Yeni ID oluşturma sınırı aşılırsa (§2.4) → `rate_limited` (istemci geri çekilip yeniden dener).
 - İmzalanan veri: `ASCII("foxidesk-register-v1") || n (32 ham bayt) || relayPin (32 ham bayt, hex değil)`.
   - Hash: SHA-256. İmza biçimi: ASN.1 DER (Go `ecdsa.VerifyASN1`, .NET `DSASignatureFormat.Rfc3279DerSequence`).
 - ID: 9 haneli ondalık, ilk hane 1–9, `crypto/rand`. Relay `ids.json` içinde `id → hex(SHA-256(SPKI))` tutar. Aynı anahtar her zaman aynı ID'yi alır.
@@ -72,6 +73,9 @@ Bilinmeyen/süresi dolmuş sid → `{"t":"error","code":"bad_request"}`.
 | Bekleyen oturum zaman aşımı | 15 sn |
 | Eşleşmiş oturumda boşta kalma | 30 dk (her iki yönde de bayt yoksa) |
 | Host başına bekleyen viewer | 8 (aşılırsa `busy`) |
+| Toplam eşzamanlı bağlantı (tüm IP'ler) | 20 000 (aşılırsa TLS'ten önce sessizce kapatılır) |
+| IP başına **yeni ID** oluşturan kayıt | saatte 100 (aşılırsa `register` → `rate_limited`; ID'si olan anahtar etkilenmez) |
+| Toplam **yeni ID** (tüm IP'ler) | saatte 3 000 (aşılırsa `rate_limited`) |
 
 IP başına bağlantı hızı veya eşzamanlılık sınırı aşılırsa relay bağlantıyı **TLS'ten önce** sessizce kapatır (saldırgana ucuz cevap vermemek için). IPv6'da bu sınırlar /64 bloğu başına sayılır.
 
@@ -100,7 +104,7 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x01 | HELLO | ↔ | JSON `{"v":1,"name":"Ali","role":"viewer"\|"host","caps":{"codecs":["jpeg-tiles"],"keyboard":["scancode","unicode"]}}` |
 | 0x02 | CONSENT | H→V | JSON `{"accepted":true,"perms":{"view":true,"control":true,"clipboard":false},"reason":null}` |
 | 0x10 | SCREEN_INFO | H→V | JSON `{"monitors":[{"index":0,"name":"DISPLAY1","x":0,"y":0,"w":1920,"h":1080,"primary":true}],"active":0}` |
-| 0x11 | TILES | H→V | ikili: `u32 frameNo, u16 screenW, u16 screenH, u16 count`, sonra her karo: `u16 x, u16 y, u16 w, u16 h, u32 len, len bayt JPEG` |
+| 0x11 | TILES | H→V | ikili: `u32 frameNo, u16 screenW, u16 screenH, u16 count`, sonra her karo: `u16 x, u16 y, u16 w, u16 h, u32 len, len bayt JPEG`. JPEG Huffman temel/genişletilmiş/aşamalı (SOF0/1/2) olmalı ve SOF'taki boyut karonun `w×h` değerine **eşit** olmalı; değilse viewer protokol ihlali sayıp kapatır |
 | 0x12 | CURSOR | H→V | ikili: `i32 x, i32 y, u8 visible, u8 hasShape`, hasShape=1 ise: `u16 w, u16 h, u16 hotX, u16 hotY, u32 len, len bayt BGRA32 (w*h*4)` |
 | 0x13 | ACK | V→H | `u32 frameNo` |
 | 0x14 | SELECT_MONITOR | V→H | JSON `{"index":1}` |

@@ -69,6 +69,14 @@ func (s *Server) handleRegister(c *conn, m *proto.Message) {
 		return
 	}
 
+	if _, known := s.ids.Lookup(keyHash); !known {
+		// Per-IP first, so one address cannot drain the global budget alone.
+		if !s.newIDIP.Allow(c.key) || !s.newIDGlobal.Allow("") {
+			c.sendError(proto.CodeRateLimited)
+			s.log.Warn("handshake_failed", "ip", c.ip, "code", "new_id_rate_limited")
+			return
+		}
+	}
 	id, created, err := s.ids.Assign(keyHash)
 	if err != nil {
 		if errors.Is(err, idstore.ErrFull) {

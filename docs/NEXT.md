@@ -17,3 +17,4 @@
 - Yönetici olarak çalışan pencerelere girdi gitmez (Faz 5'te çözülecek).
 - Win / Alt+Tab viewer makinesinde kalır (düşük seviye kanca yok).
 - Denetim logu dosya izinleri kurulum paketinde (Faz 8) ayarlanacak.
+- **Güvenlik (S1-4):** açık bulgular `docs/threat-model.md` §5'te. En önemlisi **B-1**: 6 haneli güvenlik kodu, ilk bağlantıda kötü niyetli relay'e karşı yetersiz (protokol kararı gerekiyor). Viewer panosu otomatik paylaşılıyor (W-1, Windows geliştiricisi).

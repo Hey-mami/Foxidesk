@@ -82,14 +82,29 @@ internal sealed class FakeCapturer : IScreenCapturer
     public void Dispose() => _owner.CapturerDisposed = true;
 }
 
-/// <summary>JPEG yerine dikdörtgenin ham BGRA baytlarını döner (doğrulaması kolay).</summary>
+/// <summary>
+/// JPEG yerine: en küçük geçerli JPEG başlığı (SOI + SOF0, karo boyutuyla) ve ardından dikdörtgenin ham BGRA
+/// baytları. Viewer başlık boyutunu denetlediği için başlık gerçek olmalı; gövde doğrulaması kolay kalır.
+/// </summary>
 internal sealed class RawEncoder : IImageEncoder
 {
+    public const int HeaderBytes = 15;
+
+    public static byte[] Header(int width, int height) =>
+    [
+        0xFF, 0xD8,                         // SOI
+        0xFF, 0xC0, 0x00, 0x0B, 0x08,       // SOF0, uzunluk 11, 8 bit
+        (byte)(height >> 8), (byte)height,
+        (byte)(width >> 8), (byte)width,
+        0x01, 0x01, 0x11, 0x00,             // 1 bileşen
+    ];
+
     public byte[] EncodeJpeg(ReadOnlySpan<byte> bgra, int stride, PixelRect rect, int quality)
     {
-        var result = new byte[rect.Width * rect.Height * 4];
+        var result = new byte[HeaderBytes + rect.Width * rect.Height * 4];
+        Header(rect.Width, rect.Height).CopyTo(result, 0);
         for (int y = 0; y < rect.Height; y++)
-            bgra.Slice((rect.Y + y) * stride + rect.X * 4, rect.Width * 4).CopyTo(result.AsSpan(y * rect.Width * 4));
+            bgra.Slice((rect.Y + y) * stride + rect.X * 4, rect.Width * 4).CopyTo(result.AsSpan(HeaderBytes + y * rect.Width * 4));
         return result;
     }
 }

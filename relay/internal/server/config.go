@@ -31,6 +31,20 @@ type Config struct {
 	MaxConnsPerIP int
 	// MaxPendingPerHost caps waiting viewers per host; beyond it viewers get "busy".
 	MaxPendingPerHost int
+
+	// MaxConns caps open connections over all IPs. Per-IP limits alone do not
+	// stop a botnet from exhausting file descriptors and goroutines. Over-limit
+	// connections are closed before TLS, like the per-IP limits.
+	MaxConns int
+	// NewIDWindow is the window of the two new-ID limits below.
+	NewIDWindow time.Duration
+	// NewIDPerIP: registrations that mint a NEW ID per IP (or IPv6 /64) per
+	// window. Known keys re-registering are never limited by this.
+	NewIDPerIP int
+	// NewIDGlobal: new IDs minted per window over all IPs. Every new ID
+	// rewrites ids.json and uses a slot of the ID store, so an attacker with
+	// many addresses must not be able to grow it quickly.
+	NewIDGlobal int
 }
 
 // DefaultConfig returns the production values from docs/protocol.md.
@@ -48,6 +62,10 @@ func DefaultConfig() Config {
 		ConnectPerID:      5,
 		MaxConnsPerIP:     50,
 		MaxPendingPerHost: 8,
+		MaxConns:          20_000,
+		NewIDWindow:       time.Hour,
+		NewIDPerIP:        100,
+		NewIDGlobal:       3_000,
 	}
 }
 

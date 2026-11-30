@@ -174,6 +174,21 @@ internal static class Messages
         return new TileUpdate(frameNo, w, h, tiles);
     }
 
+    /// <summary>
+    /// "jpeg-tiles" kodeği için: her karo desteklenen bir JPEG olmalı ve başlığındaki boyut karo dikdörtgeniyle
+    /// birebir aynı olmalı. Aksi hâlde <see cref="ProtocolException"/> (viewer bağlantıyı kapatır).
+    /// </summary>
+    public static void ValidateJpegTiles(TileUpdate u)
+    {
+        foreach (var (rect, jpeg) in u.Tiles)
+        {
+            if (!JpegHeader.TryReadFrameSize(jpeg, out int w, out int h))
+                throw new ProtocolException("TILES karosu geçerli bir JPEG değil.");
+            if (w != rect.Width || h != rect.Height)
+                throw new ProtocolException("TILES karosunun JPEG boyutu dikdörtgenle uyuşmuyor.");
+        }
+    }
+
     // ── CURSOR ───────────────────────────────────────────────────────────────
     public static byte[] EncodeCursor(CursorState c)
     {

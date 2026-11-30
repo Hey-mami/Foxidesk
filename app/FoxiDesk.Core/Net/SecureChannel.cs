@@ -1,5 +1,6 @@
 using System.Net.Security;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using FoxiDesk.Core.Identity;
 
@@ -62,6 +63,7 @@ internal static class SecureChannel
                 return true;
             },
         };
+        TlsPolicy.Harden(opts);
         try
         {
             await ssl.AuthenticateAsClientAsync(opts, ct).ConfigureAwait(false);
@@ -79,11 +81,12 @@ internal static class SecureChannel
             throw;
         }
 
-        if (peer is null)
+        if (peer is null || !MatchesRemoteCertificate(ssl, peer))
         {
             await ssl.DisposeAsync().ConfigureAwait(false);
             throw new RelayException("tls", "Karşı tarafın sertifikası alınamadı.");
         }
+        // TOFU kaydı yalnızca el sıkışması başarıyla bittikten ve kullanılan sertifika doğrulandıktan sonra.
         if (firstUse)
             knownHosts.Trust(targetId, peer);
         return new SecureChannelResult(ssl, peer, Identity.SecurityCode.Compute(identity.SpkiSha256, peer));
@@ -109,6 +112,7 @@ internal static class SecureChannel
                 return peer is not null;
             },
         };
+        TlsPolicy.Harden(opts);
         try
         {
             await ssl.AuthenticateAsServerAsync(opts, ct).ConfigureAwait(false);
@@ -123,12 +127,25 @@ internal static class SecureChannel
             await ssl.DisposeAsync().ConfigureAwait(false);
             throw;
         }
-        if (peer is null)
+        if (peer is null || !MatchesRemoteCertificate(ssl, peer))
         {
             await ssl.DisposeAsync().ConfigureAwait(false);
             throw new RelayException("tls", "Viewer sertifikası alınamadı.");
         }
         return new SecureChannelResult(ssl, peer, Identity.SecurityCode.Compute(identity.SpkiSha256, peer));
+    }
+
+    /// <summary>
+    /// Derinlemesine savunma: geri çağırmada görülen anahtar, el sıkışması bittikten sonra
+    /// <see cref="SslStream.RemoteCertificate"/>'teki (gerçekten kullanılan) sertifikanınkiyle aynı olmalı.
+    /// Güvenlik kodu ve TOFU yalnızca bu değerden hesaplanır.
+    /// </summary>
+    internal static bool MatchesRemoteCertificate(SslStream ssl, byte[] seen)
+    {
+        if (ssl.RemoteCertificate is not { } remote)
+            return false;
+        var actual = Spki.Sha256IfP256(remote);
+        return actual is not null && CryptographicOperations.FixedTimeEquals(actual, seen);
     }
 
     public static SslStreamCertificateContext CreateServerContext(IDeviceIdentity identity) =>
