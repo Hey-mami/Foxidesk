@@ -15,8 +15,18 @@ internal static class CoreLog
     {
         string line = ex is null ? what : $"{what}: {ex.GetType().Name}";
         Trace.TraceWarning(line);
-        try { Message?.Invoke(line); }
+        // Dinleyiciye (testler/uygulama logu) istisna zinciri de verilir: tür + mesaj, içerik değil.
+        string detail = ex is null ? line : $"{line} | {Describe(ex)}";
+        try { Message?.Invoke(detail); }
         catch (Exception) { /* dinleyici hatası günlüğü bozamaz */ }
+    }
+
+    private static string Describe(Exception ex)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (Exception? e = ex; e is not null && sb.Length < 2000; e = e.InnerException)
+            sb.Append(e.GetType().Name).Append(" (0x").Append(e.HResult.ToString("X8")).Append("): ").Append(e.Message).Append(" <- ");
+        return sb.ToString();
     }
 
     /// <summary>Olay işleyicilerini çağırır; işleyici istisnası çağıran döngüyü öldürmez.</summary>

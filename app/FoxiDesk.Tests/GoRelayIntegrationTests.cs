@@ -24,8 +24,29 @@ public sealed class GoRelayIntegrationTests
         await using var agent = new HostAgent(relay.Endpoint, hostId, platform, audit) { Timings = TestTimings.Fast };
         using var cts = new CancellationTokenSource();
         var assigned = Wait.ForEventAsync<string>(a => agent.IdAssigned += a, 20_000);
-        var run = agent.RunAsync(cts.Token);
-        var id = await assigned;
+        var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void OnLog(string m) => logs.Enqueue($"{DateTime.UtcNow:HH:mm:ss.fff} {m}");
+        FoxiDesk.Core.Diagnostics.CoreLog.Message += OnLog;
+        try
+        {
+            agent.StatusChanged += st => OnLog("status " + st);
+            var run = agent.RunAsync(cts.Token);
+            string id;
+            try { id = await assigned; }
+            catch (TimeoutException)
+            {
+                Assert.Fail("Host 20 sn içinde ID alamadı.\nCore logları:\n" + string.Join("\n", logs)
+                            + "\nRelay çıktısı:\n" + relay.Output);
+                return;
+            }
+            await RunSessionAsync(relay, agent, platform, hostId, viewerId, id, cts, run);
+        }
+        finally { FoxiDesk.Core.Diagnostics.CoreLog.Message -= OnLog; }
+    }
+
+    private static async Task RunSessionAsync(GoRelay relay, HostAgent agent, FakePlatform platform,
+        SoftwareDeviceIdentity hostId, SoftwareDeviceIdentity viewerId, string id, CancellationTokenSource cts, Task run)
+    {
         Assert.Matches("^[1-9][0-9]{8}$", id);
 
         await using var v = await ViewerConnector.ConnectAsync(relay.Endpoint, viewerId, id, "Ali",
