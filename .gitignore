@@ -12,3 +12,4 @@ relay/foxidesk-relay
 relay/state/
 TestResults/
 *.log
+.claude/
