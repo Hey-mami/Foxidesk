@@ -4,6 +4,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>FoxiDesk.Windows</RootNamespace>
+    <!-- Paketleme (S1-1): `dotnet publish -r win-x64` ile normal derleme aynı kilit dosyasını üretsin. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
     <!-- ADR-006: onaylı paket; yalnızca derleme zamanı kaynak üreteci (çalışma zamanı bağımlılığı yok). -->

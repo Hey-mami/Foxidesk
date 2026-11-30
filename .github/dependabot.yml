@@ -1,0 +1,25 @@
+# Dependabot (S1-1): haftalık sürüm güncelleme önerileri.
+# Not: Yeni bağımlılık eklemek ADR + onay ister (ADR-006); bu dosya yalnızca mevcut
+# bağımlılıkların ve CI eylemlerinin sürümlerini günceller.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: gomod
+    directory: /relay
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

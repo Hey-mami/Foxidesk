@@ -6,6 +6,8 @@
     <RootNamespace>FoxiDesk.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Paketleme (S1-1): `dotnet publish -r win-x64` ile normal derleme aynı kilit dosyasını üretsin. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <!-- LibraryImport (birkaç user32 çağrısı) kaynak üreteci için gerekli. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

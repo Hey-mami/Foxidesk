@@ -1,33 +1,175 @@
+# FoxiDesk CI (S1-1)
+# - Her iş en az yetkiyle çalışır (contents: read).
+# - Üçüncü taraf eylemler tam commit SHA'sına sabitlenir (yorumda sürüm etiketi);
+#   güncellemeleri Dependabot önerir (.github/dependabot.yml).
+# - Windows dakikaları özel repolarda 2x sayılır: iş akışı yalnızca PR'larda ve
+#   main / faz/** dallarına push'ta çalışır.
 name: ci
+
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main, 'faz/**']
   pull_request:
-permissions: { contents: read }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # PR'da yeni commit gelince eski koşuyu iptal et; dal push'larında her koşu tamamlansın.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
 jobs:
   go:
+    name: go (relay)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: relay
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version-file: relay/go.mod }
-      - run: go vet ./...
-        working-directory: relay
-      - run: go test -race ./...
-        working-directory: relay
-  dotnet-core:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache-dependency-path: relay/go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: go test -race
+        run: go test -race ./...
+      - name: govulncheck
+        # Geliştirme aracıdır, relay bağımlılığı değildir (go.mod'a girmez).
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Fuzz duman testi (FuzzHandshakeLine, 30 sn)
+        run: go test -run '^$' -fuzz '^FuzzHandshakeLine$' -fuzztime 30s ./internal/proto
+      - name: Fuzz hatası girdisini sakla
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failure
+          path: relay/internal/proto/testdata/fuzz
+          if-no-files-found: ignore
+          retention-days: 14
+
+  dotnet-linux:
+    name: dotnet (linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { global-json-file: global.json }
-      - run: dotnet build FoxiDesk.sln -c Release
-      - run: dotnet test app/FoxiDesk.Tests -c Release --no-build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # GoRelayIntegrationTests gerçek relay'i `go build` ile derler.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache-dependency-path: relay/go.mod
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore (kilit dosyası kipi)
+        run: dotnet restore FoxiDesk.sln --locked-mode
+      - name: Build
+        run: dotnet build FoxiDesk.sln -c Release --no-restore
+      - name: Test
+        run: dotnet test app/FoxiDesk.Tests -c Release --no-build
+      - name: NuGet zafiyet taraması
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet list FoxiDesk.sln package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          # `dotnet list package --vulnerable` zafiyet bulsa da 0 döner; çıktıyı denetliyoruz.
+          if grep -qi "has the following vulnerable packages" vulnerable.txt; then
+            echo "::error::Zafiyetli NuGet paketi bulundu (yukarıdaki listeye bakın)."
+            exit 1
+          fi
+
   windows:
-    if: github.event_name == 'pull_request'
+    name: windows
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { global-json-file: global.json }
-      - run: dotnet build FoxiDesk.sln -c Release
-      - run: dotnet test app/FoxiDesk.Tests -c Release --no-build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache-dependency-path: relay/go.mod
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore (kilit dosyası kipi)
+        run: dotnet restore FoxiDesk.sln --locked-mode
+      - name: Build
+        run: dotnet build FoxiDesk.sln -c Release --no-restore
+      # Çözümdeki tüm test projeleri (S1-2'nin FoxiDesk.Windows.Tests'i dahil) otomatik çalışır.
+      - name: Test (çözümdeki tüm test projeleri)
+        run: dotnet test FoxiDesk.sln -c Release --no-build
+
+  release-artifacts:
+    name: release artifacts
+    needs: [go, dotnet-linux, windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache-dependency-path: relay/go.mod
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: FoxiDesk.App tek dosya (win-x64, self-contained)
+        run: >-
+          dotnet publish app/FoxiDesk.App -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:RestoreLockedMode=true
+          -o out/app
+      - name: App SHA256SUMS
+        working-directory: out/app
+        run: |
+          sha256sum -- *.exe *.pdb > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Relay ikilileri (linux-amd64, windows-amd64)
+        working-directory: relay
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p ../out/relay
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../out/relay/foxidesk-relay-linux-amd64 .
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../out/relay/foxidesk-relay-windows-amd64.exe .
+      - name: Relay SHA256SUMS
+        working-directory: out/relay
+        run: |
+          sha256sum -- foxidesk-relay-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FoxiDesk-win-x64
+          path: out/app/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: foxidesk-relay
+          path: out/relay/
+          if-no-files-found: error
+          retention-days: 14
