@@ -1,0 +1,531 @@
+using System.Text;
+using System.Threading.Channels;
+using FoxiDesk.Core.Diagnostics;
+using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Protocol;
+using FoxiDesk.Core.Screen;
+
+namespace FoxiDesk.Core.Session;
+
+/// <summary>
+/// Host tarafında tek bir oturum (docs/protocol.md §4.1): HELLO → onay → CONSENT → SCREEN_INFO → TILES/CURSOR.
+/// Yakalama ayrı bir iş parçacığında çalışır; geri basınç için en fazla <see cref="Timings.MaxUnackedFrames"/>
+/// onaylanmamış TILES karesi tutulur ve beklerken değişen bölgeler <see cref="DirtyTileMap"/>'te birikir.
+/// İzinsiz gelen INPUT_* / CLIPBOARD mesajları yok sayılır.
+/// </summary>
+internal sealed class HostSession
+{
+    private readonly PeerConnection _conn;
+    private readonly SecureChannelResult _channel;
+    private readonly string _sessionId;
+    private readonly IHostPlatform _platform;
+    private readonly Timings _t;
+    private readonly Action<AuditEvent> _audit;
+    private readonly bool _busyReject;
+    private readonly CancellationToken _agentToken;
+    private readonly CancellationTokenSource _cts;
+    private readonly Lock _ctsLock = new();
+    private readonly Lock _ackLock = new();
+    private bool _ctsDisposed;
+    private string? _localReason;
+    private volatile Permissions? _perms;
+    private volatile MonitorInfo? _monitor;
+    private volatile bool _closing;
+    private int _pendingMonitor = -1;
+    private int _refresh;
+    private uint _lastSent, _lastAcked;
+    private int _maxInFlight, _framesSent;
+    private string _peerName = "?";
+    private Channel<string>? _clipboardOut;
+
+    public HostSession(
+        PeerConnection conn, SecureChannelResult channel, string sessionId, IHostPlatform platform,
+        Timings timings, Action<AuditEvent> audit, bool busyReject, CancellationToken agentToken)
+    {
+        _conn = conn;
+        _channel = channel;
+        _sessionId = sessionId;
+        _platform = platform;
+        _t = timings;
+        _audit = audit;
+        _busyReject = busyReject;
+        _agentToken = agentToken;
+        _cts = CancellationTokenSource.CreateLinkedTokenSource(agentToken);
+    }
+
+    public Action<SessionInfo>? Started { get; init; }
+    public Action<SessionInfo, string>? Ended { get; init; }
+
+    // Test/tanılama istatistikleri.
+    internal int MaxInFlightObserved => Volatile.Read(ref _maxInFlight);
+    internal int FramesSent => Volatile.Read(ref _framesSent);
+
+    /// <summary>Oturumu yerel istekle kapatır (ör. "Bağlantıyı kes" düğmesi).</summary>
+    public void RequestClose(string reason)
+    {
+        Interlocked.CompareExchange(ref _localReason, reason, null);
+        lock (_ctsLock)
+        {
+            if (!_ctsDisposed)
+                _cts.Cancel();
+        }
+    }
+
+    public async Task RunAsync()
+    {
+        var ct = _cts.Token;
+        string reason = CloseReasons.Error;
+        SessionInfo? info = null;
+        Task<string>? reader = null;
+        Task? pinger = null, capture = null, clipboard = null;
+        long startedTicks = 0;
+        bool subscribed = false;
+        try
+        {
+            await _conn.SendAsync(MessageType.Hello,
+                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(_platform.LocalName), ProtocolLimits.RoleHost)), ct)
+                .ConfigureAwait(false);
+            var first = await _conn.ReadWithTimeoutAsync(_t.HelloTimeout, ct).ConfigureAwait(false);
+            if (first.Type != MessageType.Hello)
+                throw new ProtocolException("HELLO bekleniyordu.");
+            var hello = Messages.DecodeHello(first.Payload);
+            if (hello.Role != ProtocolLimits.RoleViewer)
+                throw new ProtocolException("Karşı taraf viewer değil.");
+            _peerName = hello.Name;
+            Audit("request");
+
+            reader = ReadLoopAsync();
+            pinger = _conn.PingLoopAsync(ct);
+
+            ConsentResult? consent = null;
+            string? reject = null;
+            Task? endedBy = null;
+            if (_busyReject)
+                reject = CloseReasons.Busy;
+            else if (!hello.Codecs.Contains(ProtocolLimits.CodecJpegTiles))
+                reject = CloseReasons.Unsupported;
+            else
+                (consent, reject, endedBy) = await AskConsentAsync(reader, pinger, ct).ConfigureAwait(false);
+
+            if (endedBy is not null)
+            {
+                reason = ReasonFor(endedBy);
+                return;
+            }
+            if (consent is null)
+            {
+                reason = reject ?? CloseReasons.Rejected;
+                await _conn.SendAsync(MessageType.Consent,
+                    Messages.EncodeConsent(new ConsentMessage(false, Permissions.None, reason)), ct).ConfigureAwait(false);
+                Audit("reject", detail: reason);
+                return;
+            }
+
+            var perms = consent.Permissions ?? Permissions.None;
+            await _conn.SendAsync(MessageType.Consent,
+                Messages.EncodeConsent(new ConsentMessage(true, perms, null)), ct).ConfigureAwait(false);
+            _perms = perms;
+            startedTicks = Environment.TickCount64;
+            info = new SessionInfo(_sessionId, _peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, perms, DateTimeOffset.UtcNow);
+            Audit("accept", perms);
+            Audit("start", perms);
+            CoreLog.Raise(Started, info, nameof(Started));
+
+            var running = new List<Task> { reader, pinger, Task.Delay(Timeout.Infinite, ct) };
+            if (perms.View)
+            {
+                capture = Task.Factory.StartNew(() => CaptureLoop(ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                running.Add(capture);
+            }
+            if (perms.Clipboard)
+            {
+                _clipboardOut = Channel.CreateBounded<string>(new BoundedChannelOptions(1)
+                {
+                    FullMode = BoundedChannelFullMode.DropOldest,
+                    SingleReader = true,
+                });
+                _platform.Clipboard.TextChanged += OnLocalClipboard;
+                subscribed = true;
+                clipboard = ClipboardLoopAsync(_clipboardOut.Reader, ct);
+                running.Add(clipboard);
+            }
+
+            reason = ReasonFor(await Task.WhenAny(running).ConfigureAwait(false));
+        }
+        catch (Exception ex)
+        {
+            reason = ex is OperationCanceledException ? LocalReason() : ReasonFor(ex);
+            if (reason is CloseReasons.Error or CloseReasons.Protocol)
+                CoreLog.Warn("host session failed (" + reason + ")", ex);
+        }
+        finally
+        {
+            _closing = true;
+            if (subscribed)
+                _platform.Clipboard.TextChanged -= OnLocalClipboard;
+            lock (_ctsLock)
+                _cts.Cancel();
+
+            foreach (var t in new[] { pinger, capture, clipboard })
+            {
+                if (t is null) continue;
+                try { await t.ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or SilenceTimeoutException) { }
+                catch (Exception ex) { CoreLog.Warn("host session task failed", ex); }
+            }
+
+            bool peerClosed = reader is { IsCompleted: true };
+            await _conn.CloseAsync(peerClosed ? null : reason, reader).ConfigureAwait(false);
+
+            if (_perms?.Control == true)
+            {
+                try { _platform.Input.ReleaseAll(); }
+                catch (Exception ex) { CoreLog.Warn("ReleaseAll failed", ex); }
+            }
+            if (info is not null)
+            {
+                Audit("end", info.Permissions, TimeSpan.FromMilliseconds(Environment.TickCount64 - startedTicks), reason);
+                CoreLog.Raise(Ended, info, reason, nameof(Ended));
+            }
+            lock (_ctsLock)
+            {
+                _ctsDisposed = true;
+                _cts.Dispose();
+            }
+        }
+    }
+
+    // ── Onay ─────────────────────────────────────────────────────────────────
+    private async Task<(ConsentResult? Accepted, string? Reject, Task? EndedBy)> AskConsentAsync(
+        Task reader, Task pinger, CancellationToken ct)
+    {
+        var request = new ConsentRequest(_peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, false, null);
+        using var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<ConsentResult> ask;
+        try
+        {
+            ask = _platform.Consent.AskAsync(request, askCts.Token);
+        }
+        catch (Exception ex)
+        {
+            CoreLog.Warn("consent prompt failed", ex);
+            return (null, CloseReasons.Error, null);
+        }
+
+        var timeout = Task.Delay(_t.ConsentTimeout, ct);
+        var done = await Task.WhenAny(ask, reader, pinger, timeout).ConfigureAwait(false);
+        if (done == ask)
+        {
+            if (ask.IsCanceled && ct.IsCancellationRequested)
+                return (null, null, ask);
+            try
+            {
+                var r = await ask.ConfigureAwait(false);
+                return r is { Accepted: true } ? (r, null, null) : (null, CloseReasons.Rejected, null);
+            }
+            catch (OperationCanceledException)
+            {
+                return (null, CloseReasons.Timeout, null);
+            }
+            catch (Exception ex)
+            {
+                CoreLog.Warn("consent prompt failed", ex);
+                return (null, CloseReasons.Error, null);
+            }
+        }
+
+        // Zaman aşımı veya bağlantı bitti: pencereyi kapat (iptal), sonucunu yok say.
+        await askCts.CancelAsync().ConfigureAwait(false);
+        CoreLog.Observe(ask, "consent prompt");
+        if (done == timeout && !timeout.IsCanceled)
+            return (null, CloseReasons.Timeout, null);
+        return (null, null, done);
+    }
+
+    // ── Okuma döngüsü ────────────────────────────────────────────────────────
+    /// <summary>Karşı tarafın kapanma nedenini (CLOSE) veya "connection_lost" döner; protokol ihlalinde fırlatır.</summary>
+    private async Task<string> ReadLoopAsync()
+    {
+        await Task.Yield();
+        while (true)
+        {
+            Frame? read;
+            try
+            {
+                read = await _conn.ReadAsync(_conn.Lifetime).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                return CloseReasons.ConnectionLost;
+            }
+            if (read is not { } f)
+                return CloseReasons.ConnectionLost;
+            if (_closing)
+            {
+                if (f.Type == MessageType.Close)
+                    return CloseReasons.User;
+                continue;
+            }
+            if (await _conn.HandleKeepAliveAsync(f).ConfigureAwait(false))
+                continue;
+            if (f.Type == MessageType.Close)
+                return Messages.DecodeClose(f.Payload);
+            Dispatch(f);
+        }
+    }
+
+    private void Dispatch(Frame f)
+    {
+        var perms = _perms; // onaydan önce null: hiçbir izin yok
+        var p = f.Payload;
+        switch (f.Type)
+        {
+            case MessageType.Ack:
+                HandleAck(Messages.DecodeU32(p));
+                break;
+            case MessageType.SelectMonitor:
+                int index = Messages.DecodeSelectMonitor(p);
+                if (perms?.View == true)
+                    Volatile.Write(ref _pendingMonitor, index);
+                break;
+            case MessageType.Refresh:
+                Messages.DecodeEmpty(p);
+                if (perms?.View == true)
+                    Volatile.Write(ref _refresh, 1);
+                break;
+            case MessageType.InputKey:
+                var key = Messages.DecodeKey(p);
+                if (perms?.Control == true)
+                    Inject(() => _platform.Input.Key(key.ScanCode, key.Up, key.Extended));
+                break;
+            case MessageType.InputMouse:
+                var mouse = Messages.DecodeMouse(p);
+                if (perms?.Control == true && _monitor is { } mon)
+                    Inject(() => _platform.Input.Mouse(mouse, mon));
+                break;
+            case MessageType.InputText:
+                string text = Messages.DecodeText(p, ProtocolLimits.MaxInputTextBytes);
+                if (perms?.Control == true && text.Length > 0)
+                    Inject(() => _platform.Input.Text(text));
+                break;
+            case MessageType.ReleaseAll:
+                Messages.DecodeEmpty(p);
+                if (perms?.Control == true)
+                    Inject(_platform.Input.ReleaseAll);
+                break;
+            case MessageType.Clipboard:
+                string clip = Messages.DecodeText(p, ProtocolLimits.MaxClipboardBytes);
+                if (perms?.Clipboard == true)
+                    Inject(() => _platform.Clipboard.SetText(clip));
+                break;
+            case MessageType.Hello:
+            case MessageType.Consent:
+            case MessageType.ScreenInfo:
+            case MessageType.Tiles:
+            case MessageType.Cursor:
+                throw new ProtocolException("Viewer'dan beklenmeyen mesaj türü.");
+            default:
+                // İleriye dönük uyumluluk: bilinmeyen türler yok sayılır.
+                break;
+        }
+    }
+
+    private static void Inject(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { CoreLog.Warn("platform call failed", ex); }
+    }
+
+    private void HandleAck(uint frameNo)
+    {
+        lock (_ackLock)
+        {
+            if (frameNo > _lastSent)
+                throw new ProtocolException("Gönderilmemiş kare için ACK.");
+            if (frameNo > _lastAcked)
+                _lastAcked = frameNo;
+        }
+    }
+
+    // ── Yakalama ve gönderme (ayrı iş parçacığı) ─────────────────────────────
+    private void CaptureLoop(CancellationToken ct)
+    {
+        using var capturer = _platform.CreateCapturer();
+        var differ = new TileDiffer();
+        var dirty = new DirtyTileMap(differ.TileSize);
+        var monitors = LoadMonitors(capturer);
+        SendScreenInfo(monitors, capturer.SelectedMonitor, ct);
+        CursorState? lastCursor = null;
+
+        while (!ct.IsCancellationRequested)
+        {
+            int sel = Interlocked.Exchange(ref _pendingMonitor, -1);
+            if (sel >= 0 && sel != capturer.SelectedMonitor && monitors.Any(m => m.Index == sel))
+            {
+                capturer.SelectMonitor(sel);
+                monitors = LoadMonitors(capturer);
+                SendScreenInfo(monitors, capturer.SelectedMonitor, ct);
+                differ.Reset();
+                dirty.Clear();
+                lastCursor = null;
+            }
+            if (Interlocked.Exchange(ref _refresh, 0) == 1 && differ.Buffer is not null)
+            {
+                dirty.EnsureSize(differ.Width, differ.Height);
+                dirty.AddAll();
+            }
+
+            var frame = capturer.Capture(_t.CaptureTimeout);
+            if (frame is not null)
+            {
+                if (frame.Width is < 1 or > ushort.MaxValue || frame.Height is < 1 or > ushort.MaxValue)
+                    throw new InvalidOperationException("Desteklenmeyen ekran boyutu.");
+                var changed = differ.FindChanged(frame);
+                dirty.EnsureSize(frame.Width, frame.Height);
+                foreach (var r in changed)
+                    dirty.Add(r);
+                if (frame.Cursor is { } c && CursorChanged(c, lastCursor))
+                {
+                    SendCursor(c, ct);
+                    lastCursor = c;
+                }
+            }
+
+            if (!dirty.IsEmpty && differ.Buffer is not null && CanSendFrame())
+                SendTiles(differ, dirty, ct);
+        }
+    }
+
+    private List<MonitorInfo> LoadMonitors(IScreenCapturer capturer)
+    {
+        var list = capturer.GetMonitors()
+            .Where(m => m.Width is >= 1 and <= ushort.MaxValue && m.Height is >= 1 and <= ushort.MaxValue && m.Index >= 0)
+            .DistinctBy(m => m.Index)
+            .Take(ProtocolLimits.MaxMonitors)
+            .ToList();
+        if (list.Count == 0)
+            throw new InvalidOperationException("Monitör bulunamadı.");
+        if (!list.Any(m => m.Index == capturer.SelectedMonitor))
+            capturer.SelectMonitor(list[0].Index);
+        _monitor = list.FirstOrDefault(m => m.Index == capturer.SelectedMonitor) ?? list[0];
+        return list;
+    }
+
+    private void SendScreenInfo(List<MonitorInfo> monitors, int active, CancellationToken ct) =>
+        SendSync(MessageType.ScreenInfo, Messages.EncodeScreenInfo(new ScreenInfoMessage(monitors, active)), ct);
+
+    private static bool CursorChanged(CursorState c, CursorState? last) =>
+        c.Shape is not null || last is null || c.X != last.X || c.Y != last.Y || c.Visible != last.Visible;
+
+    private void SendCursor(CursorState c, CancellationToken ct)
+    {
+        byte[] payload;
+        try { payload = Messages.EncodeCursor(c); }
+        catch (ArgumentOutOfRangeException)
+        {
+            // Desteklenmeyen şekil (ör. 256 pikselden büyük): yalnızca konum gönderilir.
+            payload = Messages.EncodeCursor(c with { Shape = null });
+        }
+        SendSync(MessageType.Cursor, payload, ct);
+    }
+
+    private bool CanSendFrame()
+    {
+        lock (_ackLock)
+            return _lastSent - _lastAcked < (uint)_t.MaxUnackedFrames;
+    }
+
+    private void SendTiles(TileDiffer differ, DirtyTileMap dirty, CancellationToken ct)
+    {
+        var rects = dirty.Take();
+        var tiles = new List<(PixelRect Rect, byte[] Data)>(rects.Count);
+        long size = ProtocolLimits.TilesHeaderBytes;
+        for (int i = 0; i < rects.Count; i++)
+        {
+            byte[] jpeg = _platform.Encoder.EncodeJpeg(differ.Buffer, differ.Stride, rects[i], _t.JpegQuality);
+            if (jpeg.Length == 0)
+                continue;
+            long add = ProtocolLimits.TileHeaderBytes + jpeg.Length;
+            if (size + add > ProtocolLimits.MaxPayload)
+            {
+                if (tiles.Count == 0)
+                {
+                    CoreLog.Warn("encoded tile exceeds frame limit; dropped");
+                    continue;
+                }
+                // Sığmayanlar bir sonraki karede gönderilir.
+                for (int j = i; j < rects.Count; j++)
+                    dirty.Add(rects[j]);
+                break;
+            }
+            tiles.Add((rects[i], jpeg));
+            size += add;
+        }
+        if (tiles.Count == 0)
+            return;
+
+        uint frameNo;
+        lock (_ackLock)
+        {
+            frameNo = ++_lastSent;
+            int inFlight = (int)(_lastSent - _lastAcked);
+            if (inFlight > _maxInFlight)
+                _maxInFlight = inFlight;
+        }
+        SendSync(MessageType.Tiles, Messages.EncodeTiles(frameNo, differ.Width, differ.Height, tiles), ct);
+        Interlocked.Increment(ref _framesSent);
+    }
+
+    /// <summary>Yakalama iş parçacığından gönderim (SynchronizationContext yok: kilitlenme riski yok).</summary>
+    private void SendSync(MessageType type, byte[] payload, CancellationToken ct) =>
+        _conn.SendAsync(type, payload, ct).AsTask().GetAwaiter().GetResult();
+
+    // ── Pano ─────────────────────────────────────────────────────────────────
+    private void OnLocalClipboard(string text)
+    {
+        if (!_closing && _perms?.Clipboard == true && text is not null)
+            _clipboardOut?.Writer.TryWrite(text);
+    }
+
+    private async Task ClipboardLoopAsync(ChannelReader<string> source, CancellationToken ct)
+    {
+        await foreach (var text in source.ReadAllAsync(ct).ConfigureAwait(false))
+        {
+            byte[] payload;
+            try { payload = Messages.EncodeText(text, ProtocolLimits.MaxClipboardBytes); }
+            catch (Exception ex) when (ex is ArgumentOutOfRangeException or EncoderFallbackException)
+            {
+                CoreLog.Warn("local clipboard text too large or invalid; not sent");
+                continue;
+            }
+            await _conn.SendAsync(MessageType.Clipboard, payload, ct).ConfigureAwait(false);
+        }
+    }
+
+    // ── Yardımcılar ──────────────────────────────────────────────────────────
+    private string LocalReason() =>
+        Volatile.Read(ref _localReason) ?? (_agentToken.IsCancellationRequested ? CloseReasons.Stopped : CloseReasons.User);
+
+    private string ReasonFor(Task t)
+    {
+        if (t is Task<string> { IsCompletedSuccessfully: true } s)
+            return s.Result;
+        if (t.IsCanceled || t.IsCompletedSuccessfully)
+            return LocalReason();
+        return ReasonFor(t.Exception!.GetBaseException());
+    }
+
+    private string ReasonFor(Exception ex) => ex switch
+    {
+        ProtocolException => CloseReasons.Protocol,
+        TimeoutException => CloseReasons.Timeout,
+        IOException or ObjectDisposedException => CloseReasons.ConnectionLost,
+        OperationCanceledException => LocalReason(),
+        _ => CloseReasons.Error,
+    };
+
+    private void Audit(string evt, Permissions? perms = null, TimeSpan? duration = null, string? detail = null) =>
+        _audit(new AuditEvent(DateTimeOffset.UtcNow, evt, _peerName, _channel.PeerFingerprintHex, perms, duration, detail));
+}

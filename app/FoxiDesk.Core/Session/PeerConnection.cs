@@ -1,0 +1,172 @@
+using System.Net.Security;
+using FoxiDesk.Core.Diagnostics;
+using FoxiDesk.Core.Protocol;
+
+namespace FoxiDesk.Core.Session;
+
+/// <summary>Oturum kapanma nedenleri (Closed / SessionEnded olaylarında görünür).</summary>
+internal static class CloseReasons
+{
+    /// <summary>Yerel kullanıcı kapattı (CLOSE yükünde de bu gönderilir).</summary>
+    public const string User = "user";
+    public const string Timeout = "timeout";
+    public const string ConnectionLost = "connection_lost";
+    public const string Protocol = "protocol";
+    public const string Error = "error";
+    public const string Rejected = "rejected";
+    public const string Busy = "busy";
+    public const string Unsupported = "unsupported";
+    /// <summary>Host ajanı durduruldu.</summary>
+    public const string Stopped = "stopped";
+}
+
+/// <summary>Sessizlik (30 sn çerçeve yok) nedeniyle kapanma.</summary>
+internal sealed class SilenceTimeoutException() : TimeoutException("Karşı taraf yanıt vermiyor.");
+
+/// <summary>
+/// İç TLS üzerindeki çerçeveli bağlantı: tek okuyucu, çok yazıcı, PING/PONG, sessizlik denetimi,
+/// yazma zaman aşımı ve nazik kapatma (CLOSE → TLS close_notify → karşı tarafın kapatmasını bekle).
+/// </summary>
+internal sealed class PeerConnection : IAsyncDisposable
+{
+    private readonly FrameStream _frames;
+    private readonly Timings _t;
+    private readonly CancellationTokenSource _lifetime = new();
+    private long _lastReceived = Environment.TickCount64;
+    private int _closeSent;
+    private int _disposed;
+
+    public PeerConnection(SslStream stream, Timings timings)
+    {
+        _frames = new FrameStream(stream);
+        _t = timings;
+    }
+
+    /// <summary>Bağlantı kapatılınca iptal edilir.</summary>
+    public CancellationToken Lifetime => _lifetime.Token;
+
+    public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+    /// <summary>Bir çerçeve okur (EOF → null). Her başarılı okuma sessizlik sayacını sıfırlar.</summary>
+    public async ValueTask<Frame?> ReadAsync(CancellationToken ct)
+    {
+        var f = await _frames.ReadAsync(ct).ConfigureAwait(false);
+        if (f is not null)
+            Volatile.Write(ref _lastReceived, Environment.TickCount64);
+        return f;
+    }
+
+    /// <summary>Belirli bir süre içinde tek çerçeve okur (HELLO gibi). Süre dolarsa <see cref="TimeoutException"/>.</summary>
+    public async ValueTask<Frame> ReadWithTimeoutAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+        cts.CancelAfter(timeout);
+        try
+        {
+            return await ReadAsync(cts.Token).ConfigureAwait(false)
+                ?? throw new EndOfStreamException("Bağlantı kapandı.");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("Karşı taraf zamanında yanıt vermedi.");
+        }
+    }
+
+    /// <summary>Çerçeve gönderir; <see cref="Timings.WriteTimeout"/> içinde bitmezse bağlantı bozuk sayılır.</summary>
+    public async ValueTask SendAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+        cts.CancelAfter(_t.WriteTimeout);
+        await _frames.WriteAsync(type, payload, cts.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>PING/PONG çerçevelerini işler. İşlendiyse true döner.</summary>
+    public async ValueTask<bool> HandleKeepAliveAsync(Frame f)
+    {
+        switch (f.Type)
+        {
+            case MessageType.Ping:
+                ulong v = Messages.DecodeU64(f.Payload);
+                await SendAsync(MessageType.Pong, Messages.EncodeU64(v)).ConfigureAwait(false);
+                return true;
+            case MessageType.Pong:
+                Messages.DecodeU64(f.Payload);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Her <see cref="Timings.PingInterval"/>'da PING gönderir; <see cref="Timings.SilenceTimeout"/> boyunca
+    /// çerçeve gelmezse <see cref="SilenceTimeoutException"/> fırlatır.
+    /// </summary>
+    public async Task PingLoopAsync(CancellationToken ct)
+    {
+        Volatile.Write(ref _lastReceived, Environment.TickCount64);
+        var tick = _t.PingInterval < _t.SilenceTimeout / 3 ? _t.PingInterval : _t.SilenceTimeout / 3;
+        using var timer = new PeriodicTimer(tick);
+        long lastPing = 0;
+        while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+        {
+            long now = Environment.TickCount64;
+            if (now - Volatile.Read(ref _lastReceived) > (long)_t.SilenceTimeout.TotalMilliseconds)
+                throw new SilenceTimeoutException();
+            if (now - lastPing >= (long)_t.PingInterval.TotalMilliseconds - 5)
+            {
+                lastPing = now;
+                await SendAsync(MessageType.Ping, Messages.EncodeU64((ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), ct)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Nazik kapatma: (gerekirse) CLOSE gönderir, TLS close_notify yollar, <paramref name="reader"/>'ın
+    /// karşı tarafın kapatmasıyla bitmesini <see cref="Timings.LingerTimeout"/> kadar bekler, sonra kapatır.
+    /// Okuyucu, kapanış sırasında gelen çerçeveleri atmalıdır. Hiçbir istisna fırlatmaz.
+    /// </summary>
+    public async Task CloseAsync(string? closeReason, Task? reader)
+    {
+        if (!IsDisposed)
+        {
+            if (closeReason is not null && Interlocked.Exchange(ref _closeSent, 1) == 0)
+            {
+                try
+                {
+                    using var cts = new CancellationTokenSource(_t.LingerTimeout);
+                    await _frames.WriteAsync(MessageType.Close, Messages.EncodeClose(closeReason), cts.Token).ConfigureAwait(false);
+                    if (_frames.Inner is SslStream ssl)
+                        await ssl.ShutdownAsync().WaitAsync(cts.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException
+                                               or InvalidOperationException or NotSupportedException)
+                {
+                    // Bağlantı zaten kopmuş olabilir.
+                }
+            }
+            if (reader is not null && !reader.IsCompleted)
+            {
+                try { await reader.WaitAsync(_t.LingerTimeout).ConfigureAwait(false); }
+                catch (Exception) { /* okuyucunun sonucu çağıranda gözlemlenir */ }
+            }
+        }
+        await DisposeAsync().ConfigureAwait(false);
+        if (reader is not null)
+        {
+            try { await reader.ConfigureAwait(false); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { /* kapanırken beklenen */ }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        try { await _lifetime.CancelAsync().ConfigureAwait(false); }
+        catch (Exception ex) { CoreLog.Warn("lifetime cancel callback failed", ex); }
+        await _frames.DisposeAsync().ConfigureAwait(false);
+        // _lifetime bilerek dispose edilmez: zamanlayıcısı yok ve Lifetime belirteci kapanıştan sonra da
+        // (iptal edilmiş olarak) okunabilmeli.
+    }
+}

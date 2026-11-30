@@ -1,0 +1,124 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace FoxiDesk.Core.Protocol;
+
+// JSON veri aktarım nesneleri. Alanlar bilinçli olarak nullable: eksik/yanlış alanlar
+// Messages içinde doğrulanır ve ProtocolException'a çevrilir. Bilinmeyen alanlar yok sayılır.
+
+internal sealed class HelloDto
+{
+    public int? V { get; set; }
+    public string? Name { get; set; }
+    public string? Role { get; set; }
+    public CapsDto? Caps { get; set; }
+}
+
+internal sealed class CapsDto
+{
+    public List<string>? Codecs { get; set; }
+    public List<string>? Keyboard { get; set; }
+}
+
+internal sealed class ConsentDto
+{
+    public bool? Accepted { get; set; }
+    public PermsDto? Perms { get; set; }
+    public string? Reason { get; set; }
+}
+
+internal sealed class PermsDto
+{
+    public bool View { get; set; }
+    public bool Control { get; set; }
+    public bool Clipboard { get; set; }
+}
+
+internal sealed class ScreenInfoDto
+{
+    public List<MonitorDto>? Monitors { get; set; }
+    public int? Active { get; set; }
+}
+
+internal sealed class MonitorDto
+{
+    public int? Index { get; set; }
+    public string? Name { get; set; }
+    public int? X { get; set; }
+    public int? Y { get; set; }
+    public int? W { get; set; }
+    public int? H { get; set; }
+    public bool Primary { get; set; }
+}
+
+internal sealed class SelectMonitorDto
+{
+    public int? Index { get; set; }
+}
+
+internal sealed class CloseDto
+{
+    public string? Reason { get; set; }
+}
+
+/// <summary>Relay handshake satırı (§2). Tüm türler için tek şema.</summary>
+internal sealed class RelayLine
+{
+    public string? T { get; set; }
+    public int? V { get; set; }
+    public string? Pub { get; set; }
+    public string? N { get; set; }
+    public string? Sig { get; set; }
+    public string? Id { get; set; }
+    public string? Sid { get; set; }
+    public string? Code { get; set; }
+}
+
+internal sealed class KnownHostsFileDto
+{
+    public int Version { get; set; } = 1;
+    public Dictionary<string, string>? Hosts { get; set; }
+}
+
+internal sealed class AuditLineDto
+{
+    public required string Time { get; set; }
+    public required string Event { get; set; }
+    public string? PeerName { get; set; }
+    public string? PeerFingerprint { get; set; }
+    public PermsDto? Permissions { get; set; }
+    public long? DurationMs { get; set; }
+    public string? Detail { get; set; }
+}
+
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    MaxDepth = 8,
+    NumberHandling = JsonNumberHandling.Strict)]
+[JsonSerializable(typeof(HelloDto))]
+[JsonSerializable(typeof(ConsentDto))]
+[JsonSerializable(typeof(ScreenInfoDto))]
+[JsonSerializable(typeof(SelectMonitorDto))]
+[JsonSerializable(typeof(CloseDto))]
+[JsonSerializable(typeof(RelayLine))]
+[JsonSerializable(typeof(KnownHostsFileDto))]
+[JsonSerializable(typeof(AuditLineDto))]
+internal sealed partial class CoreJsonContext : JsonSerializerContext
+{
+    /// <summary>Ağdan gelen JSON'u ayrıştırır; her hata ProtocolException olur.</summary>
+    public static T Parse<T>(ReadOnlySpan<byte> utf8, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
+        where T : class
+    {
+        if (utf8.Length > ProtocolLimits.MaxJsonBytes)
+            throw new ProtocolException("JSON yükü çok büyük.");
+        try
+        {
+            return JsonSerializer.Deserialize(utf8, info) ?? throw new ProtocolException("JSON null.");
+        }
+        catch (JsonException)
+        {
+            throw new ProtocolException("Geçersiz JSON.");
+        }
+    }
+}
