@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using FoxiDesk.Core.Platform;
+using Microsoft.Win32;
 using Windows.Win32;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -13,11 +14,14 @@ namespace FoxiDesk.Windows.Capture;
 /// Yedek yakalayıcı: seçili monitörü GDI BitBlt (Graphics.CopyFromScreen) ile kopyalar.
 /// En fazla ~10 kare/sn. Değişen satır bandı kirli dikdörtgen olarak bildirilir; ilk kare tam karedir.
 /// CursorState.X/Y: imlecin uç noktası, seçili monitöre göre piksel.
+/// Monitör listesi ekran ayarları değişince (<see cref="SystemEvents.DisplaySettingsChanged"/>) ve yedek olarak
+/// her <see cref="EnumerateInterval"/>'da yeniden okunur; seçim aygıt adıyla korunur (yoksa birincil).
 /// </summary>
 public sealed class GdiScreenCapturer : IScreenCapturer
 {
     private static readonly TimeSpan MinInterval = TimeSpan.FromMilliseconds(100);
     private const int MaxCursorSide = 256;
+    private static readonly TimeSpan EnumerateInterval = TimeSpan.FromSeconds(2);
 
     private readonly object _gate = new();
     private IReadOnlyList<MonitorEntry> _monitors;
@@ -30,6 +34,8 @@ public sealed class GdiScreenCapturer : IScreenCapturer
     private bool _needFull = true;
     private readonly Stopwatch _sinceLast = Stopwatch.StartNew();
     private bool _first = true;
+    private volatile bool _displayChanged;
+    private readonly Stopwatch _sinceEnumerate = Stopwatch.StartNew();
 
     private nint _lastCursorHandle;
     private CursorShape? _shape;
@@ -39,8 +45,12 @@ public sealed class GdiScreenCapturer : IScreenCapturer
     public GdiScreenCapturer()
     {
         _monitors = MonitorEnumerator.Enumerate();
-        _selected = Math.Max(0, _monitors.ToList().FindIndex(m => m.Info.Primary));
+        _selected = MonitorEnumerator.PrimaryIndex(_monitors);
+        // Olay SystemEvents iş parçacığında gelir; yalnızca bayrak kurulur, yeniden okuma yakalama iş parçacığında.
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => _displayChanged = true;
 
     public int SelectedMonitor
     {
@@ -51,7 +61,7 @@ public sealed class GdiScreenCapturer : IScreenCapturer
     {
         lock (_gate)
         {
-            _monitors = MonitorEnumerator.Enumerate();
+            RefreshMonitors();
             return _monitors.Select(m => m.Info).ToArray();
         }
     }
@@ -88,7 +98,8 @@ public sealed class GdiScreenCapturer : IScreenCapturer
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_monitors.Count == 0) _monitors = MonitorEnumerator.Enumerate();
+            if (_monitors.Count == 0 || _displayChanged || _sinceEnumerate.Elapsed >= EnumerateInterval)
+                RefreshMonitors();
             if (_monitors.Count == 0) return null;
             if (_selected >= _monitors.Count) { _selected = 0; _needFull = true; }
             var mon = _monitors[_selected].Info;
@@ -134,6 +145,21 @@ public sealed class GdiScreenCapturer : IScreenCapturer
                 FullFrame = full,
                 Cursor = cursor,
             };
+        }
+    }
+
+    /// <summary>Monitörleri yeniden okur; seçili monitörün konumu/boyutu değiştiyse tam kare istenir.</summary>
+    private void RefreshMonitors()
+    {
+        _displayChanged = false;
+        _sinceEnumerate.Restart();
+        var before = _selected >= 0 && _selected < _monitors.Count ? _monitors[_selected].Info : null;
+        (_monitors, _selected) = MonitorEnumerator.Refresh(_monitors, _selected);
+        var after = _selected < _monitors.Count ? _monitors[_selected].Info : null;
+        if (after != before)
+        {
+            _needFull = true;
+            _lastCursorHandle = 0;
         }
     }
 
@@ -199,6 +225,7 @@ public sealed class GdiScreenCapturer : IScreenCapturer
         {
             if (_disposed) return;
             _disposed = true;
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             _bitmap?.Dispose();
             _bitmap = null;
         }

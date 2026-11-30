@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using FoxiDesk.Core.Platform;
 using Windows.Win32;
@@ -18,11 +19,21 @@ public sealed class DxgiUnsupportedException(string message) : Exception(message
 /// Tampon: sahip olunan tek BGRA dizisi; yalnızca değişen dikdörtgenler güncellenir.
 /// İmleç görüntüye dahil değildir; ayrı <see cref="CursorState"/> olarak döner.
 /// CursorState.X/Y: imlecin uç noktası (hotspot), seçili monitörün sol üst köşesine göre piksel.
+/// Hata türleri:
+/// - Geçici (E_ACCESSDENIED, DXGI_ERROR_SESSION_DISCONNECTED, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE): güvenli masaüstü
+///   (UAC, Win+L, Ctrl+Alt+Del) veya oturum bağlantısı kesik. Kullanıcı dönene kadar sürebilir; artan beklemeyle
+///   yeniden denenir, hata sınırına sayılmaz.
+/// - Diğerleri (COMException, DXGI_ERROR_DEVICE_REMOVED/RESET vb.): aygıt + çoğaltma baştan oluşturulur; art arda
+///   <see cref="MaxHardFailures"/> kez başarısız olursa <see cref="DxgiUnsupportedException"/> (çağıran GDI'ye geçer).
 /// </summary>
 [SupportedOSPlatform("windows8.0")]
 public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
 {
     private const int MaxCursorSide = 256;
+    private const int MaxHardFailures = 50;
+    private const int MaxTransientDelayMs = 250;
+    /// <summary>Yeni çoğaltmadan sonra tam kare için gerçek görüntü güncellemesi en fazla bu kadar beklenir.</summary>
+    private const int FullFrameGraceMs = 1000;
 
     private readonly object _gate = new();
     private IReadOnlyList<MonitorEntry> _monitors;
@@ -38,7 +49,9 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
     private int _width, _height;
     private byte[] _buffer = [];
     private bool _needFull = true;
+    private long _duplicatedAt; // Environment.TickCount64: son başarılı DuplicateOutput
     private int _consecutiveInitFailures;
+    private int _transientDelayMs;
 
     private byte[] _metadata = new byte[4096];
     private byte[] _shapeBuffer = new byte[64 * 64 * 4];
@@ -51,7 +64,7 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
     public DxgiScreenCapturer()
     {
         _monitors = MonitorEnumerator.Enumerate();
-        _selected = PrimaryIndex(_monitors);
+        _selected = MonitorEnumerator.PrimaryIndex(_monitors);
         // Açılışta bir kez dene: DXGI hiç çalışmıyorsa çağıran (fabrika) hemen GDI'ye geçebilsin.
         lock (_gate)
         {
@@ -65,7 +78,7 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
                 ReleaseDuplication();
                 throw;
             }
-            if (hr.Failed && hr != HRESULT.E_ACCESSDENIED && hr != HRESULT.DXGI_ERROR_SESSION_DISCONNECTED)
+            if (hr.Failed && !IsTransient(hr))
             {
                 ReleaseDuplication();
                 throw new DxgiUnsupportedException($"DXGI başlatılamadı (0x{hr.Value:X8}).");
@@ -82,8 +95,47 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
     {
         lock (_gate)
         {
-            _monitors = MonitorEnumerator.Enumerate();
+            var before = SelectedDevice();
+            (_monitors, _selected) = MonitorEnumerator.Refresh(_monitors, _selected);
+            if (_dupl != null && !string.Equals(before, SelectedDevice(), StringComparison.OrdinalIgnoreCase))
+            {
+                // Seçili monitör kayboldu (birincile düşüldü): çoğaltma yeni monitör için yeniden oluşturulsun.
+                ReleaseDuplication();
+                _needFull = true;
+            }
             return _monitors.Select(m => m.Info).ToArray();
+        }
+    }
+
+    private string? SelectedDevice() => _selected >= 0 && _selected < _monitors.Count ? _monitors[_selected].DeviceName : null;
+
+    private static bool IsTransient(HRESULT hr) =>
+        hr == HRESULT.E_ACCESSDENIED || hr == HRESULT.DXGI_ERROR_SESSION_DISCONNECTED || hr == HRESULT.DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+
+    /// <summary>
+    /// GDI'ye düşüldükten sonra (AutoScreenCapturer) DXGI'nin yeniden çalışıp çalışmadığını dener.
+    /// Başarılıysa çoğaltma hazırdır ve bir sonraki <see cref="Capture"/> tam kare döner.
+    /// </summary>
+    internal bool TryRecover(int monitorIndex)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            _consecutiveInitFailures = 0;
+            _transientDelayMs = 0;
+            _monitors = MonitorEnumerator.Enumerate();
+            if (monitorIndex >= 0 && monitorIndex < _monitors.Count) _selected = monitorIndex;
+            try
+            {
+                if (TryInitialize().Succeeded) return true;
+            }
+            catch (Exception e) when (e is DxgiUnsupportedException or COMException)
+            {
+                // Hâlâ desteklenmiyor: GDI'de kal.
+            }
+            ReleaseDuplication();
+            _needFull = true;
+            return false;
         }
     }
 
@@ -109,31 +161,57 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_dupl == null)
+            try
             {
-                HRESULT hr;
-                try
+                if (_dupl == null)
                 {
-                    hr = TryInitialize();
+                    var hr = TryInitialize();
+                    if (hr.Failed)
+                    {
+                        ReleaseDuplication();
+                        if (hr == HRESULT.DXGI_ERROR_UNSUPPORTED)
+                            throw new DxgiUnsupportedException($"DXGI çoğaltma desteklenmiyor (0x{hr.Value:X8}).");
+                        if (IsTransient(hr))
+                        {
+                            // Güvenli masaüstü / oturum bağlantısı kesik: kullanıcı dönene kadar sürebilir.
+                            // Sınıra sayılmaz (yoksa ~5 sn sonra kalıcı olarak GDI'ye düşülürdü); artan beklemeyle tekrar dene.
+                            _transientDelayMs = Math.Clamp(_transientDelayMs * 2, 10, MaxTransientDelayMs);
+                            Thread.Sleep((int)Math.Min(_transientDelayMs, Math.Max(ms, 10u)));
+                            return null;
+                        }
+                        CountHardFailure(hr.Value);
+                        Thread.Sleep((int)Math.Clamp(ms, 10, 250));
+                        return null;
+                    }
+                    _transientDelayMs = 0;
                 }
-                catch
-                {
-                    ReleaseDuplication();
-                    throw;
-                }
-                if (hr.Failed)
-                {
-                    ReleaseDuplication();
-                    _consecutiveInitFailures++;
-                    if (hr == HRESULT.DXGI_ERROR_UNSUPPORTED || _consecutiveInitFailures > 50)
-                        throw new DxgiUnsupportedException($"DXGI çoğaltma oluşturulamadı (0x{hr.Value:X8}).");
-                    // Güvenli masaüstü (UAC/kilit ekranı) veya geçici durum: biraz bekleyip tekrar dene.
-                    Thread.Sleep((int)Math.Clamp(ms, 10, 250));
-                    return null;
-                }
-                _consecutiveInitFailures = 0;
+                return AcquireFrame(ms);
             }
-            return AcquireFrame(ms);
+            catch (COMException e)
+            {
+                // CsWin32 HRESULT'u istisnaya çevirdi (ör. CreateTexture2D → DXGI_ERROR_DEVICE_REMOVED: sürücü
+                // güncellendi/sıfırlandı). Aygıt + çoğaltmayı bırak; bir sonraki çağrı baştan oluşturur.
+                ReleaseDuplication();
+                _needFull = true;
+                CountHardFailure(e.HResult);
+                return null;
+            }
+            catch (DxgiUnsupportedException)
+            {
+                ReleaseDuplication();
+                _needFull = true;
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Geçici olmayan bir hatayı sayar; sınır aşılınca DXGI'den vazgeçilir (GDI'ye geçiş).</summary>
+    private void CountHardFailure(int hresult)
+    {
+        if (++_consecutiveInitFailures > MaxHardFailures)
+        {
+            _consecutiveInitFailures = 0;
+            throw new DxgiUnsupportedException($"DXGI art arda başarısız oldu (0x{hresult:X8}).");
         }
     }
 
@@ -143,23 +221,34 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
         IDXGIResource* resource = null;
         var hr = _dupl->AcquireNextFrame(timeoutMs, &info, &resource);
         if (hr == HRESULT.DXGI_ERROR_WAIT_TIMEOUT)
-            return null;
-        if (hr.Failed)
         {
-            // ACCESS_LOST: masaüstü/çözünürlük değişti, tam ekran uygulama vb. Çoğaltmayı yeniden oluştur.
-            ReleaseDuplication();
-            _needFull = true;
+            _consecutiveInitFailures = 0; // çoğaltma çalışıyor
             return null;
         }
+        if (hr.Failed)
+        {
+            // ACCESS_LOST: masaüstü değişti (güvenli masaüstü), çözünürlük/DPI değişti, tam ekran uygulama vb.
+            // Diğerleri (DEVICE_REMOVED/RESET, INVALID_CALL…): aygıt dahil baştan oluşturulur ve sayılır.
+            ReleaseDuplication();
+            _needFull = true;
+            if (hr != HRESULT.DXGI_ERROR_ACCESS_LOST) CountHardFailure(hr.Value);
+            return null;
+        }
+        _consecutiveInitFailures = 0;
 
         ID3D11Texture2D* texture = null;
         try
         {
             var cursor = ProcessPointer(in info);
             var imageUpdated = info.LastPresentTime != 0 || info.AccumulatedFrames > 0;
-            if (!imageUpdated && !_needFull)
+            // Yalnızca imleç güncellemesi (LastPresentTime == 0) tam kareyi karşılamaz: yeni çoğaltmanın yüzeyi henüz
+            // masaüstü görüntüsünü içermeyebilir (boş kare gönderilirdi). Tam kare ilk gerçek görüntü güncellemesine
+            // ertelenir; masaüstü hiç değişmezse güvenlik için ~1 sn sonra yine de kopyalanır.
+            var deferFull = _needFull && info.LastPresentTime == 0
+                && Environment.TickCount64 - _duplicatedAt < FullFrameGraceMs;
+            if (deferFull || (!imageUpdated && !_needFull))
             {
-                return cursor == null ? null : new CapturedFrame
+                return cursor == null || _width == 0 ? null : new CapturedFrame
                 {
                     Width = _width, Height = _height, Stride = _width * 4, Bgra = _buffer,
                     DirtyRects = [], FullFrame = false, Cursor = cursor,
@@ -378,7 +467,8 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
     private HRESULT TryInitialize()
     {
         ReleaseDuplication();
-        if (_selected < 0 || _selected >= _monitors.Count) _selected = PrimaryIndex(_monitors);
+        // Çözünürlük/DPI/düzen değişmiş olabilir: listeyi yenile, seçimi aygıt adıyla koru (yoksa birincil).
+        (_monitors, _selected) = MonitorEnumerator.Refresh(_monitors, _selected);
         if (_monitors.Count == 0) return HRESULT.DXGI_ERROR_NOT_FOUND;
         var target = _monitors[_selected].DeviceName;
 
@@ -441,6 +531,7 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
                 throw new DxgiUnsupportedException("Döndürülmüş ekran DXGI ile desteklenmiyor.");
 
             _needFull = true;
+            _duplicatedAt = Environment.TickCount64;
             return (HRESULT)0;
         }
         finally
@@ -460,13 +551,6 @@ public sealed unsafe class DxgiScreenCapturer : IScreenCapturer
         if (_device != null) { _device->Release(); _device = null; }
         _width = 0;
         _height = 0;
-    }
-
-    private static int PrimaryIndex(IReadOnlyList<MonitorEntry> monitors)
-    {
-        for (var i = 0; i < monitors.Count; i++)
-            if (monitors[i].Info.Primary) return i;
-        return 0;
     }
 
     public void Dispose()

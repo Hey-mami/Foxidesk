@@ -26,7 +26,19 @@ internal static class Ui
         }
     }
 
-    public static Font Font(float size, FontStyle style = FontStyle.Regular) => new("Segoe UI", size, style, GraphicsUnit.Point);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Family, float Size, FontStyle Style), Font> Fonts = new();
+
+    /// <summary>
+    /// Paylaşılan (önbellekli) yazı tipi. Süreç ömrü boyunca yaşar; çağıran DISPOSE ETMEMELİDİR.
+    /// Denetimler atanan yazı tipini dispose etmez; her çağrıda yeni Font üretmek GDI nesnesi sızdırıyordu.
+    /// </summary>
+    public static Font Font(float size, FontStyle style = FontStyle.Regular) =>
+        Fonts.GetOrAdd(("Segoe UI", size, style), k => new Font(k.Family, k.Size, k.Style, GraphicsUnit.Point));
+
+    /// <summary>Paylaşılan eş aralıklı yazı tipi (parmak izleri vb.). Dispose edilmez.</summary>
+    public static Font MonoFont(float size) =>
+        Fonts.GetOrAdd((FontFamily.GenericMonospace.Name, size, FontStyle.Regular),
+            k => new Font(FontFamily.GenericMonospace, k.Size, k.Style, GraphicsUnit.Point));
 
     /// <summary>"482913075" → "482 913 075".</summary>
     public static string FormatId(string? id)
@@ -94,7 +106,7 @@ internal static class Ui
                 g.Clear(Color.Transparent);
                 using var bg = new SolidBrush(Primary);
                 g.FillEllipse(bg, 1, 1, 30, 30);
-                using var f = Font(14, FontStyle.Bold);
+                var f = Font(14, FontStyle.Bold); // paylaşılan, dispose edilmez
                 using var fg = new SolidBrush(Light);
                 var letter = Product.Length > 0 ? Product[..1] : "?";
                 var size = g.MeasureString(letter, f);

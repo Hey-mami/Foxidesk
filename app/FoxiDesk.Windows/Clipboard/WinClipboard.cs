@@ -12,6 +12,12 @@ namespace FoxiDesk.Windows.Clipboard;
 /// gizli bir pencere (HWND_MESSAGE) ile <c>AddClipboardFormatListener</c> kullanır.
 /// Döngü önleme: kendi yazdığımız değişikliğin sıra numarası (GetClipboardSequenceNumber) yok sayılır.
 /// <see cref="TextChanged"/> bu iş parçacığından tetiklenir; arayüz tarafında marshal edilmelidir.
+/// Gizlilik:
+/// - Pano yalnızca <see cref="TextChanged"/>'e abone varken izlenir (host'ta: pano izinli oturum süresince).
+///   Son abone ayrılınca dinleyici kaldırılır ve hatırlanan son metin silinir.
+/// - Parola yöneticilerinin "izleme/geçmiş/bulut dışı tut" işaretleri dikkate alınır: pano
+///   ExcludeClipboardContentFromMonitorProcessing içeriyorsa veya CanIncludeInClipboardHistory /
+///   CanUploadToCloudClipboard değeri 0 ise içerik okunmaz ve karşı tarafa gönderilmez.
 /// </summary>
 public sealed class WinClipboard : IClipboard, IDisposable
 {
@@ -22,6 +28,7 @@ public sealed class WinClipboard : IClipboard, IDisposable
     private const uint WmApp = 0x8000;
     private const uint WmSetText = WmApp + 1;
     private const uint WmShutdown = WmApp + 2;
+    private const uint WmSyncListening = WmApp + 3;
 
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new();
@@ -29,9 +36,42 @@ public sealed class WinClipboard : IClipboard, IDisposable
     private volatile ListenerWindow? _window;
     private volatile bool _disposed;
     private uint _ownSequence;
-    private string? _lastText;
+    private string? _lastText;           // yalnızca pano iş parçacığında
+    private bool _listening;             // yalnızca pano iş parçacığında
+    private readonly object _subscribersGate = new();
+    private Action<string>? _textChanged;
+    private volatile bool _wantListening;
+    private uint _fmtExclude, _fmtHistory, _fmtCloud; // kayıtlı biçimler (0 = kaydedilemedi)
 
-    public event Action<string>? TextChanged;
+    /// <summary>Yerel pano metni değişince tetiklenir. İlk abone izlemeyi başlatır, son abonenin ayrılması durdurur.</summary>
+    public event Action<string>? TextChanged
+    {
+        add
+        {
+            lock (_subscribersGate)
+            {
+                _textChanged += value;
+                SetListening(_textChanged != null);
+            }
+        }
+        remove
+        {
+            lock (_subscribersGate)
+            {
+                _textChanged -= value;
+                SetListening(_textChanged != null);
+            }
+        }
+    }
+
+    private void SetListening(bool on)
+    {
+        if (_wantListening == on) return;
+        _wantListening = on;
+        var w = _window;
+        if (w != null && !_disposed) PInvoke.PostMessage((HWND)w.Handle, WmSyncListening, default, default);
+        // Pencere henüz yoksa iş parçacığı açılışta SyncListening() ile durumu uygular.
+    }
 
     public WinClipboard()
     {
@@ -55,8 +95,11 @@ public sealed class WinClipboard : IClipboard, IDisposable
     {
         try
         {
+            _fmtExclude = PInvoke.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+            _fmtHistory = PInvoke.RegisterClipboardFormat("CanIncludeInClipboardHistory");
+            _fmtCloud = PInvoke.RegisterClipboardFormat("CanUploadToCloudClipboard");
             _window = new ListenerWindow(this);
-            PInvoke.AddClipboardFormatListener((HWND)_window.Handle);
+            SyncListening();
             _ready.Set();
             Application.Run();
         }
@@ -71,21 +114,43 @@ public sealed class WinClipboard : IClipboard, IDisposable
             _window = null;
             if (w != null && w.Handle != 0)
             {
-                PInvoke.RemoveClipboardFormatListener((HWND)w.Handle);
+                if (_listening) PInvoke.RemoveClipboardFormatListener((HWND)w.Handle);
                 w.DestroyHandle();
             }
+            _listening = false;
+            _lastText = null;
+        }
+    }
+
+    /// <summary>Pano iş parçacığında: dinleyiciyi istenen duruma getirir.</summary>
+    private void SyncListening()
+    {
+        var w = _window;
+        if (w == null) return;
+        var want = _wantListening && !_disposed;
+        if (want && !_listening)
+        {
+            _listening = PInvoke.AddClipboardFormatListener((HWND)w.Handle);
+        }
+        else if (!want && _listening)
+        {
+            PInvoke.RemoveClipboardFormatListener((HWND)w.Handle);
+            _listening = false;
+            _lastText = null; // oturum bitti: son pano içeriği bellekte tutulmaz
         }
     }
 
     private void OnClipboardUpdate()
     {
+        var handler = _textChanged;
+        if (!_listening || handler == null) return; // abone yoksa pano okunmaz
         if (PInvoke.GetClipboardSequenceNumber() == _ownSequence) return;
         var text = TryRead();
         if (text == null || text == _lastText) return;
         _lastText = text;
         try
         {
-            TextChanged?.Invoke(text);
+            handler(text);
         }
         catch (Exception)
         {
@@ -101,16 +166,19 @@ public sealed class WinClipboard : IClipboard, IDisposable
         if (TryWrite(last))
         {
             _ownSequence = PInvoke.GetClipboardSequenceNumber();
-            _lastText = last;
+            if (_listening) _lastText = last; // izleme yoksa içerik bellekte tutulmaz
         }
     }
 
     private unsafe string? TryRead()
     {
         if (!PInvoke.IsClipboardFormatAvailable(CfUnicodeText)) return null;
+        // Parola yöneticisi vb. "izlenmesin" demişse açmadan çık.
+        if (_fmtExclude != 0 && PInvoke.IsClipboardFormatAvailable(_fmtExclude)) return null;
         if (!OpenWithRetry()) return null;
         try
         {
+            if (IsFlagZero(_fmtHistory) || IsFlagZero(_fmtCloud)) return null;
             var h = PInvoke.GetClipboardData(CfUnicodeText);
             if (h.IsNull) return null;
             var hg = (HGLOBAL)h.Value;
@@ -135,6 +203,29 @@ public sealed class WinClipboard : IClipboard, IDisposable
         finally
         {
             PInvoke.CloseClipboard();
+        }
+    }
+
+    /// <summary>
+    /// Pano açıkken: kayıtlı biçim varsa ve DWORD değeri 0 ise true (CanIncludeInClipboardHistory /
+    /// CanUploadToCloudClipboard = 0 → içerik hassas). Okunamazsa temkinli davranılır (true).
+    /// </summary>
+    private static unsafe bool IsFlagZero(uint format)
+    {
+        if (format == 0 || !PInvoke.IsClipboardFormatAvailable(format)) return false;
+        var h = PInvoke.GetClipboardData(format);
+        if (h.IsNull) return true;
+        var hg = (HGLOBAL)h.Value;
+        if ((nuint)PInvoke.GlobalSize(hg) < sizeof(uint)) return true;
+        var p = (uint*)PInvoke.GlobalLock(hg);
+        if (p == null) return true;
+        try
+        {
+            return *p == 0;
+        }
+        finally
+        {
+            PInvoke.GlobalUnlock(hg);
         }
     }
 
@@ -213,6 +304,9 @@ public sealed class WinClipboard : IClipboard, IDisposable
                     return;
                 case WmSetText:
                     _owner.ProcessWrites();
+                    return;
+                case WmSyncListening:
+                    _owner.SyncListening();
                     return;
                 case WmShutdown:
                     Application.ExitThread();

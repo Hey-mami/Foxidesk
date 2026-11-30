@@ -25,6 +25,10 @@ internal sealed class SessionBanner : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
+        // Tasarım birimi 96 DPI piksel: ResumeLayout sırasında piksel boyutları (MaximumSize, MinimumSize, Padding…)
+        // ekran DPI'sına ölçeklenir. AutoScaleDimensions olmadan 150–200% ölçekte metin sıkışıyordu.
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = Ui.Dark;
         ForeColor = Ui.Light;
@@ -63,6 +67,9 @@ internal sealed class SessionBanner : Form
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
         _timer.Tick += (_, _) => Reassert();
         UpdateText();
+
+        ResumeLayout(false);
+        PerformLayout();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -91,7 +98,7 @@ internal sealed class SessionBanner : Form
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var b = new SolidBrush(Ui.Danger);
         var d = Math.Max(10, Font.Height - 4);
-        e.Graphics.FillEllipse(b, 10, (Height - d) / 2, d, d);
+        e.Graphics.FillEllipse(b, LogicalToDeviceUnits(10), (Height - d) / 2, d, d);
     }
 
     private void UpdateText()

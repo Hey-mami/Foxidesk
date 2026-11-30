@@ -340,6 +340,55 @@ public sealed class EndToEndTests
     }
 
     [Fact]
+    public async Task Resolution_change_resends_screen_info_and_maps_mouse_to_new_monitor()
+    {
+        await using var h = await Harness.StartAsync(FakeConsent.Accept(All));
+        await using var v = await h.ConnectAsync();
+        var rec = new ViewerRecorder(v).Start();
+        await Wait.UntilAsync(() => !rec.Tiles.IsEmpty, "tiles");
+        Assert.Single(rec.ScreenInfos);
+
+        // Birincil monitörün çözünürlüğü değişir (256×192 → 320×200), ikinci monitör sağa kayar.
+        h.Platform.ChangeDisplay(
+        [
+            new MonitorInfo(0, "FAKE0", 0, 0, 320, 200, true),
+            new MonitorInfo(1, "FAKE1", 320, 0, 128, 64, false),
+        ]);
+
+        await Wait.UntilAsync(() => rec.ScreenInfos.Count >= 2, "second screen info");
+        var (mons, active) = rec.ScreenInfos.Last();
+        Assert.Equal(0, active);
+        Assert.Equal((320, 200), (mons[0].Width, mons[0].Height));
+        Assert.Equal(320, mons[1].X);
+        await Wait.UntilAsync(() => rec.Tiles.Any(t => t.ScreenWidth == 320 && t.ScreenHeight == 200), "tiles at new size");
+
+        await v.SendMouseAsync(new MouseInput(MouseKind.Move, MouseButton.Left, 65535, 65535, 0));
+        await Wait.UntilAsync(() => !h.Platform.RecordingInput.MouseMonitors.IsEmpty, "mouse event");
+        var used = h.Platform.RecordingInput.MouseMonitors.Last();
+        Assert.Equal((0, 320, 200), (used.Index, used.Width, used.Height));
+    }
+
+    [Fact]
+    public async Task Removed_selected_monitor_falls_back_to_primary()
+    {
+        await using var h = await Harness.StartAsync(FakeConsent.Accept(All));
+        await using var v = await h.ConnectAsync();
+        var rec = new ViewerRecorder(v).Start();
+        await Wait.UntilAsync(() => !rec.Tiles.IsEmpty, "tiles");
+        await v.SelectMonitorAsync(1);
+        await Wait.UntilAsync(() => rec.ScreenInfos.Count >= 2, "second screen info");
+
+        h.Platform.ChangeDisplay([new MonitorInfo(0, "FAKE0", 0, 0, 256, 192, true)]);
+
+        await Wait.UntilAsync(() => rec.ScreenInfos.Count >= 3, "third screen info");
+        var (mons, active) = rec.ScreenInfos.Last();
+        Assert.Single(mons);
+        Assert.Equal(0, active);
+        await v.SendMouseAsync(new MouseInput(MouseKind.Move, MouseButton.Left, 10, 10, 0));
+        await Wait.UntilAsync(() => h.Platform.RecordingInput.Events.Any(e => e.EndsWith(":m0", StringComparison.Ordinal)), "mouse on monitor 0");
+    }
+
+    [Fact]
     public async Task Agent_dispose_stops_sessions()
     {
         var h = await Harness.StartAsync(FakeConsent.Accept(ViewOnly));

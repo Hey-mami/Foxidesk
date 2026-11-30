@@ -40,6 +40,10 @@ internal sealed class MainForm : Form
         Text = Ui.Product;
         Icon = Ui.AppIcon;
         StartPosition = FormStartPosition.CenterScreen;
+        // Tasarım birimi 96 DPI piksel: ResumeLayout sırasında piksel boyutları (MaximumSize, MinimumSize, Padding…)
+        // ekran DPI'sına ölçeklenir. AutoScaleDimensions olmadan 150–200% ölçekte metin sıkışıyordu.
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(460, 560);
         MinimumSize = new Size(420, 480);
@@ -134,6 +138,9 @@ internal sealed class MainForm : Form
         Controls.Add(header);
 
         RefreshRecent();
+
+        ResumeLayout(false);
+        PerformLayout();
     }
 
     private sealed record RecentItem(RecentDevice Device)
@@ -229,6 +236,42 @@ internal sealed class MainForm : Form
         h.Platform.Dispose();
         h.Cts.Dispose();
         SetId(null);
+    }
+
+    /// <summary>
+    /// Windows kapanışında eşzamanlı durdurma: iptal + en fazla <paramref name="timeout"/> bekleme. Bekleme thread havuzunda
+    /// yapılır (UI bağlamı yakalanmaz → kilitlenme olmaz). Süre aşılırsa süreç zaten sonlanacağı için bırakılır.
+    /// </summary>
+    private void StopHostForShutdown(TimeSpan timeout)
+    {
+        var h = _host;
+        _host = null;
+        try
+        {
+            CloseSessionUi();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Kapatma sırasında hata", ex);
+        }
+        if (h == null) return;
+        try
+        {
+            h.Cts.Cancel();
+            var stop = Task.Run(async () =>
+            {
+                try { await h.Run.ConfigureAwait(false); }
+                catch (Exception) { /* iptal beklenir; hata ContinueWith'te loglandı */ }
+                await h.Agent.DisposeAsync().ConfigureAwait(false);
+                h.Platform.Dispose();
+            });
+            if (!stop.Wait(timeout))
+                AppLog.Info("Windows kapanışı: host zamanında durmadı, beklenmeden çıkılıyor.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Kapatma sırasında hata", ex);
+        }
     }
 
     private void SetId(string? id)
@@ -408,6 +451,16 @@ internal sealed class MainForm : Form
     {
         if (_closeAfterShutdown)
         {
+            base.OnFormClosing(e);
+            return;
+        }
+        if (e.CloseReason is CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing)
+        {
+            // Windows kapanıyor / Görev Yöneticisi: kapanışı ENGELLEME (e.Cancel = false). Host'u kısa süre sınırıyla
+            // eşzamanlı durdur; aksi halde Windows "bu uygulama kapanmayı engelliyor" ekranı gösterir.
+            _shuttingDown = true;
+            _closeAfterShutdown = true;
+            StopHostForShutdown(TimeSpan.FromSeconds(2));
             base.OnFormClosing(e);
             return;
         }

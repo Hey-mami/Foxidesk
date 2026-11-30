@@ -37,6 +37,10 @@ internal sealed class ConsentForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
+        // Tasarım birimi 96 DPI piksel: ResumeLayout sırasında piksel boyutları (MaximumSize, MinimumSize, Padding…)
+        // ekran DPI'sına ölçeklenir. AutoScaleDimensions olmadan 150–200% ölçekte metin sıkışıyordu.
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -162,6 +166,9 @@ internal sealed class ConsentForm : Form
         _timer = new System.Windows.Forms.Timer { Interval = 250 };
         _timer.Tick += (_, _) => Tick();
         UpdateCountdown();
+
+        ResumeLayout(false);
+        PerformLayout();
     }
 
     protected override void OnShown(EventArgs e)
@@ -185,8 +192,16 @@ internal sealed class ConsentForm : Form
         _countdown.Text = $"Yanıt verilmezse {left} sn sonra otomatik olarak reddedilecek.";
     }
 
-    /// <summary>Dışarıdan iptal (bağlantı koptu vb.): reddedilmiş sayılır ve pencere kapanır.</summary>
-    public void CancelExternal() => Decide(false, block: false);
+    /// <summary>Karar kullanıcıdan değil dışarıdan (bağlantı koptu, host zaman aşımı) geldiyse true.</summary>
+    public bool CancelledExternally { get; private set; }
+
+    /// <summary>Dışarıdan iptal (bağlantı koptu vb.): pencere kapanır. Kullanıcı reddi sayılmaz (3 ret kuralı).</summary>
+    public void CancelExternal()
+    {
+        if (_decided) return;
+        CancelledExternally = true;
+        Decide(false, block: false);
+    }
 
     private void Decide(bool accepted, bool block, bool close = true)
     {

@@ -358,6 +358,7 @@ internal sealed class HostSession
         var monitors = LoadMonitors(capturer);
         SendScreenInfo(monitors, capturer.SelectedMonitor, ct);
         CursorState? lastCursor = null;
+        int lastW = -1, lastH = -1;
 
         while (!ct.IsCancellationRequested)
         {
@@ -382,6 +383,20 @@ internal sealed class HostSession
             {
                 if (frame.Width is < 1 or > ushort.MaxValue || frame.Height is < 1 or > ushort.MaxValue)
                     throw new InvalidOperationException("Desteklenmeyen ekran boyutu.");
+                // Çözünürlük/DPI/monitör düzeni değişmiş olabilir (yakalayıcı yeniden başlatıldı veya boyut değişti):
+                // monitör listesini yenile ki fare eşlemesi güncel monitörü kullansın; değiştiyse SCREEN_INFO'yu yeniden gönder.
+                if (frame.FullFrame || frame.Width != lastW || frame.Height != lastH)
+                {
+                    lastW = frame.Width;
+                    lastH = frame.Height;
+                    var before = _monitor;
+                    var reloaded = LoadMonitors(capturer);
+                    if (!reloaded.SequenceEqual(monitors) || _monitor != before)
+                    {
+                        monitors = reloaded;
+                        SendScreenInfo(monitors, capturer.SelectedMonitor, ct);
+                    }
+                }
                 var changed = differ.FindChanged(frame);
                 dirty.EnsureSize(frame.Width, frame.Height);
                 foreach (var r in changed)
@@ -408,7 +423,7 @@ internal sealed class HostSession
         if (list.Count == 0)
             throw new InvalidOperationException("Monitör bulunamadı.");
         if (!list.Any(m => m.Index == capturer.SelectedMonitor))
-            capturer.SelectMonitor(list[0].Index);
+            capturer.SelectMonitor((list.FirstOrDefault(m => m.Primary) ?? list[0]).Index); // seçili monitör yok oldu → birincil
         _monitor = list.FirstOrDefault(m => m.Index == capturer.SelectedMonitor) ?? list[0];
         return list;
     }

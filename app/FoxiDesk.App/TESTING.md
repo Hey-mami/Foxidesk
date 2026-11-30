@@ -45,6 +45,7 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 | 2.5 | Tekrar bağlan, 30 sn bekle | Otomatik ret |
 | 2.6 | Tekrar bağlan, onay penceresini çarpı ile kapat | Ret |
 | 2.7 | Arka arkaya 3 ret sonrası 4. deneme | Onay penceresi **açılmaz**, istek sessizce reddedilir (10 dk). Test sonrası uygulamayı yeniden başlat |
+| 2.7b | Onay penceresi açıkken VM-A'da viewer penceresini kapat (3 kez üst üste) | VM-B'de onay penceresi kendiliğinden kapanır. Bu iptaller **ret sayılmaz**: 4. denemede onay penceresi yine açılır |
 | 2.8 | Tekrar bağlan, **Kabul et** (Kontrol ✓, Pano ☐) | VM-A'da VM-B'nin ekranı görünür |
 | 2.9 | "Kabul et" düğmesi | Pencere açıldıktan sonra ilk ~1,5 sn pasif (yanlışlıkla tıklama önlemi) |
 | 2.10 | "Bu cihazı engelle" | Ret; aynı viewer'dan yeni istekte pencere açılmaz. Ayarlar → "Engellenen cihazlar"dan kaldırınca tekrar açılır |
@@ -72,9 +73,15 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 | 4.3 | F11 | Tam ekran; tekrar F11 ile geri döner (F11 uzak tarafa gitmez) |
 | 4.4 | Yenile | Ekran tamamen yeniden gelir |
 | 4.5 | VM-B'de imleç şekli değişsin (metin kutusu üstü → I imleci) | VM-A'da uzak imleç doğru şekil/konumda |
-| 4.6 | VM-B'nin çözünürlüğünü değiştir | Görüntü kısa sürede yeni boyuta geçer (çökme yok) |
-| 4.7 | VM-B'de UAC penceresi aç | Görüntü donabilir (beklenen, Faz 5); UAC kapanınca devam eder |
+| 4.6 | Oturum sırasında VM-B'nin çözünürlüğünü değiştir (ör. 1920×1080 → 1280×720), sonra geri al | Görüntü 1–2 sn içinde yeni boyuta geçer; monitör listesinde yeni boyut görünür; **fare tıklamaları doğru yere** gider (köşelere tıklayarak dene). Çökme yok |
+| 4.6b | Oturum sırasında VM-B'de ölçeklemeyi değiştir (100% → 150%) | 4.6 ile aynı: görüntü ve fare eşlemesi doğru kalır |
+| 4.7 | VM-B'de UAC penceresi aç (ör. yönetici olarak Not Defteri), **10 sn bekle**, sonra kapat | UAC açıkken görüntü donar (beklenen, Faz 5). UAC kapanınca görüntü 1 sn içinde **akıcı** devam eder (≥15 kare/sn, GDI'deki ~10 kare/sn'ye düşmez). app.log'da "GDI" geçişi yok |
+| 4.7b | 4.7'yi Ctrl+Alt+Del ekranıyla ve Win+L (kilit, 10 sn) ile tekrarla | Aynı: dönüşte akıcı görüntü |
+| 4.7c | Hızlı hareket ettirmeden yalnızca imleci oynat, sonra Yenile | Boş/siyah kare görünmez |
 | 4.8 | Ctrl+Alt+Del düğmesi | Pasif; üzerine gelince "Servis modunda kullanılabilir (Faz 5)" |
+| 4.9 | "Sığdır" modunda pencereyi küçült, VM-B'de yazı yaz / pencere sürükle | Görüntüde ince çizgi/dikiş (seam) kalmaz |
+| 4.10 | VM-B'de imleci 2. monitöre götür (VM-A'da 1. monitör seçili) veya imleci gizleyen bir video oynat | VM-A'da **yerel imleç görünür** (fare kaybolmaz); uzak imleç geri gelince yerel imleç yine gizlenir |
+| 4.11 | VM-A'da ekran ölçeğini 150% ve 200% yap, uygulamayı yeniden başlat; ana pencere, Ayarlar, onay penceresi (VM-B'de de 150%), "Cihaz kimliği değişti" penceresi | Metinler kesilmez/sıkışmaz; kırmızı uyarı kutusu ve düğmeler orantılı büyür |
 
 ## 5. Çoklu monitör (VM-B'ye ikinci ekran ekle)
 
@@ -104,11 +111,15 @@ Metin: Not Defteri'ne şunu yaz: `ğüşıöçİĞÜŞÖÇ @ € { } [ ] \ |`
 | 7.1 | TR-Q → TR-Q | Fiziksel | Metin **birebir doğru** (AltGr+Q = @, AltGr+E = €, AltGr+7/8/9/0 = { [ ] }, AltGr+- = \, AltGr+< = \|) |
 | 7.2 | TR-Q → EN-US | Fiziksel | Tuş **konumları** EN düzenine göre yazılır (ğ yerine [ vb.) — **beklenen** davranış |
 | 7.3 | TR-Q → EN-US | Metin | Türkçe karakterler ve @ € { } [ ] \ \| **doğru** yazılır |
-| 7.4 | Tümü | Her iki mod | Ctrl+C / Ctrl+V, Ctrl+A, Shift+ok ile seçim, Alt+F4 (uzak pencereyi kapatır, VM-A'yı değil), Alt+Tab (yerelde kalır), Esc, F1–F12 (F11 hariç), Home/End/PgUp/PgDn, sağ Ctrl, NumLock'lu sayısal tuşlar |
+| 7.4 | Tümü | Her iki mod | Ctrl+C / Ctrl+V, Ctrl+A, Shift+ok ile seçim, Alt+F4 (uzak pencereyi kapatır, VM-A'yı değil), Alt+Tab ve Win tuşu (yerelde kalır — bilinen sınırlama, aşağıda), Esc, F1–F12 (F11 hariç), Home/End/PgUp/PgDn, sağ Ctrl, NumLock'lu sayısal tuşlar |
+| 7.4b | PrintScreen | Fiziksel | VM-B'de ekran görüntüsü alınır (VM-B'de Paint'e Ctrl+V ile yapıştırınca VM-B'nin ekranı gelir). Alt+PrintScreen = VM-B'deki etkin pencere |
+| 7.4c | NumLock | Her iki mod | VM-B'de NumLock ışığı/durumu değişir (sayısal tuş takımı 1 → "1" ya da End). Pause **değil** |
+| 7.4d | Pause (ör. komut isteminde `dir /s` çalışırken) | Fiziksel | VM-B'de çıktı duraklar, bir tuşla devam eder. NumLock durumu **değişmez** |
 | 7.5 | AltGr'ye basılı tut, bırak, sonra "a" yaz | VM-B'de **Ctrl+Alt basılı kalmaz** (yalnızca "a" yazılır) |
 | 7.6 | Alt'a tek başına bas-bırak | VM-A'da pencere menüsü açılmaz; VM-B'de Alt gider (ör. Not Defteri menüsü vurgulanır) |
 | 7.7 | Bir tuşu basılı tut | VM-B'de otomatik tekrar |
 | 7.8 | Metin modunda ölü tuş (EN-US Uluslararası düzenle ^ + e) | ê |
+| 7.8b | Metin modunda birleşmeyen ölü tuş (EN-US Uluslararası: ^ sonra x; ' sonra t) | `^x`, `'t` — **iki karakter de** yazılır |
 | 7.9 | Araç çubuğunda "Klavye: Fiziksel/Metin" değiştir | Mod değişir, ayar kalıcı olur |
 
 ## 8. Takılı tuş testi
@@ -128,6 +139,9 @@ Metin: Not Defteri'ne şunu yaz: `ğüşıöçİĞÜŞÖÇ @ € { } [ ] \ |`
 | 9.3 | Çok kısa aralıklarla iki tarafta kopyala | Sonsuz döngü yok (app.log büyümez, CPU normal) |
 | 9.4 | Pano ☐ ile bağlan | Pano hiçbir yöne geçmez |
 | 9.5 | 2 MB'lık metin kopyala | Gönderilmez (1 MiB sınırı), çökme yok |
+| 9.6 | VM-B'de parola yöneticisinden (KeePass/KeePassXC, Bitwarden masaüstü, 1Password) bir parola kopyala | Parola VM-A'ya **gitmez** (uygulama "izlenmesin / geçmişe alınmasın" işareti koyar). Ardından normal metin kopyala → gider |
+| 9.7 | Oturum bittikten sonra VM-B'de metin kopyala, Görev Yöneticisi'nde uygulamanın CPU'su | Pano okunmaz (oturum dışında dinleyici yok); app.log'a pano satırı düşmez |
+| 9.8 | Pano ☐ ile bağlan, VM-B'de parola/metin kopyala | Hiçbir şey okunmaz/gönderilmez |
 
 ## 10. Bağlantıyı kesme ve kimlik
 
@@ -150,5 +164,18 @@ Remove-Item "$env:APPDATA\FoxiDesk\device.cer"
 | # | Adım | Beklenen |
 |---|---|---|
 | 11.1 | 30 dk açık oturum | Bellek sabit (Görev Yöneticisi), donma yok |
-| 11.2 | VM-B'yi kilitle (Win+L) ve aç | Görüntü kilitliyken durabilir; açınca devam eder |
+| 11.2 | VM-B'yi kilitle (Win+L) ve aç | Görüntü kilitliyken durabilir; açınca **akıcı** devam eder (GDI'ye kalıcı geçiş yok) |
 | 11.3 | Hyper-V "Gelişmiş oturum" / RDP içinde host | DXGI çalışmazsa GDI yedeğine geçer (görüntü yine gelir, daha düşük fps) |
+| 11.4 | Oturum sırasında VM-B'de ekran kartı sürücüsünü yeniden başlat (Win+Ctrl+Shift+B) | Görüntü kısa süre durur, sonra devam eder. GDI'ye düşülse bile en geç ~3 sn sonra DXGI'ye (akıcı görüntüye) geri dönülür |
+| 11.5 | Oturum açıkken VM-B'de Windows'u yeniden başlat / oturumu kapat | Windows **"bu uygulama kapanmayı engelliyor"** ekranı göstermeden kapanır |
+| 11.6 | Görev Yöneticisi'nde uygulamayı "Görevi sonlandır" | Uygulama hemen kapanır |
+
+## Bilinen sınırlamalar (bu sürüm)
+
+- **Win tuşu ve Alt+Tab / Win+Tab yerelde çalışır** (VM-A'da). Bunları uzak tarafa göndermek düşük seviyeli klavye kancası
+  (low-level keyboard hook) gerektirir; güvenlik ve kararlılık nedeniyle şimdilik eklenmedi. Uzak tarafta pencere değiştirmek için fareyi
+  (görev çubuğu) kullan.
+- **UAC / Ctrl+Alt+Del / kilit ekranı** (güvenli masaüstü) görüntülenemez ve kontrol edilemez; bu ekranlar açıkken görüntü donar.
+  Servis modu (Faz 5) ile çözülecek.
+- **NumLock / Pause:** ikisi de aynı scancode (0x45) ile gelir; host bu iki tuşu scancode yerine sanal tuş koduyla gönderir
+  (`SendInputInjector` açıklaması). Bu yüzden tuş düzeni farkından etkilenmezler.

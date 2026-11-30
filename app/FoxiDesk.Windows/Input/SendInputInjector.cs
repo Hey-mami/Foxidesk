@@ -9,12 +9,17 @@ namespace FoxiDesk.Windows.Input;
 /// SendInput ile klavye/fare girdisi. Basılı tuş ve düğmeleri izler; <see cref="ReleaseAll"/> hepsini bırakır.
 /// Ağdan gelen değerler düşman kabul edilir: geçersiz tür/düğme yok sayılır.
 /// Not: Normal yetkiyle çalışan süreç yönetici pencerelerine girdi gönderemez (UIPI); SendInput sessizce 0 döner.
+/// NumLock / Pause: ikisi de scancode 0x45 ile gelir. Windows, WM_KEYDOWN lParam'ında NumLock'u "extended" (0x45 + bit 24),
+/// Pause'u extended olmadan (donanımda E1 1D 45) bildirir. KEYEVENTF_SCANCODE ile aynen geri gönderilince klavye sürücüsü
+/// tablosu tersini üretir: düz 0x45 → VK_NUMLOCK, E0 45 → (Pause değil). Bu yüzden bu iki tuş sanal tuş kodu (wVk) ile
+/// gönderilir: (0x45, extended) → VK_NUMLOCK (+EXTENDEDKEY), (0x45, extended değil) → VK_PAUSE.
 /// </summary>
 public sealed class SendInputInjector : IInputInjector
 {
     private const int MaxTextLength = 4096;
     private const ushort ScanEnter = 0x1C;
     private const ushort ScanTab = 0x0F;
+    private const ushort ScanNumLockPause = 0x45;
 
     private readonly object _gate = new();
     private readonly HashSet<(ushort Scan, bool Extended)> _keysDown = [];
@@ -166,6 +171,21 @@ public sealed class SendInputInjector : IInputInjector
 
     private static INPUT KeyInput(ushort scan, bool up, bool extended)
     {
+        if (scan == ScanNumLockPause)
+        {
+            // Sanal tuş ile gönder (yukarıdaki açıklama). wScan bilgi amaçlı doldurulur.
+            var vkFlags = extended ? KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY : 0;
+            if (up) vkFlags |= KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP;
+            var vkInput = new INPUT { type = INPUT_TYPE.INPUT_KEYBOARD };
+            vkInput.Anonymous.ki = new KEYBDINPUT
+            {
+                wVk = extended ? VIRTUAL_KEY.VK_NUMLOCK : VIRTUAL_KEY.VK_PAUSE,
+                wScan = scan,
+                dwFlags = vkFlags,
+            };
+            return vkInput;
+        }
+
         var flags = KEYBD_EVENT_FLAGS.KEYEVENTF_SCANCODE;
         if (extended) flags |= KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY;
         if (up) flags |= KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP;

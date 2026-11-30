@@ -16,6 +16,10 @@ internal sealed class KeyChangedForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
+        // Tasarım birimi 96 DPI piksel: ResumeLayout sırasında piksel boyutları (MaximumSize, MinimumSize, Padding…)
+        // ekran DPI'sına ölçeklenir. AutoScaleDimensions olmadan 150–200% ölçekte metin sıkışıyordu.
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -47,7 +51,7 @@ internal sealed class KeyChangedForm : Form
         layout.Controls.Add(new Label
         {
             Text = $"Kayıtlı parmak izi:\r\n{Ui.GroupedFingerprint(ex.ExpectedHex)}\r\n\r\nŞimdiki parmak izi:\r\n{Ui.GroupedFingerprint(ex.ActualHex)}",
-            Font = new Font(FontFamily.GenericMonospace, 9),
+            Font = Ui.MonoFont(9),
             AutoSize = true,
             Margin = new Padding(12, 6, 12, 6),
         });
@@ -81,5 +85,8 @@ internal sealed class KeyChangedForm : Form
         AcceptButton = cancel;
         CancelButton = cancel;
         ActiveControl = cancel;
+
+        ResumeLayout(false);
+        PerformLayout();
     }
 }

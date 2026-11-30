@@ -46,6 +46,7 @@ EmptyClipboard
 GetClipboardData
 SetClipboardData
 IsClipboardFormatAvailable
+RegisterClipboardFormat
 GlobalAlloc
 GlobalLock
 GlobalUnlock

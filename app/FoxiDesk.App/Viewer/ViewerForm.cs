@@ -54,10 +54,12 @@ internal sealed class ViewerForm : Form
 
         Text = $"{Ui.FormatId(targetId)}{(string.IsNullOrWhiteSpace(knownName) ? "" : $" – {knownName}")} – {Ui.Product}";
         Icon = Ui.AppIcon;
+        // Tasarım birimi 96 DPI piksel: ResumeLayout sırasında piksel boyutları (MaximumSize, MinimumSize, Padding…)
+        // ekran DPI'sına ölçeklenir. AutoScaleDimensions olmadan 150–200% ölçekte metin sıkışıyordu.
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
-        Size = new Size(Math.Max(800, area.Width * 4 / 5), Math.Max(600, area.Height * 4 / 5));
         KeyPreview = false;
 
         _view = new RemoteView { Dock = DockStyle.Fill, Mode = settings.KeyboardMode };
@@ -117,6 +119,18 @@ internal sealed class ViewerForm : Form
         Controls.Add(_statusStrip);
         UpdateButtons();
         SetControlsEnabled(false);
+
+        ResumeLayout(false);
+        PerformLayout();
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        // Pencere boyutu ekranın fiziksel pikselinden hesaplanır; otomatik DPI ölçeklemesinden SONRA atanır
+        // (yapıcıda atansaydı 96 DPI birimi sayılıp bir kez daha büyütülürdü). base.OnLoad ortalamayı yapar.
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
+        Size = new Size(Math.Max(LogicalToDeviceUnits(800), area.Width * 4 / 5), Math.Max(LogicalToDeviceUnits(600), area.Height * 4 / 5));
+        base.OnLoad(e);
     }
 
     protected override async void OnShown(EventArgs e)
@@ -230,8 +244,8 @@ internal sealed class ViewerForm : Form
             "Karşı tarafın ekranında da aynı kod görünmeli.\nKodları telefonda karşılaştırın; farklıysa bağlantıyı kesin.";
         _statusLabel.Text = $"Güvenlik kodu: {s.SecurityCode} · Onay bekleniyor";
 
-        _ = Task.Run(() => SendLoopAsync(s));
         var run = Task.Run(() => s.RunAsync(_cts.Token));
+        _ = Task.Run(() => SendLoopAsync(s, run));
         _ = run.ContinueWith(t =>
         {
             if (t.IsFaulted) AppLog.Error("Viewer okuma döngüsü hata ile bitti", t.Exception?.GetBaseException());
@@ -356,7 +370,7 @@ internal sealed class ViewerForm : Form
         _outbox.Writer.TryWrite(op);
     }
 
-    private async Task SendLoopAsync(ViewerSession s)
+    private async Task SendLoopAsync(ViewerSession s, Task run)
     {
         try
         {
@@ -386,6 +400,16 @@ internal sealed class ViewerForm : Form
             }
             catch (ObjectDisposedException)
             {
+            }
+            // Okuma döngüsü de bitince _cts artık kullanılmaz: serbest bırak (bağlı oturumda önceden hiç dispose edilmiyordu).
+            try
+            {
+                await run.WaitAsync(TimeSpan.FromSeconds(10));
+                _cts.Dispose();
+            }
+            catch (Exception)
+            {
+                // Okuma döngüsü hatası ContinueWith'te loglandı; zaman aşımında _cts açık kalır (nadir, zararsız).
             }
         }
     }

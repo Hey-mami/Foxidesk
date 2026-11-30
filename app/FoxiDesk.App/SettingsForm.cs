@@ -6,10 +6,10 @@ internal sealed class SettingsForm : Form
     private readonly AppSettings _settings;
     private readonly TextBox _host = new() { Width = 260 };
     private readonly NumericUpDown _port = new() { Minimum = 1, Maximum = 65535, Width = 90 };
-    private readonly TextBox _pin = new() { Width = 420, Font = new Font(FontFamily.GenericMonospace, 9) };
+    private readonly TextBox _pin = new() { Width = 420, Font = Ui.MonoFont(9) };
     private readonly TextBox _name = new() { Width = 260, MaxLength = 64 };
     private readonly ComboBox _keyboard = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
-    private readonly ListBox _blocked = new() { Width = 420, Height = 80, Font = new Font(FontFamily.GenericMonospace, 8) };
+    private readonly ListBox _blocked = new() { Width = 420, Height = 80, Font = Ui.MonoFont(8) };
     private readonly ErrorProvider _errors = new();
 
     public SettingsForm(AppSettings settings)
@@ -21,6 +21,10 @@ internal sealed class SettingsForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
+        // Tasarım birimi 96 DPI piksel: ResumeLayout sırasında piksel boyutları (MaximumSize, MinimumSize, Padding…)
+        // ekran DPI'sına ölçeklenir. AutoScaleDimensions olmadan 150–200% ölçekte metin sıkışıyordu.
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -77,6 +81,9 @@ internal sealed class SettingsForm : Form
         Controls.Add(grid);
         AcceptButton = ok;
         CancelButton = cancel;
+
+        ResumeLayout(false);
+        PerformLayout();
     }
 
     private void Save()

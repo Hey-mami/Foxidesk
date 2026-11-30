@@ -45,6 +45,30 @@ internal static unsafe class MonitorEnumerator
         return list;
     }
 
+    /// <summary>
+    /// Listeyi yeniden okur ve önceki seçimi aygıt adıyla (sıra numarasıyla değil) korur: çözünürlük/düzen değişince
+    /// sıralama kayabilir. Seçili aygıt artık yoksa birincil monitör seçilir. Liste boşsa 0 döner.
+    /// </summary>
+    public static (IReadOnlyList<MonitorEntry> Monitors, int Selected) Refresh(IReadOnlyList<MonitorEntry> previous, int selected)
+    {
+        var device = selected >= 0 && selected < previous.Count ? previous[selected].DeviceName : null;
+        var list = Enumerate();
+        if (device != null)
+        {
+            for (var i = 0; i < list.Count; i++)
+                if (string.Equals(list[i].DeviceName, device, StringComparison.OrdinalIgnoreCase))
+                    return (list, i);
+        }
+        return (list, PrimaryIndex(list));
+    }
+
+    public static int PrimaryIndex(IReadOnlyList<MonitorEntry> monitors)
+    {
+        for (var i = 0; i < monitors.Count; i++)
+            if (monitors[i].Info.Primary) return i;
+        return 0;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static BOOL Callback(HMONITOR monitor, HDC hdc, RECT* clip, LPARAM data)
     {

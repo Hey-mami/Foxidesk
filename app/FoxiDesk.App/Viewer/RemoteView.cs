@@ -23,7 +23,18 @@ internal sealed class RemoteView : ScrollableControl
     private const int VK_F11 = 0x7A;
     private const ushort ScanCtrl = 0x1D;
     private const ushort ScanAlt = 0x38;
+    private const ushort ScanPrintScreen = 0x37; // extended (E0 37)
     private static readonly TimeSpan MoveInterval = TimeSpan.FromMilliseconds(8); // ~120 olay/sn
+
+    /// <summary>Kısmi (kırpılmış) ölçekli çizimde kenar dikişlerini önler: kaynak dışı örnekler aynalanır, saydam/siyah olmaz.</summary>
+    private readonly ImageAttributes _edgeClamp = CreateEdgeClamp();
+
+    private static ImageAttributes CreateEdgeClamp()
+    {
+        var a = new ImageAttributes();
+        a.SetWrapMode(WrapMode.TileFlipXY);
+        return a;
+    }
 
     private static readonly Lazy<Cursor> HiddenCursor = new(() =>
     {
@@ -200,13 +211,21 @@ internal sealed class RemoteView : ScrollableControl
         }
         _curX = state.X;
         _curY = state.Y;
-        _curVisible = state.Visible;
+        if (_curVisible != state.Visible)
+        {
+            _curVisible = state.Visible;
+            UpdateLocalCursor();
+        }
         Invalidate(old);
         Invalidate(CursorViewRect());
     }
 
-    private void UpdateLocalCursor() =>
-        Cursor = _inputEnabled && _cursor != null ? HiddenCursor.Value : Cursors.Default;
+    /// <summary>Uzak imleç çiziliyorsa yerel imleç gizlenir; uzak imleç görünmüyorsa (gizli/başka monitörde) yerel imleç gösterilir.</summary>
+    private void UpdateLocalCursor()
+    {
+        var wanted = _inputEnabled && _cursor != null && _curVisible ? HiddenCursor.Value : Cursors.Default;
+        if (Cursor != wanted) Cursor = wanted;
+    }
 
     private void UpdateScrollSize()
     {
@@ -274,7 +293,8 @@ internal sealed class RemoteView : ScrollableControl
                     g.CompositingMode = CompositingMode.SourceCopy;
                     g.InterpolationMode = s < 1f ? InterpolationMode.Bilinear : InterpolationMode.NearestNeighbor;
                     g.PixelOffsetMode = PixelOffsetMode.Half;
-                    g.DrawImage(_buffer, dst, src, GraphicsUnit.Pixel);
+                    PointF[] corners = [new(dst.Left, dst.Top), new(dst.Right, dst.Top), new(dst.Left, dst.Bottom)];
+                    g.DrawImage(_buffer, corners, src, GraphicsUnit.Pixel, _edgeClamp);
                 }
             }
         }
@@ -288,7 +308,7 @@ internal sealed class RemoteView : ScrollableControl
 
         if (!string.IsNullOrEmpty(_overlay))
         {
-            using var font = Ui.Font(14, FontStyle.Bold);
+            var font = Ui.Font(14, FontStyle.Bold); // önbellekteki paylaşılan yazı tipi: dispose edilmez
             var size = g.MeasureString(_overlay, font, Math.Max(200, ClientSize.Width - 80));
             var box = new RectangleF((ClientSize.Width - size.Width) / 2 - 24, (ClientSize.Height - size.Height) / 2 - 18, size.Width + 48, size.Height + 36);
             using var bg = new SolidBrush(Color.FromArgb(220, Ui.Dark));
@@ -437,6 +457,8 @@ internal sealed class RemoteView : ScrollableControl
             return true;
         }
         if (!_inputEnabled) return false;
+        // Önceki tuşun WM_CHAR'ları bitti (TranslateMessage hepsini bir sonraki tuş mesajından önce kuyruğa koyar).
+        _expectChar = false;
         if (scan == 0) return true;
         var key = (scan, ext);
 
@@ -464,7 +486,16 @@ internal sealed class RemoteView : ScrollableControl
             if (scan == ScanAlt && ext) _altGrActive = false;
             if (_textKeys.Remove(key)) return true;
             // Yalnızca gönderdiğimiz basışların bırakması gider (sahte LCtrl'nin bırakması dahil olmaz).
-            if (_pressed.Remove(key)) KeyInput?.Invoke(scan, true, ext);
+            if (_pressed.Remove(key))
+            {
+                KeyInput?.Invoke(scan, true, ext);
+            }
+            else if (scan == ScanPrintScreen && ext)
+            {
+                // PrintScreen: Windows yalnızca WM_KEYUP gönderir (basış sistem kısayolunca yutulur). Bas + bırak gönder.
+                KeyInput?.Invoke(scan, false, ext);
+                KeyInput?.Invoke(scan, true, ext);
+            }
         }
         return true;
     }
@@ -511,7 +542,8 @@ internal sealed class RemoteView : ScrollableControl
             _highSurrogate = c; // vekil çiftinin ikinci yarısını bekle
             return true;
         }
-        _expectChar = false;
+        // _expectChar bir sonraki tuş mesajına kadar açık kalır: birleşmeyen ölü tuş + harf (ör. "^" sonra "x")
+        // aynı tuş basışından iki WM_CHAR üretir ("^", "x"); ikisi de gönderilir.
         string? text = null;
         if (char.IsLowSurrogate(c))
         {
@@ -558,6 +590,7 @@ internal sealed class RemoteView : ScrollableControl
         {
             _moveTimer.Dispose();
             _cursor?.Dispose();
+            _edgeClamp.Dispose();
             lock (_bufferLock)
             {
                 _disposed = true;

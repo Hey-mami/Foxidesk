@@ -45,7 +45,12 @@ internal sealed class ConsentPromptAdapter(Control ui, AppSettings settings) : I
 
     private void Show(ConsentRequest request, TaskCompletionSource<ConsentResult> tcs, CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || _open != null)
+        if (ct.IsCancellationRequested)
+        {
+            tcs.TrySetCanceled(ct);
+            return;
+        }
+        if (_open != null)
         {
             tcs.TrySetResult(Rejected);
             return;
@@ -57,12 +62,30 @@ internal sealed class ConsentPromptAdapter(Control ui, AppSettings settings) : I
             return;
         }
 
-        var form = new ConsentForm(request);
+        ConsentForm form;
+        try
+        {
+            form = new ConsentForm(request);
+        }
+        catch (Exception ex)
+        {
+            // Pencere oluşturulamadı: istek askıda kalmasın, reddedilmiş sayılsın.
+            AppLog.Error("Onay penceresi oluşturulamadı", ex);
+            tcs.TrySetResult(Rejected);
+            return;
+        }
+
+        CancellationTokenRegistration reg = default;
         _open = form;
-        var reg = ct.Register(() => Ui.Post(form, form.CancelExternal));
         form.Decided += (result, block) =>
         {
             reg.Dispose();
+            if (form.CancelledExternally)
+            {
+                // Host vazgeçti (bağlantı koptu / zaman aşımı): kullanıcı reddi değildir, 3 ret sayacını etkilemez.
+                tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
+                return;
+            }
             if (block)
             {
                 settings.Block(request.PeerFingerprintHex);
@@ -72,7 +95,27 @@ internal sealed class ConsentPromptAdapter(Control ui, AppSettings settings) : I
             tcs.TrySetResult(result);
         };
         form.FormClosed += (_, _) => _open = null; // Show() ile açılan form kapanınca kendini dispose eder
-        form.Show();
+
+        try
+        {
+            form.Show();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Onay penceresi gösterilemedi", ex);
+            _open = null;
+            form.Dispose();
+            tcs.TrySetResult(Rejected);
+            return;
+        }
+
+        // İptal kaydı pencere tutamacı oluştuktan SONRA yapılır: daha önce iptal edilmişse geri çağrı hemen çalışır ve
+        // BeginInvoke ile güvenle kapatır (önceden tutamaç yokken gelen iptal sessizce kayboluyor, istek askıda kalıyordu).
+        // Geri çağrı ana pencere (ui) üzerinden marshal edilir; onay penceresi o arada kapanmışsa CancelExternal etkisizdir.
+        reg = ct.Register(() => Ui.Post(ui, () =>
+        {
+            if (!form.IsDisposed) form.CancelExternal();
+        }));
     }
 
     private void Record(bool accepted)

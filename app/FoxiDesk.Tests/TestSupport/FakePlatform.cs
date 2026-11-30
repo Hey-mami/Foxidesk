@@ -11,6 +11,7 @@ internal sealed class FakeCapturer : IScreenCapturer
     private byte[] _buf = [];
     private int _w, _h, _counter;
     private bool _first = true;
+    private int _displayVersion;
 
     public FakeCapturer(FakePlatform owner)
     {
@@ -36,6 +37,13 @@ internal sealed class FakeCapturer : IScreenCapturer
 
     public CapturedFrame? Capture(TimeSpan timeout)
     {
+        // Gerçek yakalayıcılar gibi: ekran ayarları değişince monitörleri yeniden okur (seçili yoksa birincil).
+        if (_displayVersion != _owner.DisplayVersion)
+        {
+            _displayVersion = _owner.DisplayVersion;
+            var mons = _owner.Monitors;
+            SelectMonitor(mons.Any(m => m.Index == SelectedMonitor) ? SelectedMonitor : mons.First(m => m.Primary).Index);
+        }
         if (!_first && !_owner.AutoChange)
         {
             Thread.Sleep(timeout);
@@ -112,10 +120,15 @@ internal sealed class RawEncoder : IImageEncoder
 internal sealed class RecordingInput : IInputInjector
 {
     public ConcurrentQueue<string> Events { get; } = new();
+    /// <summary>Her fare olayında kullanılan monitör (eşleme doğrulaması için).</summary>
+    public ConcurrentQueue<MonitorInfo> MouseMonitors { get; } = new();
     public void Key(ushort scanCode, bool up, bool extended) => Events.Enqueue($"key:{scanCode}:{up}:{extended}");
     public void Text(string text) => Events.Enqueue("text:" + text);
-    public void Mouse(MouseInput input, MonitorInfo monitor) =>
+    public void Mouse(MouseInput input, MonitorInfo monitor)
+    {
+        MouseMonitors.Enqueue(monitor);
         Events.Enqueue($"mouse:{input.Kind}:{input.Button}:{input.X}:{input.Y}:{input.Delta}:m{monitor.Index}");
+    }
     public void ReleaseAll() => Events.Enqueue("releaseAll");
 }
 
@@ -157,6 +170,14 @@ internal sealed class FakePlatform : IHostPlatform
     public volatile bool AutoChange = true;
     public TimeSpan FrameInterval { get; set; } = TimeSpan.FromMilliseconds(5);
     public volatile int FramesCaptured;
+    /// <summary>Artınca yakalayıcı <see cref="Monitors"/>'ü yeniden okur (çözünürlük/monitör değişimi benzetimi).</summary>
+    public volatile int DisplayVersion;
+
+    public void ChangeDisplay(IReadOnlyList<MonitorInfo> monitors)
+    {
+        Monitors = monitors;
+        DisplayVersion++;
+    }
     public volatile bool CapturerDisposed;
     public FakeCapturer? LastCapturer { get; private set; }
 
