@@ -8,5 +8,6 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\brand\brand.json" LogicalName="brand.json" />
     <InternalsVisibleTo Include="FoxiDesk.Tests" />
+    <InternalsVisibleTo Include="FoxiDesk.Windows.Tests" />
   </ItemGroup>
 </Project>

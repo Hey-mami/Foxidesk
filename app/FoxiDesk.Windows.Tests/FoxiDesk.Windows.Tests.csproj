@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    S1-2: FoxiDesk.Windows katmanının Windows üzerindeki testleri (CNG, SChannel iç TLS, GDI+ JPEG,
+    SendInput yapıları, pano, DXGI/GDI yakalama). Linux'ta derlenir; testler [WindowsFact] ile atlanır.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>FoxiDesk.Windows.Tests</RootNamespace>
+    <!-- Diğer Windows projeleriyle aynı kilit dosyası (bkz. FoxiDesk.Windows.csproj). -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <NoWarn>$(NoWarn);CA1707;CA2201;CA1861;CA1001;CA1832</NoWarn>
+  </PropertyGroup>
+  <!--
+    Windows Desktop çalışma zamanı (WinForms) Windows dışında yoktur, test sunucusu başlatılamaz.
+    Linux'ta `dotnet test FoxiDesk.sln` bu projeyi atlasın: derlenir ama test projesi sayılmaz.
+  -->
+  <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Ortak test yardımcıları (FakePlatform, Harness, GoRelay ...) FoxiDesk.Tests'ten bağlanır, kopyalanmaz. -->
+    <Compile Include="..\FoxiDesk.Tests\TestSupport\*.cs" Link="TestSupport\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />
+    <ProjectReference Include="..\FoxiDesk.Windows\FoxiDesk.Windows.csproj" />
+  </ItemGroup>
+</Project>

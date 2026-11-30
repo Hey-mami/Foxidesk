@@ -12,6 +12,10 @@
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.269" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <!-- S1-2: Windows testleri iç yardımcıları (test anahtar adı, CsWin32 INPUT tipi) kullanır. -->
+    <InternalsVisibleTo Include="FoxiDesk.Windows.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />
   </ItemGroup>
 </Project>

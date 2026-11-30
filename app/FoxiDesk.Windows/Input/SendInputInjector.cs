@@ -74,15 +74,11 @@ public sealed class SendInputInjector : IInputInjector
         if (!Enum.IsDefined(input.Kind) || !Enum.IsDefined(input.Button)) return;
         if (monitor.Width <= 0 || monitor.Height <= 0) return;
 
-        // Monitöre göre 0..65535 → sanal masaüstü pikseli → sanal masaüstüne göre 0..65535.
-        var px = monitor.X + input.X * (monitor.Width - 1) / 65535.0;
-        var py = monitor.Y + input.Y * (monitor.Height - 1) / 65535.0;
-        var vx = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_XVIRTUALSCREEN);
-        var vy = PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_YVIRTUALSCREEN);
-        var vw = Math.Max(2, PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXVIRTUALSCREEN));
-        var vh = Math.Max(2, PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN));
-        var nx = (int)Math.Round(Math.Clamp((px - vx) * 65535.0 / (vw - 1), 0, 65535));
-        var ny = (int)Math.Round(Math.Clamp((py - vy) * 65535.0 / (vh - 1), 0, 65535));
+        var (nx, ny) = ToVirtualDesk(input.X, input.Y, monitor,
+            PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_XVIRTUALSCREEN),
+            PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_YVIRTUALSCREEN),
+            PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXVIRTUALSCREEN),
+            PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN));
 
         var flags = MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE | MOUSE_EVENT_FLAGS.MOUSEEVENTF_ABSOLUTE | MOUSE_EVENT_FLAGS.MOUSEEVENTF_VIRTUALDESK;
         uint data = 0;
@@ -132,6 +128,21 @@ public sealed class SendInputInjector : IInputInjector
             _buttonsDown.Clear();
             SendList(inputs);
         }
+    }
+
+    /// <summary>
+    /// Monitöre göre 0..65535 → sanal masaüstü pikseli → sanal masaüstüne göre 0..65535 (MOUSEEVENTF_VIRTUALDESK).
+    /// Saf hesap (testlerde doğrulanır); vx/vy/vw/vh = SM_X/YVIRTUALSCREEN, SM_CX/CYVIRTUALSCREEN.
+    /// </summary>
+    internal static (int X, int Y) ToVirtualDesk(ushort x, ushort y, MonitorInfo monitor, int vx, int vy, int vw, int vh)
+    {
+        vw = Math.Max(2, vw);
+        vh = Math.Max(2, vh);
+        var px = monitor.X + x * (monitor.Width - 1) / 65535.0;
+        var py = monitor.Y + y * (monitor.Height - 1) / 65535.0;
+        var nx = (int)Math.Round(Math.Clamp((px - vx) * 65535.0 / (vw - 1), 0, 65535));
+        var ny = (int)Math.Round(Math.Clamp((py - vy) * 65535.0 / (vh - 1), 0, 65535));
+        return (nx, ny);
     }
 
     private static MOUSE_EVENT_FLAGS ButtonFlag(MouseButton b, bool down, out uint data)

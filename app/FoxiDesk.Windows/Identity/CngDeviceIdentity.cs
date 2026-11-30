@@ -28,14 +28,21 @@ public sealed class CngDeviceIdentity : IDeviceIdentity, IDisposable
     /// <param name="certCachePath">Açık sertifikanın önbellek dosyası (ör. %AppData%\Ürün\device.cer).</param>
     /// <param name="machineKey">true: makine deposu (servis modu için, yönetici gerekir). Varsayılan: kullanıcı deposu.</param>
     public CngDeviceIdentity(string certCachePath, bool machineKey = false)
+        : this(certCachePath, KeyName, machineKey)
+    {
+    }
+
+    /// <summary>Testler için: gerçek cihaz anahtarına dokunmamak üzere farklı bir CNG anahtar adı.</summary>
+    internal CngDeviceIdentity(string certCachePath, string keyName, bool machineKey)
     {
         ArgumentException.ThrowIfNullOrEmpty(certCachePath);
-        _key = OpenOrCreateKey(machineKey);
+        ArgumentException.ThrowIfNullOrEmpty(keyName);
+        _key = OpenOrCreateKey(keyName, machineKey);
         if (_key.Algorithm != CngAlgorithm.ECDsaP256)
         {
             var alg = _key.Algorithm.Algorithm;
             _key.Dispose();
-            throw new CryptographicException($"'{KeyName}' anahtarı beklenmeyen algoritmada: {alg}.");
+            throw new CryptographicException($"'{keyName}' anahtarı beklenmeyen algoritmada: {alg}.");
         }
         _ecdsa = new ECDsaCng(_key);
 
@@ -53,11 +60,11 @@ public sealed class CngDeviceIdentity : IDeviceIdentity, IDisposable
         }
     }
 
-    private static CngKey OpenOrCreateKey(bool machineKey)
+    private static CngKey OpenOrCreateKey(string keyName, bool machineKey)
     {
         var openOptions = machineKey ? CngKeyOpenOptions.MachineKey : CngKeyOpenOptions.None;
-        if (CngKey.Exists(KeyName, Provider, openOptions))
-            return CngKey.Open(KeyName, Provider, openOptions);
+        if (CngKey.Exists(keyName, Provider, openOptions))
+            return CngKey.Open(keyName, Provider, openOptions);
 
         var p = new CngKeyCreationParameters
         {
@@ -66,7 +73,7 @@ public sealed class CngDeviceIdentity : IDeviceIdentity, IDisposable
             KeyCreationOptions = machineKey ? CngKeyCreationOptions.MachineKey : CngKeyCreationOptions.None,
             KeyUsage = CngKeyUsages.Signing,
         };
-        return CngKey.Create(CngAlgorithm.ECDsaP256, KeyName, p);
+        return CngKey.Create(CngAlgorithm.ECDsaP256, keyName, p);
     }
 
     private X509Certificate2 LoadOrCreateCertificate(string path, byte[] spki)
