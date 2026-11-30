@@ -19,7 +19,9 @@ Bu dosya **sözleşmedir**. Relay (Go) ve uygulama (C#) bu dosyaya göre yazıl�
   `pin = hex_küçük(SHA-256(SubjectPublicKeyInfo DER))`
 - Handshake mesajları **tek satırlık JSON + `\n`**. Satır en fazla **4096 bayt** (satır sonu dahil). Daha uzunsa relay bağlantıyı kapatır.
 - Bilinmeyen JSON alanları yok sayılır. `v` alanı zorunludur, şu an `1`. Desteklenmeyen sürümde relay `{"t":"error","code":"version"}` gönderip kapatır.
-- İlk satır 10 sn içinde gelmezse relay kapatır. Handshake tamamlanana kadar toplam süre 10 sn.
+- İlk satır 10 sn içinde gelmezse relay kapatır. TLS + ilk satır(lar) için toplam süre 10 sn. Viewer'ın host'u beklediği süre bundan ayrıdır (15 sn, §2.2).
+- `v` yalnızca bağlantının **ilk satırında** (`register`, `connect`, `join`) zorunludur. Eksikse `bad_request`, 1'den farklıysa `version`.
+- Kontrol bağlantısında bilinmeyen mesaj tipi → `bad_request` ve bağlantı kapatılır.
 
 ### 2.1 Host kontrol bağlantısı
 
@@ -29,7 +31,8 @@ R→H {"t":"challenge","n":"<base64(32 rastgele bayt)>"}
 H→R {"t":"proof","sig":"<base64(DER ECDSA-P256-SHA256 imza)>"}
 R→H {"t":"registered","id":"482913075"}
 ```
-- `pub`: ECDSA P-256 açık anahtarı, SPKI DER. Başka algoritma → `bad_request`.
+- `pub`: ECDSA P-256 açık anahtarı, **kanonik** SPKI DER (.NET `ExportSubjectPublicKeyInfo` ve Go bu biçimi üretir). Başka algoritma veya kanonik olmayan biçim → `bad_request`.
+- Geçersiz `proof` imzası → `bad_request`.
 - İmzalanan veri: `ASCII("foxidesk-register-v1") || n (32 ham bayt) || relayPin (32 ham bayt, hex değil)`.
   - Hash: SHA-256. İmza biçimi: ASN.1 DER (Go `ecdsa.VerifyASN1`, .NET `DSASignatureFormat.Rfc3279DerSequence`).
 - ID: 9 haneli ondalık, ilk hane 1–9, `crypto/rand`. Relay `ids.json` içinde `id → hex(SHA-256(SPKI))` tutar. Aynı anahtar her zaman aynı ID'yi alır.
@@ -46,7 +49,7 @@ V→R {"t":"connect","v":1,"id":"482913075"}
       ... host veri bağlantısı join edene kadar bekler (en fazla 15 sn) ...
 R→V {"t":"paired"}
 ```
-Hata durumunda: `{"t":"error","code":"offline"}` (host çevrimiçi değil), `"rate_limited"`, `"timeout"` (15 sn içinde join yok), `"bad_request"`, `"busy"`.
+Hata durumunda: `{"t":"error","code":"offline"}` (host çevrimiçi değil), `"rate_limited"`, `"timeout"` (15 sn içinde join yok), `"bad_request"`, `"busy"` (host'un zaten 8 bekleyen viewer'ı var veya relay ID kapasitesi dolu).
 
 ### 2.3 Host veri bağlantısı
 
@@ -68,6 +71,9 @@ Bilinmeyen/süresi dolmuş sid → `{"t":"error","code":"bad_request"}`.
 | IP başına eşzamanlı bağlantı | 50 |
 | Bekleyen oturum zaman aşımı | 15 sn |
 | Eşleşmiş oturumda boşta kalma | 30 dk (her iki yönde de bayt yoksa) |
+| Host başına bekleyen viewer | 8 (aşılırsa `busy`) |
+
+IP başına bağlantı hızı veya eşzamanlılık sınırı aşılırsa relay bağlantıyı **TLS'ten önce** sessizce kapatır (saldırgana ucuz cevap vermemek için). IPv6'da bu sınırlar /64 bloğu başına sayılır.
 
 ### 2.5 Log
 Yalnızca meta veri: `ts, event, ip, id, sid, bytes_up, bytes_down, duration_ms, code`. İçerik **asla** loglanmaz.

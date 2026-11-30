@@ -182,27 +182,7 @@ foxidesk/
 ### 1.1 Önce protokol (`docs/protocol.md`)
 Handshake mesajları **satır sonuyla biten JSON** biçimindedir (en fazla 4 KB). Eşleştirmeden sonra relay yalnızca ham bayt taşır.
 
-```
-HOST kontrol bağlantısı
-  H→R {"t":"hello","v":1,"role":"host","pub":"<base64 SPKI DER>"}
-  R→H {"t":"challenge","n":"<base64 32 bayt>"}
-  H→R {"t":"proof","sig":"<base64 DER ECDSA imzası>"}
-        imzalanan veri = "foxidesk-register-v1" || n || relaySPKIhash
-  R→H {"t":"registered","id":"482913075"}
-  ... her 30 sn: H→R {"t":"ping"}  R→H {"t":"pong"}
-
-VIEWER bağlantısı
-  V→R {"t":"hello","v":1,"role":"viewer"}
-  V→R {"t":"connect","id":"482913075"}
-  R→H (kontrol bağlantısı) {"t":"incoming","sid":"<32 hex>"}
-HOST veri bağlantısı
-  H→R {"t":"hello","v":1,"role":"data"}
-  H→R {"t":"join","sid":"<32 hex>"}
-  R→V {"t":"paired"}   R→H {"t":"paired"}
-  ── bundan sonra relay yalnızca bayt taşır (içeride iç TLS başlar) ──
-
-Hatalar: {"t":"error","code":"offline|rate_limited|bad_request|timeout|version"}
-```
+Güncel ve bağlayıcı akış için **`docs/protocol.md` §2**'ye bakın (bu rehberdeki ilk taslak protokolle değiştirildi).
 
 **Neden imzaya relay'in parmak izi de katılıyor?** Kötü niyetli bir relay, aldığı imzayı başka bir relay'e "tekrar oynatamasın" diye.
 
