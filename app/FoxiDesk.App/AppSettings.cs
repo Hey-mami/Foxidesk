@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using FoxiDesk.Core.Net;
+
+namespace FoxiDesk.App;
+
+internal enum KeyboardMode { Physical, Text }
+
+internal sealed class RecentDevice
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public DateTimeOffset LastUsed { get; set; }
+}
+
+/// <summary>%AppData%\Ürün\settings.json. Sır içermez (relay pini açık anahtarın özetidir).</summary>
+internal sealed class AppSettings
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public string RelayHost { get; set; } = "";
+    public int RelayPort { get; set; } = 443;
+    /// <summary>Relay SPKI SHA-256, küçük harf hex (64).</summary>
+    public string RelayPin { get; set; } = "";
+    public string DisplayName { get; set; } = Environment.UserName;
+    public KeyboardMode KeyboardMode { get; set; } = KeyboardMode.Physical;
+    /// <summary>Engellenen cihazların SPKI SHA-256 hex listesi (onay penceresi açılmadan reddedilir).</summary>
+    public List<string> BlockedFingerprints { get; set; } = [];
+    public List<RecentDevice> RecentDevices { get; set; } = [];
+
+    [JsonIgnore]
+    public bool IsRelayConfigured =>
+        !string.IsNullOrWhiteSpace(RelayHost) && RelayPort is > 0 and <= 65535 && IsValidPin(RelayPin);
+
+    public RelayEndpoint ToEndpoint() => new(RelayHost.Trim(), RelayPort, RelayPin.Trim().ToLowerInvariant());
+
+    public static bool IsValidPin(string? pin) =>
+        pin != null && pin.Trim().Length == 64 && pin.Trim().All(Uri.IsHexDigit);
+
+    public bool IsBlocked(string fingerprintHex) =>
+        BlockedFingerprints.Any(f => string.Equals(f, fingerprintHex, StringComparison.OrdinalIgnoreCase));
+
+    public void Block(string fingerprintHex)
+    {
+        if (!IsBlocked(fingerprintHex)) BlockedFingerprints.Add(fingerprintHex.ToLowerInvariant());
+    }
+
+    public void TouchRecent(string id, string name)
+    {
+        RecentDevices.RemoveAll(d => d.Id == id);
+        RecentDevices.Insert(0, new RecentDevice { Id = id, Name = name, LastUsed = DateTimeOffset.Now });
+        if (RecentDevices.Count > 20) RecentDevices.RemoveRange(20, RecentDevices.Count - 20);
+    }
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            var path = AppPaths.SettingsFile;
+            if (File.Exists(path))
+            {
+                var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json);
+                if (s != null)
+                {
+                    s.BlockedFingerprints ??= [];
+                    s.RecentDevices ??= [];
+                    if (string.IsNullOrWhiteSpace(s.DisplayName)) s.DisplayName = Environment.UserName;
+                    return s;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            AppLog.Error("Ayarlar okunamadı, varsayılanlar kullanılıyor", e);
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            var path = AppPaths.SettingsFile;
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("Ayarlar kaydedilemedi", e);
+        }
+    }
+
+    /// <summary>
+    /// Hızlı test için komut satırı: <c>--relay host:port --pin &lt;hex&gt; [--name Ad]</c>.
+    /// Değerler yalnızca bu çalıştırma için geçerlidir (dosyaya yazılmaz). Hata varsa mesaj döner.
+    /// </summary>
+    public string? ApplyCommandLine(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            var a = args[i];
+            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{a} için değer eksik.");
+            try
+            {
+                switch (a)
+                {
+                    case "--relay":
+                    {
+                        var v = Next();
+                        var colon = v.LastIndexOf(':');
+                        if (colon <= 0 || !int.TryParse(v[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+                            || port is <= 0 or > 65535)
+                            return "--relay biçimi: sunucu:port (ör. relay.example.com:443)";
+                        RelayHost = v[..colon].Trim('[', ']');
+                        RelayPort = port;
+                        break;
+                    }
+                    case "--pin":
+                    {
+                        var v = Next();
+                        if (!IsValidPin(v)) return "--pin 64 karakterlik onaltılık (hex) olmalı.";
+                        RelayPin = v.Trim().ToLowerInvariant();
+                        break;
+                    }
+                    case "--name":
+                        DisplayName = Next();
+                        break;
+                    default:
+                        return $"Bilinmeyen parametre: {a}";
+                }
+            }
+            catch (ArgumentException e)
+            {
+                return e.Message;
+            }
+        }
+        return null;
+    }
+}

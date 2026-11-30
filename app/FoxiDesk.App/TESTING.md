@@ -1,0 +1,154 @@
+# Elle test adımları (Windows, iki VM)
+
+Bu testler **iki Windows VM** ile yapılır:
+- **VM-A** = bağlanan taraf (viewer)
+- **VM-B** = bağlanılan taraf (host)
+
+Relay sunucusu senin bilgisayarında veya VM-B'de çalışıyor olmalı (bkz. `relay/` belgesi).
+Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosyasını ekle
+(ürün adı farklıysa klasör adı da farklıdır).
+
+---
+
+## 0. Hazırlık
+
+1. Her iki VM'de uygulamayı derle ve çalıştır (PowerShell, repo klasöründe):
+   ```powershell
+   dotnet build FoxiDesk.sln -c Release
+   .\app\FoxiDesk.App\bin\Release\net10.0-windows\FoxiDesk.App.exe
+   ```
+2. Hızlı test için ayarları komut satırından da verebilirsin (dosyaya kaydedilmez):
+   ```powershell
+   .\FoxiDesk.App.exe --relay 192.168.1.10:443 --pin <64 karakterlik pin>
+   ```
+3. VM-A'da ekran düzeni **TR-Q**, VM-B'de önce **TR-Q**, sonra **EN-US** olacak (Ayarlar → Saat ve dil → Dil → Klavye).
+
+## 1. Ayarlar
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 1.1 | İlk açılış (ayar yok) | "Relay sunucusu ayarlanmamış" yazısı ve Ayarlar penceresi açılır |
+| 1.2 | Pin alanına 63 karakter yaz, Kaydet | Kırmızı ünlem: "Pin tam olarak 64 onaltılık karakter…" — kaydetmez |
+| 1.3 | Doğru sunucu/port/pin gir, Kaydet | Durum önce "Bağlanıyor…", sonra yeşil "● Çevrimiçi" |
+| 1.4 | "Benim ID'm" | 9 hane, `482 913 075` biçiminde. "Kopyala" ile panoya gider |
+| 1.5 | Uygulamayı ikinci kez aç | "… zaten çalışıyor" mesajı, ikinci kopya açılmaz |
+| 1.6 | Uygulamayı kapat-aç | **Aynı ID** gelir (cihaz anahtarı kalıcı) |
+
+## 2. Bağlantı ve onay
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 2.1 | VM-A'da VM-B'nin ID'sini yaz, **Bağlan** | VM-A'da "Onay bekleniyor… Güvenlik kodu: 123 456" |
+| 2.2 | VM-B | Onay penceresi **en üstte** açılır: ad, büyük güvenlik kodu, kırmızı uyarı metni, 30 sn sayaç |
+| 2.3 | İki ekrandaki güvenlik kodunu karşılaştır | **Birebir aynı** |
+| 2.4 | VM-B'de hiçbir şeye dokunmadan **Enter**'a bas | İstek **reddedilir** (Enter kabul etmez). VM-A: "Karşı taraf bağlantıyı reddetti." |
+| 2.5 | Tekrar bağlan, 30 sn bekle | Otomatik ret |
+| 2.6 | Tekrar bağlan, onay penceresini çarpı ile kapat | Ret |
+| 2.7 | Arka arkaya 3 ret sonrası 4. deneme | Onay penceresi **açılmaz**, istek sessizce reddedilir (10 dk). Test sonrası uygulamayı yeniden başlat |
+| 2.8 | Tekrar bağlan, **Kabul et** (Kontrol ✓, Pano ☐) | VM-A'da VM-B'nin ekranı görünür |
+| 2.9 | "Kabul et" düğmesi | Pencere açıldıktan sonra ilk ~1,5 sn pasif (yanlışlıkla tıklama önlemi) |
+| 2.10 | "Bu cihazı engelle" | Ret; aynı viewer'dan yeni istekte pencere açılmaz. Ayarlar → "Engellenen cihazlar"dan kaldırınca tekrar açılır |
+| 2.11 | Relay'i kapat, VM-A'dan bağlan | Anlaşılır Türkçe hata ("Sunucuya bağlanılamadı…" vb.) |
+| 2.12 | VM-B kapalıyken bağlan | "Cihaz çevrimiçi değil." |
+| 2.13 | Ayarlarda pin'in son hanesini değiştir | "Sunucu kimliği doğrulanamadı…" |
+
+## 3. Her zaman görünen bant (VM-B)
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 3.1 | Oturum açıkken VM-B'nin ekranına bak | Üst ortada koyu bant: kırmızı nokta, "FoxiDesk ile bağlı: <ad> · 00:12 · [Bağlantıyı kes]", süre her saniye artar |
+| 3.2 | Bandı sürüklemeye çalış / Alt+F4 | Taşınmaz, kapanmaz |
+| 3.3 | Başka bir pencereyi "her zaman üstte" yap / tam ekran video aç | Bant en geç 1 sn içinde yine üstte |
+| 3.4 | Banda tıkla | Odak çalmaz (yazdığın pencere aktif kalır) |
+| 3.5 | Görev çubuğu | Bant görev çubuğunda **görünmez**; bildirim alanında simge var, sağ tık → "Bağlantıyı kes" |
+| 3.6 | Banttaki **Bağlantıyı kes** | Oturum biter, bant ve simge kaybolur, VM-A'da "Bağlantı sonlandırıldı" |
+
+## 4. Görüntü
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 4.1 | VM-B'de pencere sürükle, video oynat | VM-A'da akıcı (≥15 kare/sn hedef) |
+| 4.2 | "Ölçek: Sığdır" ↔ "Ölçek: 1:1" | Sığdır: pencereye sığar; 1:1: kaydırma çubukları çıkar |
+| 4.3 | F11 | Tam ekran; tekrar F11 ile geri döner (F11 uzak tarafa gitmez) |
+| 4.4 | Yenile | Ekran tamamen yeniden gelir |
+| 4.5 | VM-B'de imleç şekli değişsin (metin kutusu üstü → I imleci) | VM-A'da uzak imleç doğru şekil/konumda |
+| 4.6 | VM-B'nin çözünürlüğünü değiştir | Görüntü kısa sürede yeni boyuta geçer (çökme yok) |
+| 4.7 | VM-B'de UAC penceresi aç | Görüntü donabilir (beklenen, Faz 5); UAC kapanınca devam eder |
+| 4.8 | Ctrl+Alt+Del düğmesi | Pasif; üzerine gelince "Servis modunda kullanılabilir (Faz 5)" |
+
+## 5. Çoklu monitör (VM-B'ye ikinci ekran ekle)
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 5.1 | Monitör listesi | "1: DISPLAY1 (1920×1080) · birincil", "2: …" |
+| 5.2 | 2. monitörü seç | Görüntü 2. monitöre geçer, fare o monitörde doğru yere tıklar |
+| 5.3 | VM-B'de 2. monitör birincilin **solunda** olsun (negatif koordinat) | Fare yine doğru yere gider |
+
+## 6. Fare
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 6.1 | Sol/sağ/orta tık, çift tık, sürükle-bırak | Doğru çalışır |
+| 6.2 | Tekerlek, yatay tekerlek (varsa) | Kaydırır |
+| 6.3 | Geri/İleri yan düğmeleri (X1/X2), tarayıcıda | Geri/ileri |
+| 6.4 | "Sığdır" modunda köşelere tıkla | Uzak köşelere denk gelir |
+| 6.5 | Sol tuş basılıyken VM-A penceresinden çık ve Alt+Tab yap | VM-B'de sol tuş basılı **kalmaz** |
+| 6.6 | Kontrol izni ☐ ile bağlan | Görüntü var, fare/klavye uzak tarafa **gitmez** ("Yalnızca izleme") |
+
+## 7. Klavye matrisi
+
+Metin: Not Defteri'ne şunu yaz: `ğüşıöçİĞÜŞÖÇ @ € { } [ ] \ |`
+
+| # | VM-A → VM-B | Mod | Beklenen |
+|---|---|---|---|
+| 7.1 | TR-Q → TR-Q | Fiziksel | Metin **birebir doğru** (AltGr+Q = @, AltGr+E = €, AltGr+7/8/9/0 = { [ ] }, AltGr+- = \, AltGr+< = \|) |
+| 7.2 | TR-Q → EN-US | Fiziksel | Tuş **konumları** EN düzenine göre yazılır (ğ yerine [ vb.) — **beklenen** davranış |
+| 7.3 | TR-Q → EN-US | Metin | Türkçe karakterler ve @ € { } [ ] \ \| **doğru** yazılır |
+| 7.4 | Tümü | Her iki mod | Ctrl+C / Ctrl+V, Ctrl+A, Shift+ok ile seçim, Alt+F4 (uzak pencereyi kapatır, VM-A'yı değil), Alt+Tab (yerelde kalır), Esc, F1–F12 (F11 hariç), Home/End/PgUp/PgDn, sağ Ctrl, NumLock'lu sayısal tuşlar |
+| 7.5 | AltGr'ye basılı tut, bırak, sonra "a" yaz | VM-B'de **Ctrl+Alt basılı kalmaz** (yalnızca "a" yazılır) |
+| 7.6 | Alt'a tek başına bas-bırak | VM-A'da pencere menüsü açılmaz; VM-B'de Alt gider (ör. Not Defteri menüsü vurgulanır) |
+| 7.7 | Bir tuşu basılı tut | VM-B'de otomatik tekrar |
+| 7.8 | Metin modunda ölü tuş (EN-US Uluslararası düzenle ^ + e) | ê |
+| 7.9 | Araç çubuğunda "Klavye: Fiziksel/Metin" değiştir | Mod değişir, ayar kalıcı olur |
+
+## 8. Takılı tuş testi
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 8.1 | Shift'e basılı tutarken VM-A'da Alt+Tab ile başka pencereye geç | VM-B'de Shift basılı **kalmaz** (büyük harf yazmaz) |
+| 8.2 | Ctrl basılıyken viewer penceresini kapat | VM-B'de Ctrl basılı kalmaz |
+| 8.3 | Ctrl basılıyken VM-A'nın ağ kablosunu çek (VM ağ bağdaştırıcısını kapat) | Bağlantı düşer; VM-B'de Ctrl basılı kalmaz (host oturum sonunda her şeyi bırakır) |
+
+## 9. Pano (onayda "Pano" ✓)
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 9.1 | VM-A'da metin kopyala, VM-B'de yapıştır | Aynı metin (Türkçe karakterler dahil) |
+| 9.2 | VM-B'de kopyala, VM-A'da yapıştır | Aynı metin |
+| 9.3 | Çok kısa aralıklarla iki tarafta kopyala | Sonsuz döngü yok (app.log büyümez, CPU normal) |
+| 9.4 | Pano ☐ ile bağlan | Pano hiçbir yöne geçmez |
+| 9.5 | 2 MB'lık metin kopyala | Gönderilmez (1 MiB sınırı), çökme yok |
+
+## 10. Bağlantıyı kesme ve kimlik
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 10.1 | VM-A'da "Bağlantıyı kes" | Her iki tarafta oturum biter; VM-B'de bant kaybolur |
+| 10.2 | VM-B'de uygulamayı kapat | VM-A'da "Bağlantı kapandı…" |
+| 10.3 | Denetim logu | `%ProgramData%\FoxiDesk\audit.log` (yazılamazsa `%AppData%\FoxiDesk\audit.log`): istek/kabul/ret/başla/bitti satırları; **ekran/tuş/pano içeriği yok** |
+| 10.4 | VM-B'de cihaz anahtarını sil (PowerShell, aşağıda), uygulamayı yeniden aç, VM-A'dan bağlan | VM-A'da kırmızı "CİHAZ KİMLİĞİ DEĞİŞTİ" uyarısı; Enter = İptal. "Riski anlıyorum" işaretlenmeden "güven" düğmesi pasif |
+| 10.5 | "Yeni anahtara güven ve bağlan" | Bağlanır; sonraki bağlantılarda uyarı çıkmaz |
+
+Cihaz anahtarını silmek (VM-B, uygulama kapalıyken):
+```powershell
+$k = [System.Security.Cryptography.CngKey]::Open("FoxiDesk-Device"); $k.Delete()
+Remove-Item "$env:APPDATA\FoxiDesk\device.cer"
+```
+
+## 11. Kararlılık
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 11.1 | 30 dk açık oturum | Bellek sabit (Görev Yöneticisi), donma yok |
+| 11.2 | VM-B'yi kilitle (Win+L) ve aç | Görüntü kilitliyken durabilir; açınca devam eder |
+| 11.3 | Hyper-V "Gelişmiş oturum" / RDP içinde host | DXGI çalışmazsa GDI yedeğine geçer (görüntü yine gelir, daha düşük fps) |

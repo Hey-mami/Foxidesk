@@ -6,6 +6,8 @@
     <RootNamespace>FoxiDesk.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- LibraryImport (birkaç user32 çağrısı) kaynak üreteci için gerekli. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />

@@ -1,0 +1,55 @@
+// DXGI Desktop Duplication
+D3D11CreateDevice
+CreateDXGIFactory1
+IDXGIFactory1
+IDXGIAdapter1
+IDXGIOutput1
+IDXGIOutputDuplication
+IDXGIResource
+ID3D11Device
+ID3D11DeviceContext
+ID3D11Texture2D
+D3D11_SDK_VERSION
+DXGI_ERROR_WAIT_TIMEOUT
+DXGI_ERROR_ACCESS_LOST
+DXGI_ERROR_NOT_FOUND
+DXGI_ERROR_UNSUPPORTED
+DXGI_ERROR_SESSION_DISCONNECTED
+DXGI_ERROR_NOT_CURRENTLY_AVAILABLE
+DXGI_ERROR_MORE_DATA
+DXGI_OUTDUPL_POINTER_SHAPE_TYPE
+E_ACCESSDENIED
+
+// Monitörler
+EnumDisplayMonitors
+GetMonitorInfo
+MONITORINFOEXW
+MONITORINFOF_PRIMARY
+
+// GDI yedek yakalama / imleç
+GetCursorInfo
+GetIconInfo
+DeleteObject
+CURSORINFO_FLAGS
+
+// Girdi
+SendInput
+GetSystemMetrics
+
+// Pano
+AddClipboardFormatListener
+RemoveClipboardFormatListener
+GetClipboardSequenceNumber
+OpenClipboard
+CloseClipboard
+EmptyClipboard
+GetClipboardData
+SetClipboardData
+IsClipboardFormatAvailable
+GlobalAlloc
+GlobalLock
+GlobalUnlock
+GlobalSize
+GlobalFree
+PostMessage
+WM_CLIPBOARDUPDATE

@@ -6,6 +6,10 @@
     <RootNamespace>FoxiDesk.Windows</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <!-- ADR-006: onaylı paket; yalnızca derleme zamanı kaynak üreteci (çalışma zamanı bağımlılığı yok). -->
+    <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.269" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />
   </ItemGroup>
 </Project>
