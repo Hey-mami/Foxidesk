@@ -1,0 +1,13 @@
+{{define "content"}}
+<p>Firmanız için bir yönetici hesabı oluşturun. Firma doğrulaması (vergi levhası) daha sonra elle yapılır; o zamana kadar teknisyen sertifikalarınızda "doğrulanmamış firma" yazar.</p>
+<form method="post" action="/kayit" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Firma unvanı <input name="firm" value="{{index .Form "firm"}}" required maxlength="128" autocomplete="organization"></label>
+  <label>Adınız soyadınız <input name="name" value="{{index .Form "name"}}" required maxlength="64" autocomplete="name"></label>
+  <label>E-posta <input type="email" name="email" value="{{index .Form "email"}}" required maxlength="254" autocomplete="email"></label>
+  <label>Parola (en az 12 karakter) <input type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+  <label>Parola (tekrar) <input type="password" name="password2" required minlength="12" maxlength="256" autocomplete="new-password"></label>
+  <button type="submit">Kayıt ol</button>
+</form>
+<p>Hesabınız var mı? <a href="/giris">Giriş yapın</a>.</p>
+{{end}}

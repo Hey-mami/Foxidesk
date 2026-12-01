@@ -1,0 +1,15 @@
+{{define "content"}}
+<p>İki adımlı doğrulama tüm hesaplarda zorunludur. Telefonunuzdaki doğrulayıcı uygulamaya (ör. Google Authenticator, Microsoft Authenticator, Aegis) <strong>anahtarı elle girerek</strong> yeni bir hesap ekleyin:</p>
+<div class="card">
+  <p>Anahtar (zamana dayalı, 6 hane, 30 sn):</p>
+  <p class="secret">{{.TOTPSecret}}</p>
+  <details><summary>otpauth:// adresi (bazı uygulamalar yapıştırmayı destekler)</summary>
+    <p class="mono">{{.TOTPURI}}</p></details>
+  <p class="hint">Bu anahtarı kimseyle paylaşmayın ve ekran görüntüsünü saklamayın.</p>
+</div>
+<form method="post" action="/2fa-kurulum" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Uygulamanın gösterdiği kod <input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9 ]*"></label>
+  <button type="submit">Doğrula ve etkinleştir</button>
+</form>
+{{end}}

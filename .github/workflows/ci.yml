@@ -58,6 +58,42 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  server:
+    name: go (server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: go test -race
+        run: go test -race ./...
+      - name: govulncheck
+        # Geliştirme aracıdır, sunucu bağımlılığı değildir (go.mod'a girmez).
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Fuzz duman testi (FuzzParseEnrollRequest, 30 sn)
+        run: go test -run '^$' -fuzz '^FuzzParseEnrollRequest$' -fuzztime 30s ./internal/web
+      - name: Fuzz hatası girdisini sakla
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failure-server
+          path: server/internal/web/testdata/fuzz
+          if-no-files-found: ignore
+          retention-days: 14
+
+
   go-tools:
     name: go (tools/foxidesk-sign)
     # İmzalama aracı yalnızca test edilir. CI'da İMZA ATILMAZ ve anahtar bulunmaz (PLAN.md §5 kural 8).
@@ -137,7 +173,7 @@ jobs:
 
   release-artifacts:
     name: release artifacts
-    needs: [go, go-tools, dotnet-linux, windows]
+    needs: [go, go-tools, server, dotnet-linux, windows]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -182,6 +218,21 @@ jobs:
           sha256sum -- foxidesk-relay-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Sunucu ikilileri (linux-amd64, windows-amd64)
+        working-directory: server
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p ../out/server
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../out/server/foxidesk-server-linux-amd64 .
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../out/server/foxidesk-server-windows-amd64.exe .
+      - name: Sunucu SHA256SUMS
+        working-directory: out/server
+        run: |
+          sha256sum -- foxidesk-server-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FoxiDesk-win-x64
@@ -192,5 +243,11 @@ jobs:
         with:
           name: foxidesk-relay
           path: out/relay/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: foxidesk-server
+          path: out/server/
           if-no-files-found: error
           retention-days: 14

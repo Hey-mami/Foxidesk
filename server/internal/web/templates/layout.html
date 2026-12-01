@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · {{.Product}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">{{.Product}} <span>yönetim konsolu</span></div>
+  {{if .User}}
+  <nav>
+    <a href="/konsol">Konsol</a>
+    <a href="/cihazlar">Cihazlar</a>
+    {{if .Owner}}<a href="/teknisyenler">Teknisyenler</a>
+    <a href="/kayit-kodlari">Kayıt kodları</a>{{end}}
+    <a href="/parola">Parola</a>
+    <form method="post" action="/cikis" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="link">Çıkış</button>
+    </form>
+  </nav>
+  {{end}}
+</header>
+<main>
+  <h1>{{.Title}}</h1>
+  {{if .Error}}<p class="msg error" role="alert">{{.Error}}</p>{{end}}
+  {{if .Notice}}<p class="msg notice">{{.Notice}}</p>{{end}}
+  {{template "content" .}}
+</main>
+</body>
+</html>

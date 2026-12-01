@@ -1,0 +1,17 @@
+{{define "content"}}
+{{if .Devices}}
+<table>
+  <thead><tr><th>Ad</th><th>Anahtar özeti (SHA-256)</th><th>Kayıt</th><th>Son görülme</th>{{if .Owner}}<th></th>{{end}}</tr></thead>
+  <tbody>
+  {{range .Devices}}
+  <tr>
+    <td>{{.Name}}</td><td class="mono" title="{{.SPKIHash}}">{{kisa .SPKIHash}}</td><td>{{tarih .EnrolledAt}}</td><td>{{tarihp .LastSeen}}</td>
+    {{if $.Owner}}<td><form method="post" action="/cihazlar/{{.ID}}/sil" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">Kaldır</button></form></td>{{end}}
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p>Henüz kayıtlı cihaz yok. {{if .Owner}}<a href="/kayit-kodlari">Kayıt kodu oluşturun</a>.{{end}}</p>
+{{end}}
+{{end}}

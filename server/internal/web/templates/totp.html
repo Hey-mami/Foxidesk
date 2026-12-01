@@ -1,0 +1,8 @@
+{{define "content"}}
+<p>Doğrulayıcı uygulamanızdaki 6 haneli kodu girin.</p>
+<form method="post" action="/giris/2fa" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Kod <input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9 ]*"></label>
+  <button type="submit">Giriş yap</button>
+</form>
+{{end}}

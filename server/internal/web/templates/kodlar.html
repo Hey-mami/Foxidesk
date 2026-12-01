@@ -1,0 +1,28 @@
+{{define "content"}}
+<p>Kayıt kodu, müşteri bilgisayarını (host) firmanıza bağlar. Kodu yalnızca kurulumu yapacak kişiyle paylaşın.</p>
+{{if .NewCode}}
+<div class="card highlight">
+  <p>Yeni kayıt kodu (yalnızca şimdi gösterilir):</p>
+  <p class="secret">{{.NewCode}}</p>
+</div>
+{{end}}
+<table>
+  <thead><tr><th>Etiket</th><th>Kullanım</th><th>Son geçerlilik</th><th>Durum</th><th></th></tr></thead>
+  <tbody>
+  {{range .Codes}}
+  <tr>
+    <td>{{.Label}}</td><td>{{.Uses}} / {{.MaxUses}}</td><td>{{tarih .ExpiresAt}}</td><td>{{.Status}}</td>
+    <td>{{if eq .Status "Aktif"}}<form method="post" action="/kayit-kodlari/{{.ID}}/iptal" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">İptal et</button></form>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+<h2>Yeni kayıt kodu</h2>
+<form method="post" action="/kayit-kodlari" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Etiket (isteğe bağlı) <input name="label" value="{{index .Form "label"}}" maxlength="64"></label>
+  <label>Kaç cihaz kullanabilir <input type="number" name="uses" value="{{with index .Form "uses"}}{{.}}{{else}}1{{end}}" min="1" max="1000" required></label>
+  <label>Kaç gün geçerli <input type="number" name="days" value="{{with index .Form "days"}}{{.}}{{else}}7{{end}}" min="1" max="30" required></label>
+  <button type="submit">Oluştur</button>
+</form>
+{{end}}

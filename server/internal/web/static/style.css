@@ -1,0 +1,30 @@
+:root { --primary: #E8641B; --dark: #1F2328; --danger: #D1242F; --muted: #57606a; --line: #d0d7de; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--dark); background: #f6f8fa; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; background: var(--dark); color: #fff; }
+.brand { font-weight: 700; color: var(--primary); }
+.brand span { color: #fff; font-weight: 400; margin-left: 6px; }
+nav { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+nav a, button.link { color: #fff; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+nav a:hover, button.link:hover { text-decoration: underline; }
+main { max-width: 960px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.5rem; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 12px 0; max-width: 560px; }
+.card.highlight { border-color: var(--primary); }
+label { display: block; margin-bottom: 12px; }
+input { display: block; width: 100%; margin-top: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+button { background: var(--primary); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer; }
+button.danger { background: var(--danger); }
+form.inline { display: inline; margin: 0; }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.msg { padding: 10px 12px; border-radius: 6px; }
+.msg.error { background: #ffebe9; color: var(--danger); }
+.msg.notice { background: #ddf4ff; }
+.badge { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 12px; font-size: .85rem; }
+.badge.ok { background: #dafbe1; color: #116329; }
+.badge.warn { background: #fff8c5; color: #7d4e00; }
+.secret { font: 1.3rem/1.4 ui-monospace, Consolas, monospace; letter-spacing: 1px; word-break: break-all; }
+.mono { font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+.hint { color: var(--muted); font-size: .9rem; }
+@media (max-width: 640px) { table { font-size: .85rem; } th, td { padding: 6px 4px; } }

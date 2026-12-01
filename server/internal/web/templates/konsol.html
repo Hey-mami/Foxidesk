@@ -1,0 +1,12 @@
+{{define "content"}}
+<div class="card">
+  <p><strong>{{.Firm.Name}}</strong>
+  {{if .Firm.Verified}}<span class="badge ok">✔ Doğrulanmış firma</span>{{else}}<span class="badge warn">Doğrulanmamış firma</span>{{end}}</p>
+  <p>Firma no: <span class="mono">{{.Firm.ID}}</span></p>
+  <p>Kullanıcı: {{.User.DisplayName}} ({{.User.Email}}) — {{if .Owner}}firma sahibi{{else}}teknisyen{{end}}</p>
+</div>
+{{if not .Firm.Verified}}
+<p class="hint">Firma doğrulaması elle yapılır. Doğrulanana kadar müşterilerinizin ekranında "doğrulanmamış firma" uyarısı görünür.</p>
+{{end}}
+<p class="hint">Teknisyen sertifika yetkilisi (CA) açık anahtar özeti (SHA-256): <span class="mono">{{.CAHash}}</span></p>
+{{end}}

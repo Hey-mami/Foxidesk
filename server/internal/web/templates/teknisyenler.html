@@ -1,0 +1,36 @@
+{{define "content"}}
+{{if .NewPassword}}
+<div class="card highlight">
+  <p><strong>{{.NewTechEmail}}</strong> için geçici parola (yalnızca şimdi gösterilir):</p>
+  <p class="secret">{{.NewPassword}}</p>
+  <p class="hint">Bunu teknisyene güvenli bir kanaldan iletin. İlk girişte iki adımlı doğrulamayı kuracak ve parolasını değiştirecek.</p>
+</div>
+{{end}}
+<table>
+  <thead><tr><th>Ad</th><th>E-posta</th><th>Rol</th><th>2FA</th><th>Durum</th><th></th></tr></thead>
+  <tbody>
+  {{range .Techs}}
+  <tr>
+    <td>{{.DisplayName}}</td><td>{{.Email}}</td>
+    <td>{{if eq .Role "owner"}}Sahip{{else}}Teknisyen{{end}}</td>
+    <td>{{if .TOTPEnabled}}Kurulu{{else}}Bekliyor{{end}}</td>
+    <td>{{if .Disabled}}Devre dışı{{else}}Etkin{{end}}</td>
+    <td>{{if eq .Role "technician"}}
+      {{if .Disabled}}
+      <form method="post" action="/teknisyenler/{{.ID}}/etkinlestir" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Etkinleştir</button></form>
+      {{else}}
+      <form method="post" action="/teknisyenler/{{.ID}}/devre-disi" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">Devre dışı bırak</button></form>
+      {{end}}
+    {{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+<h2>Yeni teknisyen</h2>
+<form method="post" action="/teknisyenler" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Ad soyad (müşterinin onay penceresinde görünür) <input name="name" value="{{index .Form "name"}}" required maxlength="64"></label>
+  <label>E-posta <input type="email" name="email" value="{{index .Form "email"}}" required maxlength="254"></label>
+  <button type="submit">Oluştur</button>
+</form>
+{{end}}

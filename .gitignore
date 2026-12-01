@@ -10,6 +10,8 @@ obj/
 ids.json
 relay/foxidesk-relay
 relay/state/
+server/foxidesk-server
+server/state/
 TestResults/
 *.log
 .claude/
