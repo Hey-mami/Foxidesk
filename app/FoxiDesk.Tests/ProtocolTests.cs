@@ -302,6 +302,106 @@ public sealed class ProtocolTests
         Assert.Equal("unknown", TextSanitizer.ReasonCode(new string('a', 33)));
     }
 
+    // ── Kapanış yarışı (S1-8 / flaky DisconnectActiveSession) ────────────────
+    // Eski davranış: oturum iptal belirteci süren bir TILES/PING yazmasını yarıda kesiyor, akış "bozuk"
+    // işaretleniyor, ardından CLOSE gönderilemiyordu → karşı taraf "user"/"stopped" yerine "connection_lost" görüyordu.
+    [Fact]
+    public async Task FrameStream_start_cancel_does_not_abort_in_flight_write()
+    {
+        var gated = new GatedStream();
+        await using var w = new FrameStream(gated);
+        using var session = new CancellationTokenSource();
+        var big = new byte[1000];
+        var write = w.WriteAsync(MessageType.Tiles, big, session.Token, CancellationToken.None).AsTask();
+        await gated.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await session.CancelAsync(); // oturum kapanıyor; yazma zaten başladı
+        gated.Release();
+        await write.WaitAsync(TimeSpan.FromSeconds(5)); // yarıda kesilmedi
+
+        // Akış sağlam: CLOSE gönderilebilir.
+        await w.WriteAsync(MessageType.Close, Messages.EncodeClose("user"), CancellationToken.None);
+        await using var r = new FrameStream(new MemoryStream(gated.Written.ToArray()));
+        Assert.Equal(MessageType.Tiles, (await r.ReadAsync(default))!.Value.Type);
+        var close = (await r.ReadAsync(default))!.Value;
+        Assert.Equal(MessageType.Close, close.Type);
+        Assert.Equal("user", Messages.DecodeClose(close.Payload));
+    }
+
+    [Fact]
+    public async Task FrameStream_start_cancel_before_write_skips_frame_and_keeps_stream()
+    {
+        var gated = new GatedStream();
+        await using var w = new FrameStream(gated);
+        var first = w.WriteAsync(MessageType.Ping, Messages.EncodeU64(1), CancellationToken.None).AsTask();
+        await gated.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var session = new CancellationTokenSource();
+        var queued = w.WriteAsync(MessageType.Tiles, new byte[10], session.Token, CancellationToken.None).AsTask();
+        await session.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
+        gated.Release();
+        await first;
+
+        await w.WriteAsync(MessageType.Close, Messages.EncodeClose("stopped"), CancellationToken.None);
+        await using var r = new FrameStream(new MemoryStream(gated.Written.ToArray()));
+        Assert.Equal(MessageType.Ping, (await r.ReadAsync(default))!.Value.Type);
+        Assert.Equal(MessageType.Close, (await r.ReadAsync(default))!.Value.Type);
+        Assert.Null(await r.ReadAsync(default));
+    }
+
+    [Fact]
+    public async Task FrameStream_io_cancel_mid_write_breaks_stream()
+    {
+        var gated = new GatedStream();
+        await using var w = new FrameStream(gated);
+        using var io = new CancellationTokenSource();
+        var write = w.WriteAsync(MessageType.Tiles, new byte[10], CancellationToken.None, io.Token).AsTask();
+        await gated.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await io.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => write);
+        await Assert.ThrowsAsync<IOException>(async () =>
+            await w.WriteAsync(MessageType.Close, Messages.EncodeClose("user"), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("connection_lost", "user", "user")]
+    [InlineData("timeout", "stopped", "stopped")]
+    [InlineData("connection_lost", null, "connection_lost")]
+    [InlineData("user", "stopped", "user")]
+    [InlineData("protocol", "user", "protocol")]
+    public void Peer_close_reason_wins_over_transport_error(string local, string? peer, string expected) =>
+        Assert.Equal(expected, FoxiDesk.Core.Session.CloseReasons.PreferPeer(local, peer));
+
+    /// <summary>Yazmayı <see cref="Release"/> çağrılana kadar bekleten akış (belirteç iptaline uyar).</summary>
+    private sealed class GatedStream : Stream
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource WriteStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public MemoryStream Written { get; } = new();
+        public void Release() => _gate.TrySetResult();
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            WriteStarted.TrySetResult();
+            await _gate.Task.WaitAsync(ct);
+            lock (Written)
+                Written.Write(buffer.Span);
+        }
+
+        public override Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private sealed class NonDisposingStream(Stream inner) : Stream
     {
         public override bool CanRead => inner.CanRead;

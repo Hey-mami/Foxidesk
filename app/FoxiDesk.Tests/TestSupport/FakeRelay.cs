@@ -20,24 +20,43 @@ internal sealed class FakeRelay : IAsyncDisposable
 {
     private static readonly byte[] RegisterContext = Encoding.ASCII.GetBytes("foxidesk-register-v1");
 
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener;
     private readonly X509Certificate2 _cert;
     private readonly byte[] _pin;
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentDictionary<string, HostControl> _hosts = new();
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
     private readonly ConcurrentBag<Stream> _open = [];
-    private readonly Task _acceptLoop;
+    private Task _acceptLoop = Task.CompletedTask;
 
-    public FakeRelay()
+    /// <param name="port">0 = boş bir port.</param>
+    /// <param name="start">false ise <see cref="Start"/> çağrılana kadar port dinlenmez (relay kapalı).</param>
+    public FakeRelay(int port = 0, bool start = true)
     {
+        _listener = new TcpListener(IPAddress.Loopback, port);
         using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var req = new CertificateRequest("CN=fake-relay", ec, HashAlgorithmName.SHA256);
         using var tmp = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         _cert = X509CertificateLoader.LoadPkcs12(tmp.Export(X509ContentType.Pkcs12), null);
         _pin = SHA256.HashData(_cert.PublicKey.ExportSubjectPublicKeyInfo());
+        if (start)
+            Start();
+    }
+
+    public void Start()
+    {
         _listener.Start();
         _acceptLoop = AcceptLoopAsync();
+    }
+
+    /// <summary>Şu an kimsenin dinlemediği bir loopback portu.</summary>
+    public static int FreePort()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        int port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
     }
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;

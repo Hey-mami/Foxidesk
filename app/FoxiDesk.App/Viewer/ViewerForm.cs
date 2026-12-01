@@ -214,7 +214,7 @@ internal sealed class ViewerForm : Form
             {
                 // Kod (temizlenmiş, [a-z0-9_]) ve Core'un sabit mesajı; içerik yok.
                 AppLog.Info($"Bağlantı kurulamadı: kod={ex.Code}, {ex.Message}");
-                Fail(RelayMessage(ex.Code));
+                Fail(Ui.RelayMessage(ex.Code));
                 return;
             }
             catch (OperationCanceledException)
@@ -237,21 +237,6 @@ internal sealed class ViewerForm : Form
             return;
         }
     }
-
-    private static string RelayMessage(string code) => code switch
-    {
-        "offline" => "Cihaz çevrimiçi değil.",
-        "rate_limited" => "Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.",
-        "timeout" => "Relay sunucusu veya karşı cihaz zamanında yanıt vermedi.",
-        "pin" => "Relay sunucusunun kimliği doğrulanamadı. Ayarlardaki relay pinini kontrol edin.",
-        "busy" => "Cihaz şu anda meşgul. Daha sonra tekrar deneyin.",
-        "version" => "Relay sunucusunun sürümü uyumsuz. Uygulamayı güncelleyin.",
-        "bad_request" => "Relay sunucusu isteği reddetti.",
-        "io" => "Relay sunucusuna bağlanılamadı. İnternet bağlantınızı kontrol edin.",
-        "tls" => "Karşı cihazla güvenli bağlantı kurulamadı.",
-        "protocol" => "Karşı cihaz beklenmeyen veri gönderdi.",
-        _ => $"Bağlantı hatası ({code}).",
-    };
 
     private void Attach(ViewerSession s)
     {

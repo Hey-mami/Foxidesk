@@ -87,7 +87,11 @@ internal sealed class FakeCapturer : IScreenCapturer
     /// <summary>Şu anki tamponun kopyası.</summary>
     public byte[] Snapshot() => (byte[])_buf.Clone();
 
-    public void Dispose() => _owner.CapturerDisposed = true;
+    public void Dispose()
+    {
+        _owner.CapturerDisposed = true;
+        Interlocked.Increment(ref _owner.CapturersDisposed);
+    }
 }
 
 /// <summary>
@@ -179,9 +183,14 @@ internal sealed class FakePlatform : IHostPlatform
         DisplayVersion++;
     }
     public volatile bool CapturerDisposed;
+    public int CapturersCreated, CapturersDisposed;
     public FakeCapturer? LastCapturer { get; private set; }
 
-    public IScreenCapturer CreateCapturer() => LastCapturer = new FakeCapturer(this);
+    public IScreenCapturer CreateCapturer()
+    {
+        Interlocked.Increment(ref CapturersCreated);
+        return LastCapturer = new FakeCapturer(this);
+    }
     public IImageEncoder Encoder { get; } = new RawEncoder();
     public RecordingInput RecordingInput { get; } = new();
     public IInputInjector Input => RecordingInput;

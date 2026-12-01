@@ -17,6 +17,8 @@ internal sealed record Timings
     public TimeSpan RelaySilenceTimeout { get; init; } = TimeSpan.FromSeconds(95);
     public TimeSpan ReconnectBase { get; init; } = TimeSpan.FromSeconds(1);
     public TimeSpan ReconnectMax { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Aynı kodlu kayıt hatası için <c>HostAgent.ConnectionError</c> en fazla bu aralıkla yeniden tetiklenir.</summary>
+    public TimeSpan ConnectionErrorRepeat { get; init; } = TimeSpan.FromSeconds(60);
 
     // Oturum (§4)
     public TimeSpan HelloTimeout { get; init; } = TimeSpan.FromSeconds(10);

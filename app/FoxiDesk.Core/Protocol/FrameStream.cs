@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Net.Security;
 
 namespace FoxiDesk.Core.Protocol;
 
@@ -16,8 +17,6 @@ internal sealed class FrameStream : IAsyncDisposable
     private int _disposed;
 
     public FrameStream(Stream stream) => _stream = stream;
-
-    public Stream Inner => _stream;
 
     /// <summary>Bir sonraki çerçeveyi okur. Çerçeve sınırında temiz EOF ise null döner.</summary>
     /// <exception cref="ProtocolException">Geçersiz uzunluk.</exception>
@@ -42,15 +41,25 @@ internal sealed class FrameStream : IAsyncDisposable
     }
 
     /// <summary>Bir çerçeve yazar ve akışı boşaltır. Yarıda iptal edilen yazma akışı bozar: sonraki yazmalar reddedilir.</summary>
-    public async ValueTask WriteAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct)
+    public ValueTask WriteAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct) =>
+        WriteAsync(type, payload, ct, ct);
+
+    /// <summary>
+    /// Bir çerçeve yazar. <paramref name="startCt"/> yalnızca yazma başlamadan önce (sıra beklerken) dikkate alınır:
+    /// iptal edilirse çerçeve hiç yazılmaz ve akış sağlam kalır. Başlamış bir yazmayı yalnızca
+    /// <paramref name="ioCt"/> keser (yazma zaman aşımı / bağlantının kapanması); bu durumda akış bozulur.
+    /// Böylece oturumun iptali yarım bir TLS kaydı bırakıp ardından gelecek CLOSE'u engellemez.
+    /// </summary>
+    public async ValueTask WriteAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken startCt, CancellationToken ioCt)
     {
         if (payload.Length > ProtocolLimits.MaxPayload)
             throw new ArgumentOutOfRangeException(nameof(payload), "Çerçeve 8 MiB sınırını aşıyor.");
 
-        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        await WaitWriteLockAsync(startCt, ioCt).ConfigureAwait(false);
         byte[]? rented = null;
         try
         {
+            startCt.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed != 0, this);
             if (_writeBroken)
                 throw new IOException("Yazma kanalı bozuk.");
@@ -62,8 +71,8 @@ internal sealed class FrameStream : IAsyncDisposable
             payload.Span.CopyTo(rented.AsSpan(5));
             try
             {
-                await _stream.WriteAsync(rented.AsMemory(0, total), ct).ConfigureAwait(false);
-                await _stream.FlushAsync(ct).ConfigureAwait(false);
+                await _stream.WriteAsync(rented.AsMemory(0, total), ioCt).ConfigureAwait(false);
+                await _stream.FlushAsync(ioCt).ConfigureAwait(false);
             }
             catch
             {
@@ -77,6 +86,38 @@ internal sealed class FrameStream : IAsyncDisposable
                 ArrayPool<byte>.Shared.Return(rented);
             _writeLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Yazma yönünü kapatır (TLS close_notify). Yazma kilidi altında çalışır: süren bir çerçeve yazmasıyla
+    /// karışmaz. Sonraki yazmalar reddedilir.
+    /// </summary>
+    public async ValueTask ShutdownWriteAsync(CancellationToken ct)
+    {
+        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_disposed != 0 || _writeBroken)
+                return;
+            _writeBroken = true;
+            if (_stream is SslStream ssl)
+                await ssl.ShutdownAsync().WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private async ValueTask WaitWriteLockAsync(CancellationToken a, CancellationToken b)
+    {
+        if (!b.CanBeCanceled || a == b)
+        {
+            await _writeLock.WaitAsync(a).ConfigureAwait(false);
+            return;
+        }
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(a, b);
+        await _writeLock.WaitAsync(both.Token).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()

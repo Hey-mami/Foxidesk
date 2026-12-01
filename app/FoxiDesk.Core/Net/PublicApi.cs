@@ -31,9 +31,35 @@ public sealed class HostKeyChangedException(string targetId, string expectedHex,
 
 public sealed class RelayException(string code, string message) : Exception(message)
 {
-    /// <summary>docs/protocol.md'deki hata kodu (offline, rate_limited, timeout, ...) veya "pin", "io".</summary>
+    /// <summary>
+    /// docs/protocol.md'deki hata kodu (offline, rate_limited, timeout, version, ...) veya istemci kodları
+    /// "pin", "unreachable", "io" (bkz. <see cref="RelayErrorCodes"/>).
+    /// </summary>
     public string Code { get; } = code;
 }
+
+/// <summary>Core'un kendisinin ürettiği relay hata kodları (relay'in gönderdiği kodlar docs/protocol.md'de).</summary>
+public static class RelayErrorCodes
+{
+    /// <summary>Relay sertifikası ayarlardaki SPKI pini ile eşleşmiyor.</summary>
+    public const string Pin = "pin";
+    /// <summary>Relay'e TCP bağlantısı kurulamadı: bağlantı reddedildi, sunucu/ağ erişilemez, DNS çözülemedi
+    /// veya zaman aşımı TCP kurulmadan doldu.</summary>
+    public const string Unreachable = "unreachable";
+    /// <summary>TCP kuruldu ama relay zamanında yanıt vermedi.</summary>
+    public const string Timeout = "timeout";
+    /// <summary>Bağlantı kuruldu ama koptu, TLS kurulamadı veya relay beklenmeyen yanıt verdi.</summary>
+    public const string Io = "io";
+    /// <summary>Beklenmeyen (RelayException olmayan) hata; yalnızca <see cref="RelayError"/>'da görünür.</summary>
+    public const string Error = "error";
+}
+
+/// <summary>
+/// Host'un son başarısız relay kayıt denemesi (<see cref="HostAgent.LastError"/>, <see cref="HostAgent.ConnectionError"/>).
+/// <paramref name="Message"/> Core'un sabit (içeriksiz) teknik mesajıdır; kullanıcıya <paramref name="Code"/>'a göre
+/// yerelleştirilmiş metin gösterilmelidir.
+/// </summary>
+public sealed record RelayError(string Code, string Message, DateTimeOffset At);
 
 public enum KnownHostResult { Unknown, Match, Mismatch }
 

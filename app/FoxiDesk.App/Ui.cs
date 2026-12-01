@@ -103,6 +103,30 @@ internal static class Ui
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Relay hata kodunun (<see cref="FoxiDesk.Core.Net.RelayException.Code"/>) kullanıcı metni. Viewer bağlantı
+    /// penceresi ve ana penceredeki host durumu aynı metinleri kullanır. <paramref name="hostSide"/>: host'un kendi
+    /// kaydı (karşı cihaz yok; "timeout" yalnızca relay'i anlatır).
+    /// </summary>
+    public static string RelayMessage(string code, bool hostSide = false) => code switch
+    {
+        "offline" => "Cihaz çevrimiçi değil.",
+        "rate_limited" => "Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.",
+        "timeout" => hostSide
+            ? "Relay sunucusu zamanında yanıt vermedi."
+            : "Relay sunucusu veya karşı cihaz zamanında yanıt vermedi.",
+        "pin" => "Relay sunucusunun kimliği doğrulanamadı. Ayarlardaki relay pinini kontrol edin.",
+        "busy" => "Cihaz şu anda meşgul. Daha sonra tekrar deneyin.",
+        "version" => "Relay sunucusunun sürümü uyumsuz. Uygulamayı güncelleyin.",
+        "bad_request" => "Relay sunucusu isteği reddetti.",
+        "unreachable" => "Relay sunucusuna ulaşılamadı. Relay'in çalıştığını, adresi/portu ve güvenlik duvarını kontrol edin.",
+        "io" => "Relay sunucusuyla bağlantı kurulamadı veya koptu. Relay adresini ve portunu kontrol edin.",
+        "tls" => "Karşı cihazla güvenli bağlantı kurulamadı.",
+        "protocol" => "Karşı cihaz beklenmeyen veri gönderdi.",
+        "error" => "Relay sunucusuna bağlanırken beklenmeyen bir hata oluştu (ayrıntı: app.log).",
+        _ => $"Bağlantı hatası ({code}).",
+    };
+
     public static string FormatDuration(TimeSpan t) =>
         t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
 

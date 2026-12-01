@@ -52,9 +52,11 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 | 2.8b | Tekrar bağlan, kutulara dokunmadan **Kabul et** | Yalnızca görüntü: VM-A durum çubuğunda "Yalnızca izleme", fare/klavye gitmez |
 | 2.9 | "Kabul et" düğmesi | Pencere açıldıktan sonra ilk ~1,5 sn pasif (yanlışlıkla tıklama önlemi) |
 | 2.10 | "Bu cihazı engelle" | Ret; aynı viewer'dan yeni istekte pencere açılmaz. Ayarlar → "Engellenen cihazlar"dan kaldırınca tekrar açılır |
-| 2.11 | Relay'i kapat, VM-A'dan bağlan | Anlaşılır Türkçe hata ("Relay sunucusuna bağlanılamadı…" vb.); `app.log`'da "Bağlantı kurulamadı: kod=io, …" satırı |
+| 2.11 | Relay'i kapat, VM-A'dan bağlan | "Relay sunucusuna ulaşılamadı. Relay'in çalıştığını, adresi/portu ve güvenlik duvarını kontrol edin." (zaman aşımı mesajı **değil**); `app.log`'da "Bağlantı kurulamadı: kod=unreachable, …" satırı |
+| 2.11b | Relay kapalıyken VM-B'de uygulamayı aç (veya açıkken relay'i kapatıp bekle) | Ana pencerede birkaç saniye içinde **kırmızı** "Relay sunucusuna ulaşılamadı…" + "Arka planda yeniden deneniyor…" (sonsuza dek "bağlanıyor…" kalmaz). VM-B `app.log`: "Relay bağlantı hatası: kod=unreachable" (aynı kod en fazla dakikada bir satır). Relay'i aç → kendiliğinden yeşil "● Çevrimiçi" |
 | 2.12 | VM-B kapalıyken bağlan | "Cihaz çevrimiçi değil." |
-| 2.13 | Ayarlarda pin'in son hanesini değiştir | "Relay sunucusunun kimliği doğrulanamadı…"; `app.log`'da "kod=pin" |
+| 2.13 | VM-A Ayarlar'da pin'in son hanesini değiştir, bağlan | "Relay sunucusunun kimliği doğrulanamadı. Ayarlardaki relay pinini kontrol edin."; `app.log`'da "Bağlantı kurulamadı: kod=pin" |
+| 2.13b | VM-B Ayarlar'da pin'in son hanesini değiştir, Kaydet | Ana pencerede kırmızı "Relay sunucusunun kimliği doğrulanamadı. Ayarlardaki relay pinini kontrol edin." + "Arka planda yeniden deneniyor…"; `app.log`'da "Relay bağlantı hatası: kod=pin". Doğru pin'i geri yaz → "● Çevrimiçi". Pini düzeltmeden önce uygulamayı kapat-aç: hata yine görünür |
 | 2.14 | VM-A'da görünen adı `Ali & Veli && Co` yap, bağlan (W-5) | VM-B onay penceresinde ve bantta ad **birebir** `Ali & Veli && Co` görünür (`&` kaybolmaz, altı çizili harf yok) |
 | 2.15 | VM-B'de görünen ad **boş** (varsayılan), VM-A'dan bağlan (W-6) | VM-A pencere başlığı ve durum çubuğu ad yerine VM-B'nin **ID'sini** gösterir ("Bağlı: 482 913 075 · …"); "Son bağlantılar"da yalnızca ID; `?` görünmez |
 | 2.16 | VM-A'da görünen ad boş, bağlan | VM-B onay penceresi: "Adını belirtmeyen biri bu bilgisayara bağlanmak istiyor."; bant ve bildirim balonu da aynı ifadeyi kullanır |

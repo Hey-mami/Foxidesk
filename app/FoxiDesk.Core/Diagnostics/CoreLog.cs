@@ -19,6 +19,7 @@ internal static class CoreLog
         string detail = ex is null ? line : $"{line} | {Describe(ex)}";
         try { Message?.Invoke(detail); }
         catch (Exception) { /* dinleyici hatası günlüğü bozamaz */ }
+        CoreDiagnostics.RaiseWarning(detail);
     }
 
     private static string Describe(Exception ex)
@@ -59,5 +60,22 @@ internal static class CoreLog
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+}
+
+/// <summary>
+/// Core tanılama uyarılarının herkese açık kancası (ör. uygulama logu). Yalnızca meta veri taşır: olay adı, hata kodu,
+/// istisna türü ve mesajı — ekran, tuş, pano içeriği, anahtar veya ad asla.
+/// Olay herhangi bir arka plan iş parçacığından tetiklenir; işleyici hızlı olmalı ve istisna fırlatmamalıdır
+/// (fırlatırsa yutulur).
+/// </summary>
+public static class CoreDiagnostics
+{
+    public static event Action<string>? Warning;
+
+    internal static void RaiseWarning(string line)
+    {
+        try { Warning?.Invoke(line); }
+        catch (Exception) { /* dinleyici hatası Core'u bozamaz */ }
     }
 }

@@ -18,6 +18,10 @@ internal static class CloseReasons
     public const string Unsupported = "unsupported";
     /// <summary>Host ajanı durduruldu.</summary>
     public const string Stopped = "stopped";
+
+    /// <summary>Taşıma hatası nedeni (connection_lost/timeout), karşı tarafın açıkça bildirdiği nedene yenilir.</summary>
+    public static string PreferPeer(string local, string? peer) =>
+        peer is not null && local is ConnectionLost or Timeout ? peer : local;
 }
 
 /// <summary>Sessizlik (30 sn çerçeve yok) nedeniyle kapanma.</summary>
@@ -72,12 +76,24 @@ internal sealed class PeerConnection : IAsyncDisposable
         }
     }
 
-    /// <summary>Çerçeve gönderir; <see cref="Timings.WriteTimeout"/> içinde bitmezse bağlantı bozuk sayılır.</summary>
+    /// <summary>
+    /// Çerçeve gönderir; <see cref="Timings.WriteTimeout"/> içinde bitmezse bağlantı bozuk sayılır.
+    /// <paramref name="ct"/> iptal edilirse henüz başlamamış çerçeve gönderilmez; başlamış bir çerçeveye ise
+    /// bitmesi için <see cref="Timings.LingerTimeout"/> kadar süre tanınır. (Yarım kalan bir çerçeve akışı bozar,
+    /// ardından CLOSE gönderilemez ve karşı taraf kapanış nedenini "connection_lost" görür.)
+    /// </summary>
     public async ValueTask SendAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
-        cts.CancelAfter(_t.WriteTimeout);
-        await _frames.WriteAsync(type, payload, cts.Token).ConfigureAwait(false);
+        using var io = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        io.CancelAfter(_t.WriteTimeout);
+        var grace = _t.LingerTimeout < _t.WriteTimeout ? _t.LingerTimeout : _t.WriteTimeout;
+        using var reg = ct.UnsafeRegister(static s =>
+        {
+            var (src, g) = ((CancellationTokenSource, TimeSpan))s!;
+            try { src.CancelAfter(g); }
+            catch (ObjectDisposedException) { }
+        }, (io, grace));
+        await _frames.WriteAsync(type, payload, ct, io.Token).ConfigureAwait(false);
     }
 
     /// <summary>PING/PONG çerçevelerini işler. İşlendiyse true döner.</summary>
@@ -136,8 +152,7 @@ internal sealed class PeerConnection : IAsyncDisposable
                 {
                     using var cts = new CancellationTokenSource(_t.LingerTimeout);
                     await _frames.WriteAsync(MessageType.Close, Messages.EncodeClose(closeReason), cts.Token).ConfigureAwait(false);
-                    if (_frames.Inner is SslStream ssl)
-                        await ssl.ShutdownAsync().WaitAsync(cts.Token).ConfigureAwait(false);
+                    await _frames.ShutdownWriteAsync(cts.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException
                                                or InvalidOperationException or NotSupportedException)

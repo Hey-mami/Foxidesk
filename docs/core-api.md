@@ -20,6 +20,11 @@ public sealed class HostAgent : IAsyncDisposable
     public event Action<HostAgentStatus>? StatusChanged;
     public event Action<SessionInfo>? SessionStarted;
     public event Action<SessionInfo, string>? SessionEnded;   // ikinci parametre: neden
+    // S1-8: son başarısız relay kayıt denemesi; başarılı kayıtta null. Ajan arka planda denemeyi sürdürür.
+    public RelayError? LastError { get; }
+    // Kayıt denemesi başarısız oldu. Seyreltilir: kod değişince veya aynı kod ≥60 sn sonra tekrar edince;
+    // başarılı kayıttan sonraki ilk hata her zaman. Kayıtlı bağlantının kopması tetiklemez (StatusChanged → Reconnecting).
+    public event Action<RelayError>? ConnectionError;
     public Task RunAsync(CancellationToken ct);       // yeniden bağlanma döngüsü (1,2,4..30 sn)
     public void DisconnectActiveSession();
     public ValueTask DisposeAsync();
@@ -61,6 +66,20 @@ public sealed class ViewerSession : IAsyncDisposable
     public ValueTask DisposeAsync();                  // CLOSE gönderir ve kapatır
 }
 
+// S1-8: host kayıt hatası. Message Core'un sabit teknik metnidir (içerik yok); kullanıcıya Code'a göre metin gösterilir.
+public sealed record RelayError(string Code, string Message, DateTimeOffset At);
+
+// RelayException.Code değerleri: relay'in gönderdikleri (docs/protocol.md: offline, rate_limited, timeout, busy,
+// bad_request, version) ve Core'un kendi kodları:
+public static class RelayErrorCodes
+{
+    public const string Pin = "pin";                 // relay sertifikası pinle eşleşmiyor
+    public const string Unreachable = "unreachable"; // TCP kurulamadı: reddedildi, ağ/sunucu erişilemez, DNS, ya da zaman aşımı TCP kurulmadan doldu
+    public const string Timeout = "timeout";         // TCP kuruldu ama relay (veya viewer için host) zamanında yanıt vermedi
+    public const string Io = "io";                   // bağlantı koptu, relay TLS'i kurulamadı veya beklenmeyen yanıt
+    public const string Error = "error";             // yalnızca RelayError'da: beklenmeyen (RelayException olmayan) hata
+}
+
 // Kalıcı dosya tabanlı uygulamalar
 public sealed class FileKnownHosts : IKnownHosts { public FileKnownHosts(string path); }
 public sealed class JsonLinesAuditLog : IAuditLog { public JsonLinesAuditLog(string path); }
@@ -88,4 +107,12 @@ public sealed class TileDiffer
     // (yatayda bitişik değişen karolar tek dikdörtgen).
     public IReadOnlyList<PixelRect> FindChanged(CapturedFrame frame);
 }
+```
+
+```csharp
+namespace FoxiDesk.Core.Diagnostics;
+// S1-8: Core'un iç uyarılarının (CoreLog) herkese açık kancası; uygulama bunları app.log'a yazar.
+// Yalnızca meta veri: olay adı, hata kodu, istisna türü + mesajı. Ekran, tuş, pano içeriği, anahtar veya ad asla.
+// Herhangi bir arka plan iş parçacığından tetiklenir; işleyici hızlı olmalı (istisnası yutulur).
+public static class CoreDiagnostics { public static event Action<string>? Warning; }
 ```
