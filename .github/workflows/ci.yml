@@ -170,6 +170,32 @@ jobs:
       # Çözümdeki tüm test projeleri (S1-2'nin FoxiDesk.Windows.Tests'i dahil) otomatik çalışır.
       - name: Test (çözümdeki tüm test projeleri)
         run: dotnet test FoxiDesk.sln -c Release --no-build
+      # S3-5: WPF arayüzünün her ekranı/durumu, ağsız örnek verilerle (açık+koyu, İndigo varsayılan + Mavi + Turuncu).
+      - name: Arayüz ekran görüntüleri (WPF --screenshots)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'app/FoxiDesk.Desktop/bin/Release/net10.0-windows/FoxiDesk.exe'
+          $fail = 0
+          foreach ($theme in 'light', 'dark') {
+            foreach ($accent in 'indigo', 'blue', 'orange') {
+              $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', 'ui-screenshots', '--theme', $theme, '--accent', $accent -Wait -PassThru
+              Write-Host "$theme/$accent -> çıkış kodu $($p.ExitCode)"
+              if ($p.ExitCode -ne 0) { $fail++ }
+            }
+          }
+          Get-ChildItem ui-screenshots -Filter *.log | ForEach-Object { Get-Content $_.FullName | Select-String 'FAIL' }
+          $n = (Get-ChildItem ui-screenshots -Filter *.png).Count
+          Write-Host "$n PNG"
+          if ($fail -ne 0 -or $n -eq 0) { exit 1 }
+      - name: Ekran görüntülerini sakla
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-screenshots
+          path: ui-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
 
   release-artifacts:
     name: release artifacts
@@ -199,6 +225,20 @@ jobs:
           -o out/app
       - name: App SHA256SUMS
         working-directory: out/app
+        run: |
+          sha256sum -- *.exe *.pdb > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: FoxiDesk.Desktop (WPF) tek dosya (win-x64, self-contained)
+        run: >-
+          dotnet publish app/FoxiDesk.Desktop -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:RestoreLockedMode=true
+          -o out/desktop
+      - name: Desktop SHA256SUMS
+        working-directory: out/desktop
         run: |
           sha256sum -- *.exe *.pdb > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -237,6 +277,12 @@ jobs:
         with:
           name: FoxiDesk-win-x64
           path: out/app/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FoxiDesk-Desktop-win-x64
+          path: out/desktop/
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

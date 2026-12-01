@@ -214,6 +214,13 @@ public static class ScreenshotRunner
             vm.ShowDetails = true;
         }));
 
+        var n = 80;
+        foreach (var st in new[] { "connecting", "consent", "connected", "viewonly", "filedrop", "filexfer", "error", "fullscreen" })
+        {
+            var state = st;
+            yield return ($"{n++}-viewer-{state}", () => Viewer.ViewerWindow.CreateSample(state));
+        }
+
         yield return ("70-banner-control", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: true)), null, default, live: false));
         yield return ("71-banner-view", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: false)), null, default, live: false));
         yield return ("72-banner-file", () =>

@@ -7,6 +7,7 @@ using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Update;
 using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Viewer;
+using FoxiDesk.Desktop.Viewer.Logic;
 using FoxiDesk.Desktop.Views;
 using FoxiDesk.Windows;
 using FoxiDesk.Windows.Clipboard;
@@ -525,12 +526,8 @@ public sealed class AppHost : IMainActions, IDisposable
         var relay = _settings.ToEndpoint();
         var identity = _identity;
         var name = _settings.DisplayName;
-        OpenViewer(UiText.FormatId(id), known, async ct =>
-        {
-            var s = await ViewerConnector.ConnectAsync(relay, identity, id, name, known, ct).ConfigureAwait(false);
-            RememberOnAccept(s, lan: false, address: "");
-            return s;
-        });
+        OpenViewer(UiText.FormatId(id), known, lan: false, address: "",
+            ct => ViewerConnector.ConnectAsync(relay, identity, id, name, known, ct));
     }
 
     /// <summary>Yerel ağ: girdi 9 haneli ID (listeden adres bulunur) veya IPv4 adresi[:port] olabilir (WinForms ConnectLan).</summary>
@@ -605,15 +602,11 @@ public sealed class AppHost : IMainActions, IDisposable
         if (known == null) return;
         var identity = _identity;
         var name = _settings.DisplayName;
-        OpenViewer(label, known, async ct =>
-        {
-            var s = await ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known, ct).ConfigureAwait(false);
-            RememberOnAccept(s, lan: true, address: endpoint.ToString());
-            return s;
-        });
+        OpenViewer(label, known, lan: true, address: endpoint.ToString(),
+            ct => ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known, ct));
     }
 
-    private void OpenViewer(string label, IKnownHosts known, Func<CancellationToken, Task<ViewerSession>> connect)
+    private void OpenViewer(string label, IKnownHosts known, bool lan, string address, Func<CancellationToken, Task<ViewerSession>> connect)
     {
         _vm.TargetError = null;
         var request = new ViewerRequest(
@@ -623,7 +616,24 @@ public sealed class AppHost : IMainActions, IDisposable
             () => new WinClipboard());
         try
         {
-            var w = new ViewerWindow(request);
+            var w = new ViewerWindow(request)
+            {
+                IsLan = lan,
+                KeyboardMode = _settings.KeyboardMode == KeyboardMode.Text ? ViewerKeyboardMode.Text : ViewerKeyboardMode.Physical,
+                Icon = AppIcons.Window,
+            };
+            // Onay alınınca cihaz "Cihazlar" listesine yazılır (WinForms ViewerForm.Connected ile aynı an).
+            w.Connected += (peerId, peerName) =>
+            {
+                _settings.TouchRecent(peerId, UiText.PeerNameOrNull(peerName) ?? "", lan, address);
+                _settings.Save();
+                RefreshRecent();
+            };
+            w.KeyboardModeChanged += mode =>
+            {
+                _settings.KeyboardMode = mode == ViewerKeyboardMode.Text ? KeyboardMode.Text : KeyboardMode.Physical;
+                _settings.Save();
+            };
             w.Show();
         }
         catch (Exception ex)
@@ -631,22 +641,6 @@ public sealed class AppHost : IMainActions, IDisposable
             AppLog.Error("Viewer penceresi açılamadı", ex);
             _vm.ConnectError = new ErrorText("Bağlantı penceresi açılamadı", "Ayrıntı app.log dosyasında.");
         }
-    }
-
-    /// <summary>Onay alınınca cihaz "Cihazlar" listesine yazılır (WinForms ViewerForm.Connected ile aynı an).</summary>
-    private void RememberOnAccept(ViewerSession s, bool lan, string address)
-    {
-        s.ConsentReceived += r =>
-        {
-            if (!r.Accepted) return;
-            var peer = UiText.PeerNameOrNull(s.PeerName) ?? "";
-            _ui.BeginInvoke(() =>
-            {
-                _settings.TouchRecent(s.TargetId, peer, lan, address);
-                _settings.Save();
-                RefreshRecent();
-            });
-        };
     }
 
     private IKnownHosts? OpenKnownHosts()

@@ -52,6 +52,11 @@ public static class Program
 
         AppLog.Info("Uygulama başladı (WPF).");
         FoxiDesk.Core.Diagnostics.CoreDiagnostics.Warning += CoreWarningLog.Write;
+        Viewer.ViewerLog.Message += (level, text, ex) =>
+        {
+            if (level == "error") AppLog.Error($"Viewer: {text}", ex);
+            else AppLog.Info($"Viewer: {text}");
+        };
         var settings = AppSettings.Load();
         var cliError = settings.ApplyCommandLine(args);
         if (cliError != null)
