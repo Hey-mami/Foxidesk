@@ -1,0 +1,389 @@
+using System.ComponentModel;
+using System.Net;
+using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Platform;
+using FoxiDesk.Desktop.Services;
+using FoxiDesk.Desktop.Viewer.Logic;
+
+namespace FoxiDesk.Desktop.Viewer;
+
+/// <summary>
+/// Teknisyenin uzak ekran penceresi (docs/ui/design.md §5.5). Ajan A açar: <c>new Viewer.ViewerWindow(request).Show()</c>.
+/// İsteğe bağlı: <see cref="IsLan"/> (hata metinleri; varsayılan: hedef IP adresiyse true), <see cref="KeyboardMode"/>
+/// (ayarlardaki klavye modu), <see cref="Connected"/> (son bağlantılar), <see cref="KeyboardModeChanged"/> (ayara kaydet).
+/// </summary>
+public partial class ViewerWindow : Window, IViewerView
+{
+    private readonly ViewerViewModel _vm;
+    private readonly bool _sample;
+    private readonly DispatcherTimer _pullDownHideTimer;
+    private readonly DispatcherTimer _hintTimer;
+    private bool _started;
+    private bool _fullscreen;
+    private WindowState _savedState;
+    private WindowStyle _savedStyle;
+    private ResizeMode _savedResize;
+    private Rect _savedBounds;
+    private TaskCompletionSource<bool>? _keySheet;
+
+    public ViewerWindow(ViewerRequest request)
+        : this(request ?? throw new ArgumentNullException(nameof(request)), sample: false)
+    {
+    }
+
+    private ViewerWindow(ViewerRequest? request, bool sample)
+    {
+        _sample = sample;
+        var lan = request != null && IPAddress.TryParse(request.TargetLabel?.Trim(), out _);
+        _vm = new ViewerViewModel(request, Dispatcher, lan, ViewerKeyboardMode.Physical);
+        _vm.AttachView(this);
+        DataContext = _vm;
+        InitializeComponent();
+        Title = _vm.WindowTitle;
+
+        _pullDownHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _pullDownHideTimer.Tick += (_, _) => { _pullDownHideTimer.Stop(); HidePullDown(); };
+        _hintTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _hintTimer.Tick += (_, _) => { _hintTimer.Stop(); F11Hint.Visibility = Visibility.Collapsed; };
+
+        Surface.KeyInput += _vm.SendKey;
+        Surface.RemoteTextInput += _vm.SendText;
+        Surface.MouseInputEvent += _vm.SendMouse;
+        Surface.ReleaseAllRequested += _vm.SendReleaseAll;
+        Surface.FullscreenToggleRequested += ToggleFullscreen;
+        Surface.FrameApplied += _vm.OnFrameApplied;
+        Surface.Mode = _vm.KeyboardMode;
+
+        CanvasHost.DragEnter += OnDragOver;
+        CanvasHost.DragOver += OnDragOver;
+        CanvasHost.DragLeave += OnDragLeave;
+        CanvasHost.Drop += OnDrop;
+        PullHandle.MouseEnter += (_, _) => ShowPullDown();
+        PullDown.MouseEnter += (_, _) => _pullDownHideTimer.Stop();
+        PullDown.MouseLeave += (_, _) => { if (!_vm.ToolbarPinned) _pullDownHideTimer.Start(); };
+        _vm.PropertyChanged += OnVmPropertyChanged;
+        KeySheetTrust.Click += (_, _) => CloseKeySheet(KeySheetUnderstand.IsChecked == true);
+        KeySheetCancel.Click += (_, _) => CloseKeySheet(false);
+
+        // Açılış boyutu: çalışma alanının %80'i (en az 800×600 DIP).
+        var area = SystemParameters.WorkArea;
+        Width = Math.Max(800, area.Width * 0.8);
+        Height = Math.Max(600, area.Height * 0.8);
+    }
+
+    /// <summary>Yerel ağ bağlantısı mı (hata metinleri "sunucu" demesin, kalite panelinde "Doğrudan").</summary>
+    public bool IsLan
+    {
+        get => _vm.IsLan;
+        init => _vm.IsLan = value;
+    }
+
+    /// <summary>Başlangıç klavye modu (ayarlardan).</summary>
+    public ViewerKeyboardMode KeyboardMode
+    {
+        get => _vm.KeyboardMode;
+        init
+        {
+            _vm.KeyboardModeIndex = value == ViewerKeyboardMode.Text ? 1 : 0;
+            Surface.Mode = value;
+        }
+    }
+
+    /// <summary>Onay alınınca: (hedef ID, karşı tarafın adı; paylaşılmadıysa boş). UI iş parçacığında.</summary>
+    public event Action<string, string>? Connected
+    {
+        add => _vm.Connected += value;
+        remove => _vm.Connected -= value;
+    }
+
+    /// <summary>Teknisyen klavye modunu değiştirince (ayara kaydetmek için).</summary>
+    public event Action<ViewerKeyboardMode>? KeyboardModeChanged
+    {
+        add => _vm.KeyboardModeChanged += value;
+        remove => _vm.KeyboardModeChanged -= value;
+    }
+
+    public ViewerViewModel ViewModel => _vm;
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ViewerViewModel.WindowTitle):
+                Title = _vm.WindowTitle;
+                break;
+            case nameof(ViewerViewModel.ToolbarPinned):
+                if (_vm.ToolbarPinned) { _pullDownHideTimer.Stop(); ShowPullDown(); }
+                else if (_fullscreen && !PullDown.IsMouseOver) _pullDownHideTimer.Start();
+                break;
+            case nameof(ViewerViewModel.State):
+                if (_fullscreen && _vm.State == ViewerState.Ended) ToggleFullscreen(); // kart/eylemler görünsün
+                break;
+        }
+    }
+
+    // ───────────────────────────── Yaşam döngüsü ─────────────────────────────
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        Surface.Attach(this);
+    }
+
+    protected override async void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        if (_started || _sample) return;
+        _started = true;
+        try
+        {
+            await _vm.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            ViewerLog.Error("Viewer başlatılamadı", ex);
+        }
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (_vm.IsConnected && KeySheet.Visibility != Visibility.Visible) FocusRemote();
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        Surface.ReleaseAllLocal(); // Alt+Tab vb.: takılı tuş kalmasın
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        // Odak araç çubuğundayken de F11 yerelde tam ekranı açar/kapatır (uzak yüzeydeyken filtre yakalar).
+        if (e.Key == Key.F11 && !e.Handled && KeySheet.Visibility != Visibility.Visible && (_vm.IsConnected || _fullscreen))
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (e.Cancel) return;
+        CloseKeySheet(false);
+        _vm.OnClosing();
+        Surface.Detach();
+        _pullDownHideTimer.Stop();
+        _hintTimer.Stop();
+    }
+
+    // ───────────────────────────── IViewerView ─────────────────────────────
+
+    void IViewerView.ApplyTiles(TileUpdate update) => Surface.ApplyTiles(update);
+
+    void IViewerView.SetRemoteCursor(CursorState state) => Surface.SetCursor(state);
+
+    void IViewerView.SetInputEnabled(bool on) => Surface.InputEnabled = on;
+
+    void IViewerView.SetKeyboardMode(ViewerKeyboardMode mode) => Surface.Mode = mode;
+
+    void IViewerView.SetFitToWindow(bool fit) => Surface.FitToWindow = fit;
+
+    void IViewerView.ReleaseAllInput() => Surface.ReleaseAllLocal();
+
+    public void FocusRemote()
+    {
+        if (KeySheet.Visibility == Visibility.Visible || !_vm.IsConnected) return;
+        Surface.Focus();
+        Keyboard.Focus(Surface);
+    }
+
+    string? IViewerView.ChooseFile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Gönderilecek dosyayı seçin",
+            CheckFileExists = true,
+            Multiselect = false,
+            DereferenceLinks = true,
+        };
+        return dlg.ShowDialog(this) == true ? dlg.FileName : null;
+    }
+
+    void IViewerView.CloseWindow() => Close();
+
+    // ───────────────────────────── Kimlik değişti sayfası ─────────────────────────────
+
+    Task<bool> IViewerView.AskTrustNewKeyAsync(HostKeyChangedException ex)
+    {
+        CloseKeySheet(false);
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _keySheet = tcs;
+        KeySheetId.Text = ViewerText.FormatId(ex.TargetId);
+        FillFingerprint(KeySheetExpected, ex.ExpectedHex, ex.ActualHex);
+        FillFingerprint(KeySheetActual, ex.ActualHex, ex.ExpectedHex);
+        KeySheetUnderstand.IsChecked = false;
+        KeySheet.Visibility = Visibility.Visible;
+        // Varsayılan ve odak: İptal (Enter/Esc = İptal).
+        Dispatcher.InvokeAsync(() => KeySheetCancel.Focus(), DispatcherPriority.Input);
+        return tcs.Task;
+    }
+
+    /// <summary>Parmak izini 4'lü gruplarla yazar; öbürüyle farklı gruplar kırmızı ve kalın.</summary>
+    private void FillFingerprint(System.Windows.Controls.TextBlock target, string hex, string other)
+    {
+        target.Inlines.Clear();
+        for (var i = 0; i < hex.Length; i += 4)
+        {
+            var group = hex.Substring(i, Math.Min(4, hex.Length - i));
+            var differs = i + group.Length > other.Length || !string.Equals(group, other.Substring(i, group.Length), StringComparison.OrdinalIgnoreCase);
+            if (i > 0) target.Inlines.Add(new Run(i % 16 == 0 ? "\n" : " "));
+            var run = new Run(group);
+            if (differs)
+            {
+                run.FontWeight = FontWeights.Bold;
+                run.SetResourceReference(TextElement.ForegroundProperty, "Brush.Danger");
+            }
+            target.Inlines.Add(run);
+        }
+    }
+
+    private void CloseKeySheet(bool trust)
+    {
+        KeySheet.Visibility = Visibility.Collapsed;
+        var tcs = _keySheet;
+        _keySheet = null;
+        tcs?.TrySetResult(trust);
+    }
+
+    // ───────────────────────────── Sürükle-bırak ─────────────────────────────
+
+    private static string[]? DroppedFiles(DragEventArgs e) =>
+        e.Data?.GetDataPresent(DataFormats.FileDrop) == true ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        var ok = _vm.OnDragOver(DroppedFiles(e));
+        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDragLeave(object sender, DragEventArgs e)
+    {
+        // Alt öğeler arasında gezinirken de DragLeave gelir: yalnızca tuvalden gerçekten çıkınca gizle.
+        var p = e.GetPosition(CanvasHost);
+        if (p.X <= 0 || p.Y <= 0 || p.X >= CanvasHost.ActualWidth || p.Y >= CanvasHost.ActualHeight) _vm.OnDragLeave();
+        e.Handled = true;
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        _vm.OnDrop(DroppedFiles(e));
+        e.Handled = true;
+    }
+
+    // ───────────────────────────── Tam ekran (6i) ─────────────────────────────
+
+    public void ToggleFullscreen()
+    {
+        if (!_fullscreen)
+        {
+            if (!_vm.IsConnected && !_sample) return;
+            _savedState = WindowState;
+            _savedStyle = WindowStyle;
+            _savedResize = ResizeMode;
+            _savedBounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            WindowState = WindowState.Normal; // stil değişmeden önce: büyütülmüş pencere görev çubuğunu da kaplasın
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+            SetFullscreenVisuals(true);
+        }
+        else
+        {
+            SetFullscreenVisuals(false);
+            WindowStyle = _savedStyle;
+            ResizeMode = _savedResize;
+            WindowState = WindowState.Normal;
+            if (!_savedBounds.IsEmpty)
+            {
+                Left = _savedBounds.Left;
+                Top = _savedBounds.Top;
+                Width = _savedBounds.Width;
+                Height = _savedBounds.Height;
+            }
+            WindowState = _savedState;
+        }
+        FocusRemote();
+    }
+
+    private void SetFullscreenVisuals(bool on)
+    {
+        _fullscreen = on;
+        _vm.IsFullscreen = on;
+        Toolbar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        PullHandle.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        PullDown.Visibility = on && _vm.ToolbarPinned ? Visibility.Visible : Visibility.Collapsed;
+        F11Hint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _hintTimer.Stop();
+        if (on && !_sample) _hintTimer.Start();
+    }
+
+    private void ShowPullDown()
+    {
+        if (!_fullscreen) return;
+        _pullDownHideTimer.Stop();
+        if (PullDown.Visibility == Visibility.Visible) return;
+        PullDown.Visibility = Visibility.Visible;
+        PullHandle.Visibility = Visibility.Collapsed;
+        var slide = new DoubleAnimation(-48, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = new QuadraticEase() };
+        PullDownShift.BeginAnimation(TranslateTransform.YProperty, slide);
+    }
+
+    private void HidePullDown()
+    {
+        if (_vm.ToolbarPinned || PullDown.IsMouseOver || PullDown.IsKeyboardFocusWithin) return;
+        PullDown.Visibility = Visibility.Collapsed;
+        PullHandle.Visibility = _fullscreen ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ───────────────────────────── Örnek kip ─────────────────────────────
+
+    /// <summary>
+    /// Ekran görüntüleri için ağsız örnek pencere. <paramref name="state"/>: connecting, consent, connected, viewonly,
+    /// filedrop, filexfer, error, fullscreen. Sahte veriler ve üretilmiş bir örnek masaüstü görüntüsü kullanır.
+    /// </summary>
+    public static ViewerWindow CreateSample(string state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var w = new ViewerWindow(null, sample: true)
+        {
+            Width = 1100,
+            Height = 700,
+        };
+        var s = state.Trim().ToLowerInvariant();
+        w._vm.ApplySample(s == "fullscreen" ? "connected" : s);
+        if (s is "connected" or "viewonly" or "filedrop" or "filexfer" or "fullscreen")
+        {
+            w.Surface.ShowStaticImage(SampleImages.CreateDesktop());
+            w.Surface.InputEnabled = s != "viewonly";
+            w.Surface.SetCursor(new CursorState(1012, 498, true, SampleImages.CreateArrowCursor()));
+            w._vm.OnFrameApplied();
+        }
+        if (s == "fullscreen")
+        {
+            w._vm.ToolbarPinned = true;
+            w.WindowStyle = WindowStyle.None;
+            w.SetFullscreenVisuals(true);
+        }
+        return w;
+    }
+}

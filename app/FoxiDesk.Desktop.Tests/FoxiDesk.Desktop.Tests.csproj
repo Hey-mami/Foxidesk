@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    FoxiDesk.Desktop (WPF) testleri: viewer'ın saf mantığı (koordinat eşleme, karo doğrulama, tuş çevirisi/AltGr,
+    hareket kısıcı, sürükle-bırak denetimi) ve WPF JPEG çözme. Linux'ta derlenir; test projesi sayılmaz
+    (Windows masaüstü çalışma zamanı yok), Windows CI'da çalışır — FoxiDesk.Windows.Tests ile aynı düzen.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>FoxiDesk.Desktop.Tests</RootNamespace>
+    <!-- Diğer Windows projeleriyle aynı kilit dosyası (bkz. FoxiDesk.Windows.csproj). -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <NoWarn>$(NoWarn);CA1707;CA2201;CA1861;CA1001;CA1832</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />
+    <ProjectReference Include="..\FoxiDesk.Desktop\FoxiDesk.Desktop.csproj" />
+  </ItemGroup>
+</Project>

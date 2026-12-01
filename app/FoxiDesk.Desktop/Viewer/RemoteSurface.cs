@@ -1,0 +1,519 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Platform;
+using FoxiDesk.Desktop.Viewer.Logic;
+using CoreMouseButton = FoxiDesk.Core.Platform.MouseButton;
+using WpfMouseButton = System.Windows.Input.MouseButton;
+
+namespace FoxiDesk.Desktop.Viewer;
+
+/// <summary>
+/// Uzak ekran yüzeyi (WinForms <c>RemoteView</c>'in WPF karşılığı).
+/// - Karolar ağ iş parçacığında JPEG'den çözülür, UI iş parçacığında <see cref="WriteableBitmap"/>'e yalnızca değişen
+///   dikdörtgenler kopyalanır (Lock/AddDirtyRect). Ağ iş parçacığı UI kopyalamayı bekler (ACK = doğal geri basınç).
+/// - Uzak imleç bindirmesi (şekil + sıcak nokta); kontrol modunda uzak imleç görünürken yerel imleç gizlenir.
+/// - Sığdır (yalnızca küçültür) / 1:1 (her uzak piksel bir ekran pikseli, kaydırma çubuklu).
+/// - Klavye: <see cref="ComponentDispatcher.ThreadFilterMessage"/> ile ham WM_KEY*/WM_CHAR mesajları WPF'ten ÖNCE
+///   alınır (WPF tuşları WndProc kancasından önce, ön işlemede yönlendirilmiş olaylara çevirip Tab/ok/Alt'ı tüketir).
+///   Pencere kancası (<see cref="HwndSource.AddHook"/>) yatay tekerlek ve Alt menü (SC_KEYMENU) için kullanılır.
+/// </summary>
+internal sealed class RemoteSurface : Border
+{
+    private readonly ScrollViewer _scroll;
+    private readonly Viewbox _viewbox;
+    private readonly Grid _content;
+    private readonly Image _image;
+    private readonly Canvas _overlay;
+    private readonly Image _cursorImage;
+    private readonly KeyTranslator _keys = new();
+    private readonly MoveThrottle _throttle = new(MoveThrottle.DefaultInterval);
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly DispatcherTimer _moveTimer;
+    private readonly HashSet<CoreMouseButton> _buttons = [];
+
+    private WriteableBitmap? _bitmap;
+    private int _sw, _sh;
+    private double _dipPerPixel = 1;
+    private bool _fit = true;
+    private bool _inputEnabled;
+    private bool _hasCursorShape;
+    private bool _curVisible;
+    private int _curX, _curY, _hotX, _hotY, _curW, _curH;
+    private Point _lastMouse;
+    private volatile bool _closed;
+
+    private Window? _window;
+    private HwndSource? _hwndSource;
+    private nint _hwnd;
+
+    public event Action<ushort, bool, bool>? KeyInput;     // scancode, up, extended
+    public event Action<string>? RemoteTextInput;
+    public event Action<MouseInput>? MouseInputEvent;
+    public event Action? ReleaseAllRequested;
+    public event Action? FullscreenToggleRequested;
+    /// <summary>UI iş parçacığında, bir TILES güncellemesi uygulanınca.</summary>
+    public event Action? FrameApplied;
+    /// <summary>UI iş parçacığında, ilk görüntü geldiğinde veya ekran boyutu değiştiğinde.</summary>
+    public event Action? ImageSizeChanged;
+
+    public RemoteSurface()
+    {
+        Focusable = true;
+        FocusVisualStyle = null;
+        ClipToBounds = true;
+        AllowDrop = true;
+        SetResourceReference(BackgroundProperty, "Viewer.CanvasBrush");
+
+        _image = new Image { Stretch = Stretch.Fill, SnapsToDevicePixels = true };
+        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.Linear);
+        _cursorImage = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        RenderOptions.SetBitmapScalingMode(_cursorImage, BitmapScalingMode.Linear);
+        _overlay = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
+        _overlay.Children.Add(_cursorImage);
+        _content = new Grid { UseLayoutRounding = true, SnapsToDevicePixels = true, Visibility = Visibility.Collapsed };
+        _content.Children.Add(_image);
+        _content.Children.Add(_overlay);
+        _viewbox = new Viewbox
+        {
+            Child = _content,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _scroll = new ScrollViewer
+        {
+            Content = _viewbox,
+            Focusable = false,
+            UseLayoutRounding = true,
+            Background = Brushes.Transparent,
+            PanningMode = PanningMode.None,
+        };
+        Child = _scroll;
+        ApplyScaleMode();
+
+        _moveTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = MoveThrottle.DefaultInterval };
+        _moveTimer.Tick += (_, _) => FlushMove();
+
+        _keys.Key += (scan, up, ext) => KeyInput?.Invoke(scan, up, ext);
+        _keys.Text += t => RemoteTextInput?.Invoke(t);
+        _keys.FullscreenToggle += () => FullscreenToggleRequested?.Invoke();
+    }
+
+    /// <summary>Görüntü var mı (ilk karo geldi mi)?</summary>
+    public bool HasImage => _sw > 0;
+
+    public int RemoteWidth => _sw;
+    public int RemoteHeight => _sh;
+
+    public ViewerKeyboardMode Mode
+    {
+        get => _keys.Mode;
+        set => _keys.Mode = value;
+    }
+
+    /// <summary>Kontrol izni varsa ve oturum açıksa true. Kapatılınca basılı her şey bırakılır.</summary>
+    public bool InputEnabled
+    {
+        get => _inputEnabled;
+        set
+        {
+            if (_inputEnabled == value) return;
+            if (!value) ReleaseAllLocal();
+            _inputEnabled = value;
+            _keys.InputEnabled = value;
+            UpdateLocalCursor();
+        }
+    }
+
+    public bool FitToWindow
+    {
+        get => _fit;
+        set
+        {
+            if (_fit == value) return;
+            _fit = value;
+            ApplyScaleMode();
+        }
+    }
+
+    private void ApplyScaleMode()
+    {
+        if (_fit)
+        {
+            _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _viewbox.Stretch = Stretch.Uniform;
+            _viewbox.StretchDirection = StretchDirection.DownOnly;
+            RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.Linear);
+        }
+        else
+        {
+            _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _viewbox.Stretch = Stretch.None;
+            RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.NearestNeighbor);
+        }
+    }
+
+    // ───────────────────────────── Pencereye bağlanma ─────────────────────────────
+
+    /// <summary>Pencerenin tutamacı oluşunca çağrılır: klavye filtresi ve pencere kancası.</summary>
+    public void Attach(Window window)
+    {
+        _window = window;
+        _hwnd = new WindowInteropHelper(window).Handle;
+        _hwndSource = HwndSource.FromHwnd(_hwnd);
+        _hwndSource?.AddHook(WndProc);
+        ComponentDispatcher.ThreadFilterMessage += OnThreadFilterMessage;
+        UpdateDpi();
+    }
+
+    /// <summary>Pencere kapanırken: basılı her şeyi bırakır, kancaları kaldırır, karo uygulamayı durdurur.</summary>
+    public void Detach()
+    {
+        ReleaseAllLocal();
+        InputEnabled = false;
+        _closed = true;
+        _moveTimer.Stop();
+        ComponentDispatcher.ThreadFilterMessage -= OnThreadFilterMessage;
+        _hwndSource?.RemoveHook(WndProc);
+        _hwndSource = null;
+    }
+
+    /// <summary>Klavye girdisi şu an uzak tarafa mı yönlendiriliyor?</summary>
+    private bool OwnsKeyboard => _window is { IsActive: true } && IsKeyboardFocused;
+
+    private void OnThreadFilterMessage(ref MSG msg, ref bool handled)
+    {
+        if (handled || msg.hwnd != _hwnd || _closed) return;
+        var m = msg.message;
+        if (KeyTranslator.IsKeyMessage(m))
+        {
+            if (!OwnsKeyboard) return;
+            if (_inputEnabled)
+            {
+                // WPF'e gitmeyecek: WM_CHAR'ları (metin modu, ileriye bakış) kendimiz üretiriz.
+                ViewerNative.Translate(in msg);
+            }
+            var look = new ViewerNative.Lookahead(_hwnd, unchecked((uint)msg.time));
+            handled = _keys.HandleKey(m, msg.wParam.ToInt64(), msg.lParam.ToInt64(), look);
+        }
+        else if (KeyTranslator.IsCharMessage(m))
+        {
+            if (!OwnsKeyboard) return;
+            handled = _keys.HandleChar(m, msg.wParam.ToInt64());
+        }
+    }
+
+    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        switch (msg)
+        {
+            case ViewerNative.WM_MOUSEHWHEEL when _inputEnabled && IsMouseOver && !_closed:
+            {
+                var delta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
+                var lp = lParam.ToInt64();
+                var screen = new Point(unchecked((short)(lp & 0xFFFF)), unchecked((short)((lp >> 16) & 0xFFFF)));
+                if (PresentationSource.FromVisual(_content) != null && TryMap(_content.PointFromScreen(screen), out var x, out var y))
+                {
+                    FlushMove();
+                    MouseInputEvent?.Invoke(new MouseInput(MouseKind.HWheel, CoreMouseButton.Left, x, y, delta));
+                }
+                handled = true;
+                return 0;
+            }
+            case ViewerNative.WM_SYSCOMMAND when _inputEnabled && OwnsKeyboard && (wParam.ToInt64() & 0xFFF0) == ViewerNative.SC_KEYMENU:
+                handled = true; // Alt/F10 pencere menüsünü açmasın (tuşlar uzak tarafa gidiyor)
+                return 0;
+        }
+        return 0;
+    }
+
+    // ───────────────────────────── Görüntü ─────────────────────────────
+
+    private sealed record DecodedTile(PixelRect Rect, byte[] Pixels);
+
+    /// <summary>
+    /// Ağ iş parçacığından çağrılır. JPEG'leri çözer (bozuk/taşan karolar atlanır), UI iş parçacığında bitmap'e kopyalar
+    /// ve bitmesini bekler (en fazla 2 sn).
+    /// </summary>
+    public void ApplyTiles(TileUpdate update)
+    {
+        if (_closed) return;
+        int w = update.ScreenWidth, h = update.ScreenHeight;
+        if (!SurfaceMath.IsValidScreen(w, h)) return;
+
+        var decoded = new List<DecodedTile>(update.Tiles.Count);
+        foreach (var (rect, jpeg) in update.Tiles)
+        {
+            if (!SurfaceMath.IsValidTile(rect, w, h, jpeg.Length)) continue;
+            var px = DecodeJpeg(jpeg, rect);
+            if (px != null) decoded.Add(new DecodedTile(rect, px));
+        }
+
+        try
+        {
+            var op = Dispatcher.InvokeAsync(() => ApplyDecoded(w, h, decoded), DispatcherPriority.Render);
+            op.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception e) when (e is InvalidOperationException or TaskCanceledException or OperationCanceledException)
+        {
+            // Pencere/dağıtıcı kapanıyor.
+        }
+    }
+
+    /// <summary>JPEG → Bgr32 piksel dizisi. Boyut dikdörtgenle uyuşmazsa veya veri bozuksa null.</summary>
+    internal static byte[]? DecodeJpeg(byte[] jpeg, PixelRect rect)
+    {
+        try
+        {
+            using var ms = new MemoryStream(jpeg, writable: false);
+            var decoder = new JpegBitmapDecoder(ms, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile,
+                                                BitmapCacheOption.OnLoad);
+            if (decoder.Frames.Count == 0) return null;
+            BitmapSource frame = decoder.Frames[0];
+            if (!SurfaceMath.DecodedSizeMatches(rect, frame.PixelWidth, frame.PixelHeight)) return null;
+            if (frame.Format != PixelFormats.Bgr32 && frame.Format != PixelFormats.Bgra32)
+                frame = new FormatConvertedBitmap(frame, PixelFormats.Bgr32, null, 0);
+            var stride = rect.Width * 4;
+            var px = new byte[stride * rect.Height];
+            frame.CopyPixels(px, stride, 0);
+            return px;
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or IOException
+                                      or InvalidOperationException or OverflowException or COMException or OutOfMemoryException)
+        {
+            return null; // bozuk karo (ağdan gelen veri düşmandır): atla
+        }
+    }
+
+    private void ApplyDecoded(int w, int h, List<DecodedTile> tiles)
+    {
+        if (_closed) return;
+        var resized = false;
+        if (_bitmap == null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
+        {
+            _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null); // sıfır = siyah
+            _image.Source = _bitmap;
+            _sw = w;
+            _sh = h;
+            resized = true;
+        }
+        if (tiles.Count > 0) CopyTiles(_bitmap, tiles);
+        if (resized)
+        {
+            UpdateContentSize();
+            _content.Visibility = Visibility.Visible;
+            ImageSizeChanged?.Invoke();
+        }
+        FrameApplied?.Invoke();
+    }
+
+    private static void CopyTiles(WriteableBitmap bmp, List<DecodedTile> tiles)
+    {
+        bmp.Lock();
+        try
+        {
+            var stride = bmp.BackBufferStride;
+            var buffer = bmp.BackBuffer;
+            foreach (var (r, px) in tiles)
+            {
+                // Çözme öncesinde de doğrulandı; bitmap boyutu değişmiş olabilir: yeniden denetle.
+                if (!SurfaceMath.IsValidTile(r, bmp.PixelWidth, bmp.PixelHeight, px.Length)) continue;
+                var rowBytes = r.Width * 4;
+                if (px.Length < rowBytes * r.Height) continue;
+                for (var y = 0; y < r.Height; y++)
+                    Marshal.Copy(px, y * rowBytes, buffer + (r.Y + y) * stride + r.X * 4, rowBytes);
+                bmp.AddDirtyRect(new Int32Rect(r.X, r.Y, r.Width, r.Height));
+            }
+        }
+        finally
+        {
+            bmp.Unlock();
+        }
+    }
+
+    /// <summary>Örnek kip: hazır bir görüntüyü uzak ekran olarak gösterir (ağ yok).</summary>
+    public void ShowStaticImage(BitmapSource source)
+    {
+        var w = source.PixelWidth;
+        var h = source.PixelHeight;
+        if (!SurfaceMath.IsValidScreen(w, h)) return;
+        BitmapSource src = source.Format == PixelFormats.Bgr32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
+        var px = new byte[w * h * 4];
+        src.CopyPixels(px, w * 4, 0);
+        ApplyDecoded(w, h, [new DecodedTile(new PixelRect(0, 0, w, h), px)]);
+    }
+
+    /// <summary>UI iş parçacığında çağrılır.</summary>
+    public void SetCursor(CursorState state)
+    {
+        if (SurfaceMath.IsValidCursor(state.Shape))
+        {
+            var s = state.Shape!;
+            var bmp = BitmapSource.Create(s.Width, s.Height, 96, 96, PixelFormats.Bgra32, null, s.Bgra, s.Width * 4);
+            bmp.Freeze();
+            _cursorImage.Source = bmp;
+            _curW = s.Width;
+            _curH = s.Height;
+            _hotX = Math.Clamp(s.HotX, 0, s.Width - 1);
+            _hotY = Math.Clamp(s.HotY, 0, s.Height - 1);
+            _hasCursorShape = true;
+        }
+        _curX = state.X;
+        _curY = state.Y;
+        _curVisible = state.Visible;
+        PlaceCursor();
+        UpdateLocalCursor();
+    }
+
+    private void PlaceCursor()
+    {
+        var show = _hasCursorShape && _curVisible && _sw > 0;
+        _cursorImage.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        _cursorImage.Width = _curW * _dipPerPixel;
+        _cursorImage.Height = _curH * _dipPerPixel;
+        Canvas.SetLeft(_cursorImage, (_curX - _hotX) * _dipPerPixel);
+        Canvas.SetTop(_cursorImage, (_curY - _hotY) * _dipPerPixel);
+    }
+
+    /// <summary>Uzak imleç çiziliyorsa yerel imleç gizlenir; uzak imleç görünmüyorsa yerel imleç gösterilir.</summary>
+    private void UpdateLocalCursor()
+    {
+        Cursor = _inputEnabled && _hasCursorShape && _curVisible ? Cursors.None : null;
+    }
+
+    private void UpdateDpi()
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        _dipPerPixel = dpi.DpiScaleX > 0 ? 1.0 / dpi.DpiScaleX : 1.0;
+        UpdateContentSize();
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        UpdateDpi();
+    }
+
+    private void UpdateContentSize()
+    {
+        if (_sw <= 0) return;
+        _content.Width = _sw * _dipPerPixel;
+        _content.Height = _sh * _dipPerPixel;
+        PlaceCursor();
+    }
+
+    // ───────────────────────────── Fare ─────────────────────────────
+
+    private bool TryMap(Point p, out ushort nx, out ushort ny) =>
+        SurfaceMath.TryMapToRemote(p.X, p.Y, _content.Width, _content.Height, _sw, _sh, out nx, out ny);
+
+    private static CoreMouseButton? MapButton(WpfMouseButton b) => b switch
+    {
+        WpfMouseButton.Left => CoreMouseButton.Left,
+        WpfMouseButton.Right => CoreMouseButton.Right,
+        WpfMouseButton.Middle => CoreMouseButton.Middle,
+        WpfMouseButton.XButton1 => CoreMouseButton.X1,
+        WpfMouseButton.XButton2 => CoreMouseButton.X2,
+        _ => null,
+    };
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        _lastMouse = e.GetPosition(_content);
+        if (!_inputEnabled || !TryMap(_lastMouse, out var x, out var y)) return;
+        var send = _throttle.Offer(new MouseInput(MouseKind.Move, CoreMouseButton.Left, x, y, 0), _clock.Elapsed, out var needsTimer);
+        if (send is { } m)
+        {
+            _moveTimer.Stop();
+            MouseInputEvent?.Invoke(m);
+        }
+        else if (needsTimer && !_moveTimer.IsEnabled)
+        {
+            _moveTimer.Start();
+        }
+    }
+
+    private void FlushMove()
+    {
+        _moveTimer.Stop();
+        if (_throttle.Flush(_clock.Elapsed) is { } m) MouseInputEvent?.Invoke(m);
+    }
+
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        if (!IsKeyboardFocused) Focus();
+        base.OnMouseDown(e);
+        if (!_inputEnabled || MapButton(e.ChangedButton) is not { } b || !TryMap(e.GetPosition(_content), out var x, out var y)) return;
+        FlushMove();
+        _buttons.Add(b);
+        if (!IsMouseCaptured) CaptureMouse(); // bırakma pencere dışında da gelsin
+        MouseInputEvent?.Invoke(new MouseInput(MouseKind.Down, b, x, y, 0));
+        e.Handled = true;
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (!_inputEnabled || MapButton(e.ChangedButton) is not { } b || !TryMap(e.GetPosition(_content), out var x, out var y)) return;
+        FlushMove();
+        if (_buttons.Remove(b)) MouseInputEvent?.Invoke(new MouseInput(MouseKind.Up, b, x, y, 0));
+        if (_buttons.Count == 0 && IsMouseCaptured) ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (!_inputEnabled) return; // yalnızca izleme: 1:1 modda yerel kaydırma
+        e.Handled = true;
+        if (!TryMap(e.GetPosition(_content), out var x, out var y)) return;
+        FlushMove();
+        MouseInputEvent?.Invoke(new MouseInput(MouseKind.Wheel, CoreMouseButton.Left, x, y, SurfaceMath.ClampDelta(e.Delta)));
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        // Yakalama dışarıdan alındıysa (ör. Alt+Tab) basılı düğmeler bırakılır.
+        if (_buttons.Count > 0) ReleaseButtons();
+    }
+
+    // ───────────────────────────── Bırakma ─────────────────────────────
+
+    /// <summary>Basılı tüm tuş ve düğmeleri uzak tarafta bırakır (odak kaybı, mod değişimi, kapanış).</summary>
+    public void ReleaseAllLocal()
+    {
+        _moveTimer.Stop();
+        _throttle.Clear();
+        _keys.ReleaseAll();
+        ReleaseButtons();
+        if (_inputEnabled) ReleaseAllRequested?.Invoke();
+    }
+
+    private void ReleaseButtons()
+    {
+        if (_buttons.Count == 0) return;
+        TryMap(_lastMouse, out var x, out var y);
+        foreach (var b in _buttons.ToArray()) MouseInputEvent?.Invoke(new MouseInput(MouseKind.Up, b, x, y, 0));
+        _buttons.Clear();
+        if (IsMouseCaptured) ReleaseMouseCapture();
+    }
+
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnLostKeyboardFocus(e);
+        ReleaseAllLocal();
+    }
+}
