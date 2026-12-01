@@ -143,7 +143,8 @@ public sealed partial class ViewerSession
             var offer = new FileOfferMessage(f.Id, f.Name, (ulong)f.Size, hash);
             if (OfferHook is { } hook)
                 offer = hook(offer);
-            await _conn.SendAsync(MessageType.FileOffer, FileMessages.EncodeOffer(offer)).ConfigureAwait(false);
+            if (!await TrySendFileFrameAsync(MessageType.FileOffer, FileMessages.EncodeOffer(offer), lowPriority: false, ct).ConfigureAwait(false))
+                return Lost(f);
 
             await Task.WhenAny(f.Accepted.Task, f.Result.Task).WaitAsync(ct).ConfigureAwait(false);
             if (f.Result.Task.IsCompleted)
@@ -174,12 +175,14 @@ public sealed partial class ViewerSession
                 await fs.ReadExactlyAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
                 long at = f.Sent;
                 Volatile.Write(ref f.Sent, at + n); // ACK doğrulaması: host bu parçayı onaylayabilir
-                await _conn.SendLowPriorityAsync(MessageType.FileChunk, FileMessages.EncodeChunk(f.Id, (ulong)at, buf.AsSpan(0, n)), ct)
-                    .ConfigureAwait(false);
+                if (!await TrySendFileFrameAsync(MessageType.FileChunk, FileMessages.EncodeChunk(f.Id, (ulong)at, buf.AsSpan(0, n)),
+                        lowPriority: true, ct).ConfigureAwait(false))
+                    return Lost(f);
                 progress?.Report(new FileTransferProgress(f.Name, at + n, Volatile.Read(ref f.Acked), f.Size));
             }
 
-            await _conn.SendAsync(MessageType.FileDone, Messages.EncodeU32(f.Id)).ConfigureAwait(false);
+            if (!await TrySendFileFrameAsync(MessageType.FileDone, Messages.EncodeU32(f.Id), lowPriority: false, ct).ConfigureAwait(false))
+                return Lost(f);
             var result = await f.Result.Task.WaitAsync(ct).ConfigureAwait(false);
             if (result.Ok)
                 progress?.Report(new FileTransferProgress(f.Name, f.Size, f.Size, f.Size));
@@ -189,23 +192,43 @@ public sealed partial class ViewerSession
         {
             return await CancelAsync(f, offered).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or EndOfStreamException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // Ağ hataları TrySendFileFrameAsync'te yakalanır: buraya yalnızca yerel dosya okuma hataları gelir.
             if (f.Result.Task.IsCompleted)
-                return await f.Result.Task.ConfigureAwait(false); // bağlantı koptu: connection_lost
-            if (_closing || _conn.IsDisposed)
-                return FileTransferResult.Fail(f.Name, f.Size, FileTransferReasons.ConnectionLost);
+                return await f.Result.Task.ConfigureAwait(false);
             // Yerel dosya okunamadı veya kısaldı: host'taki kısmi dosya silinsin.
             CoreLog.Warn("file read failed", ex);
             if (offered)
                 await CancelAsync(f, offered: true).ConfigureAwait(false);
             return FileTransferResult.Fail(f.Name, f.Size, FileTransferReasons.Io);
         }
-        catch (ObjectDisposedException)
+    }
+
+    /// <summary>Dosya çerçevesi gönderir; bağlantı koptuysa (G/Ç, kapatılmış akış, yazma zaman aşımı) false.</summary>
+    private async ValueTask<bool> TrySendFileFrameAsync(MessageType type, byte[] payload, bool lowPriority, CancellationToken ct)
+    {
+        try
         {
-            return FileTransferResult.Fail(f.Name, f.Size, FileTransferReasons.ConnectionLost);
+            if (lowPriority)
+                await _conn.SendLowPriorityAsync(type, payload, ct).ConfigureAwait(false);
+            else
+                await _conn.SendAsync(type, payload, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw; // kullanıcı iptali: FILE_CANCEL yolu
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            return false;
         }
     }
+
+    /// <summary>Bağlantı koptu: host bir sonuç bildirdiyse o, yoksa connection_lost.</summary>
+    private static FileTransferResult Lost(OutgoingFile f) =>
+        f.Result.Task.IsCompletedSuccessfully ? f.Result.Task.Result : FileTransferResult.Fail(f.Name, f.Size, FileTransferReasons.ConnectionLost);
 
     private async Task<FileTransferResult> CancelAsync(OutgoingFile f, bool offered)
     {
