@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"foxidesk/relay/internal/proto"
@@ -173,7 +174,14 @@ func (s *Store) saveLocked() error {
 
 // syncDir makes the rename durable. Errors are returned because losing the
 // rename after a crash would lose freshly assigned IDs.
+//
+// Windows does not support flushing a directory handle (Sync returns
+// "Access is denied"); there os.Rename uses MoveFileEx(MOVEFILE_REPLACE_EXISTING),
+// and NTFS journals the metadata change, so the directory flush is skipped.
 func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	d, err := os.Open(dir)
 	if err != nil {
 		return fmt.Errorf("idstore: open dir: %w", err)

@@ -130,7 +130,7 @@ public sealed class HostAgent : IAsyncDisposable
                 }
                 catch (RelayException ex)
                 {
-                    CoreLog.Warn("relay control connection ended: " + ex.Code);
+                    CoreLog.Warn("relay control connection ended: " + ex.Code, ex);
                 }
                 catch (Exception ex)
                 {
