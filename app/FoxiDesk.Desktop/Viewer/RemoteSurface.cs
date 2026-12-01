@@ -74,7 +74,7 @@ internal sealed class RemoteSurface : Border
         SetResourceReference(BackgroundProperty, "Viewer.CanvasBrush");
 
         _image = new Image { Stretch = Stretch.Fill, SnapsToDevicePixels = true };
-        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.Linear);
+        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         _cursorImage = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         RenderOptions.SetBitmapScalingMode(_cursorImage, BitmapScalingMode.Linear);
         _overlay = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
@@ -152,7 +152,7 @@ internal sealed class RemoteSurface : Border
             _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
             _viewbox.Stretch = Stretch.Uniform;
             _viewbox.StretchDirection = StretchDirection.DownOnly;
-            RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.Linear);
+            RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         }
         else
         {

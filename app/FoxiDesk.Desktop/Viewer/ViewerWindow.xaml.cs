@@ -70,6 +70,10 @@ public partial class ViewerWindow : Window, IViewerView
         _vm.PropertyChanged += OnVmPropertyChanged;
         KeySheetTrust.Click += (_, _) => CloseKeySheet(KeySheetUnderstand.IsChecked == true);
         KeySheetCancel.Click += (_, _) => CloseKeySheet(false);
+        MinButton.Click += (_, _) => WindowState = WindowState.Minimized;
+        MaxButton.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        CloseWindowButton.Click += (_, _) => Close();
+        StateChanged += (_, _) => UpdateChromeForState();
 
         // Açılış boyutu: çalışma alanının %80'i (en az 800×600 DIP).
         var area = SystemParameters.WorkArea;
@@ -126,6 +130,18 @@ public partial class ViewerWindow : Window, IViewerView
                 if (_fullscreen && _vm.State == ViewerState.Ended) ToggleFullscreen(); // kart/eylemler görünsün
                 break;
         }
+    }
+
+    /// <summary>
+    /// WindowChrome ile büyütülmüş pencere ekran kenarından taşar (çerçeve kalınlığı kadar): kök kenar boşluğuyla telafi.
+    /// Tam ekranda (WindowStyle=None, NoResize) çerçeve yoktur.
+    /// </summary>
+    private void UpdateChromeForState()
+    {
+        var maximized = WindowState == WindowState.Maximized;
+        Root.Margin = maximized && !_fullscreen ? SystemParameters.WindowResizeBorderThickness : new Thickness(0);
+        MaxIcon.Data = (System.Windows.Media.Geometry)FindResource(maximized ? "Icon.Restore" : "Icon.Max");
+        MaxButton.ToolTip = maximized ? "Önceki boyutuna getir" : "Ekranı kapla";
     }
 
     // ───────────────────────────── Yaşam döngüsü ─────────────────────────────
@@ -232,6 +248,10 @@ public partial class ViewerWindow : Window, IViewerView
         FillFingerprint(KeySheetActual, ex.ActualHex, ex.ExpectedHex);
         KeySheetUnderstand.IsChecked = false;
         KeySheet.Visibility = Visibility.Visible;
+        // Sheet araç çubuğunun altından 12 px kayarak iner (animasyon ayarı kapalıysa anında).
+        if (SystemParameters.ClientAreaAnimation)
+            KeySheetShift.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(-12, 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
         // Varsayılan ve odak: İptal (Enter/Esc = İptal).
         Dispatcher.InvokeAsync(() => KeySheetCancel.Focus(), DispatcherPriority.Input);
         return tcs.Task;
@@ -306,6 +326,7 @@ public partial class ViewerWindow : Window, IViewerView
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
             SetFullscreenVisuals(true);
+            UpdateChromeForState();
         }
         else
         {
@@ -321,6 +342,7 @@ public partial class ViewerWindow : Window, IViewerView
                 Height = _savedBounds.Height;
             }
             WindowState = _savedState;
+            UpdateChromeForState();
         }
         FocusRemote();
     }
@@ -344,7 +366,8 @@ public partial class ViewerWindow : Window, IViewerView
         if (PullDown.Visibility == Visibility.Visible) return;
         PullDown.Visibility = Visibility.Visible;
         PullHandle.Visibility = Visibility.Collapsed;
-        var slide = new DoubleAnimation(-48, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = new QuadraticEase() };
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var slide = new DoubleAnimation(-48, 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
         PullDownShift.BeginAnimation(TranslateTransform.YProperty, slide);
     }
 

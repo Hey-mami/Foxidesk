@@ -53,7 +53,7 @@ public class ViewerTextAndDropTests
     [Fact]
     public void Drop_SingleFile_Ok()
     {
-        var v = Check([@"C:\x\rapor.xlsx"], size: 29_045_555);
+        var v = Check([System.IO.Path.Combine("x", "rapor.xlsx")], size: 29_045_555);
         Assert.True(v.Ok);
         Assert.Equal("Bırakın — rapor.xlsx gönderilecek", v.Title);
         Assert.Contains("27,7 MB", v.Detail, StringComparison.Ordinal);

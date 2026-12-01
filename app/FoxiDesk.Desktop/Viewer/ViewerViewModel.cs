@@ -192,6 +192,17 @@ public sealed class ViewerViewModel : ObservableObject
 
     public bool ShowQuality => IsConnected;
 
+    private string _qualityTitle = "";
+    public string QualityTitle { get => _qualityTitle; private set => Set(ref _qualityTitle, value); }
+
+    public string PathText => IsLan ? "Doğrudan (yerel ağ)" : "Sunucu üzerinden";
+
+    private string _permissionsText = "";
+    public string PermissionsText { get => _permissionsText; private set => Set(ref _permissionsText, value); }
+
+    /// <summary>Seçili monitörün ipucu.</summary>
+    public string MonitorTip => SelectedMonitor >= 0 && SelectedMonitor < Monitors.Count ? Monitors[SelectedMonitor].Text : "Monitör seç";
+
     public bool ShowViewOnly => IsConnected && _permissions is { Control: false };
 
     public ObservableCollection<MonitorItem> Monitors { get; } = [];
@@ -204,7 +215,9 @@ public sealed class ViewerViewModel : ObservableObject
         get => _selectedMonitor;
         set
         {
-            if (!Set(ref _selectedMonitor, value) || _updatingMonitors || value < 0) return;
+            if (!Set(ref _selectedMonitor, value)) return;
+            OnPropertyChanged(nameof(MonitorTip));
+            if (_updatingMonitors || value < 0) return;
             var idx = value;
             Enqueue(s => s.SelectMonitorAsync(idx));
             _view?.FocusRemote();
@@ -219,9 +232,17 @@ public sealed class ViewerViewModel : ObservableObject
         {
             if (!Set(ref _fitToWindow, value)) return;
             OnPropertyChanged(nameof(ScaleText));
+            OnPropertyChanged(nameof(OneToOne));
             _view?.SetFitToWindow(value);
             _view?.FocusRemote();
         }
+    }
+
+    /// <summary>Segmentli denetimin "1:1" bölümü.</summary>
+    public bool OneToOne
+    {
+        get => !FitToWindow;
+        set { if (value) FitToWindow = false; }
     }
 
     public string ScaleText => FitToWindow ? "Sığdır" : "1:1";
@@ -642,11 +663,14 @@ public sealed class ViewerViewModel : ObservableObject
         if (_permissions?.Control == true) perms.Add("kontrol");
         if (_permissions?.Clipboard == true) perms.Add("pano");
         if (_permissions?.FileTransfer == true) perms.Add("dosya");
+        var permText = string.Join(", ", perms);
+        PermissionsText = char.ToUpperInvariant(permText[0]) + permText[1..];
+        QualityTitle = "Bağlantı kalitesi: " + (QualityLevel switch { 3 => "İyi", 2 => "Orta", 1 => "Zayıf", _ => "Ekran değişmiyor" });
         QualityTip =
             $"Kare hızı: {fps} kare/sn (ekran değişmezken düşük olması normaldir)\n" +
-            $"Bağlantı yolu: {(IsLan ? "Doğrudan (yerel ağ)" : "Sunucu üzerinden")}\n" +
+            $"Bağlantı yolu: {PathText}\n" +
             "Şifreleme: Uçtan uca (TLS 1.3)\n" +
-            $"İzinler: {char.ToUpperInvariant(perms[0][0])}{string.Join(", ", perms)[1..]}";
+            $"İzinler: {PermissionsText}";
     }
 
     /// <summary>Karşı tarafın adı; ad yoksa (boş/"?") hedef ID.</summary>

@@ -1,8 +1,9 @@
 <!--
-  Viewer penceresi (teknisyen) — docs/ui/design.md §5.5, maketler 6a–6i, kimlik uyarısı §5.6 / 7a.
+  Viewer penceresi (teknisyen) — docs/ui/design.md v2 §4.7 (birleşik araç çubuğu), §5.5, §5.6; maketler 6a–6i, 7a.
   Renkler yalnızca {DynamicResource Brush.*}. Karşı taraftan gelen metinler (ad) YALNIZCA TextBlock'ta (W-5).
   Not: Button.* stil anahtarları bu dalda henüz yok; aynı görünümde yerel "Viewer.Button.*" stilleri tanımlandı
-  (Ajan A Controls.xaml'ı ekleyince bunlar Button.* ile değiştirilebilir).
+  (Ajan A'nın Controls.xaml'ı gelince Button.* ile değiştirilebilir). Mica/BackdropService Ajan A'da: araç çubuğu
+  şimdilik düz yedek rengi (Brush.Surface) kullanır.
 -->
 <Window x:Class="FoxiDesk.Desktop.Viewer.ViewerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -16,29 +17,69 @@
         UseLayoutRounding="True"
         WindowStartupLocation="CenterScreen"
         MinWidth="640" MinHeight="420">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+  </WindowChrome.WindowChrome>
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="Viewer.BoolVis"/>
     <v:InverseBoolToVisibilityConverter x:Key="Viewer.InvBoolVis"/>
     <v:QualityBarOpacityConverter x:Key="Viewer.BarOpacity"/>
-    <SolidColorBrush x:Key="Viewer.CanvasBrush" Color="#181A1E"/>
-    <SolidColorBrush x:Key="Viewer.Backdrop" Color="#99000000"/>
-    <FontFamily x:Key="Viewer.IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <SolidColorBrush x:Key="Viewer.CanvasBrush" Color="#1C1C1E"/>
+    <SolidColorBrush x:Key="Viewer.Scrim" Color="#3814141E"/>
     <FontFamily x:Key="Viewer.MonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
 
-    <!-- ── Yerel düğme stilleri (Button.Primary/Secondary/Danger/Ghost/Toolbar ile aynı görünüm) ── -->
+    <!-- ── Simgeler: 24 birimlik ızgara, 1,5 çizgi, yuvarlak uçlar (design §9) ── -->
+    <Geometry x:Key="Icon.Lock">M7,11 V8 A5,5 0 0 1 17,8 V11 M5,11 H19 V20 H5 Z</Geometry>
+    <Geometry x:Key="Icon.Monitor">M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20</Geometry>
+    <Geometry x:Key="Icon.Refresh">M20,12 A8,8 0 1 1 17.66,6.34 M20,3 V8 H15</Geometry>
+    <Geometry x:Key="Icon.Expand">M4,9 V4 H9 M15,4 H20 V9 M20,15 V20 H15 M9,20 H4 V15</Geometry>
+    <Geometry x:Key="Icon.Collapse">M9,4 V9 H4 M15,4 V9 H20 M15,20 V15 H20 M9,20 V15 H4</Geometry>
+    <Geometry x:Key="Icon.Keyboard">M2,6 H22 V18 H2 Z M6,10 H6.5 M10,10 H10.5 M14,10 H14.5 M18,10 H18.5 M7,14 H17</Geometry>
+    <Geometry x:Key="Icon.Clipboard">M8,4 H6 V21 H18 V4 H16 M9,2 H15 V6 H9 Z M9,12 H15 M9,16 H13</Geometry>
+    <Geometry x:Key="Icon.Share">M12,3 V15 M7,8 L12,3 L17,8 M5,13 V20 H19 V13</Geometry>
+    <Geometry x:Key="Icon.Cad">M3,7 H21 V17 H3 Z M6.5,12 H8.5 M11,12 H13 M15.5,12 H17.5</Geometry>
+    <Geometry x:Key="Icon.Power">M12,3 V12 M7.5,6.2 A8,8 0 1 0 16.5,6.2</Geometry>
+    <Geometry x:Key="Icon.Pin">M9,3 H15 M10,3 V9 L7,13 H17 L14,9 V3 M12,13 V21</Geometry>
+    <Geometry x:Key="Icon.Eye">M2,12 C5,6 19,6 22,12 C19,18 5,18 2,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12 Z</Geometry>
+    <Geometry x:Key="Icon.Warning">M12,3 L22,20 H2 Z M12,9 V14 M12,17 V17.5</Geometry>
+    <Geometry x:Key="Icon.Check">M5,12 L10,17 L19,7</Geometry>
+    <Geometry x:Key="Icon.Info">M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 Z M12,11 V16 M12,7.5 V8</Geometry>
+    <Geometry x:Key="Icon.Ban">M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 Z M5.6,5.6 L18.4,18.4</Geometry>
+    <Geometry x:Key="Icon.Close">M6,6 L18,18 M18,6 L6,18</Geometry>
+    <Geometry x:Key="Icon.Min">M5,12 H19</Geometry>
+    <Geometry x:Key="Icon.Max">M5,5 H19 V19 H5 Z</Geometry>
+    <Geometry x:Key="Icon.Restore">M8,8 H18 V18 H8 Z M6,15 V6 H15</Geometry>
+
+    <Style x:Key="Viewer.Ico" TargetType="Path">
+      <Setter Property="Width" Value="16"/>
+      <Setter Property="Height" Value="16"/>
+      <Setter Property="Stretch" Value="Uniform"/>
+      <Setter Property="StrokeThickness" Value="1.5"/>
+      <Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="SnapsToDevicePixels" Value="False"/>
+      <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"/>
+    </Style>
+
+    <!-- ── Yerel düğme stilleri (design §4.1: Primary / Secondary / Danger / Plain / Icon) ── -->
     <Style x:Key="Viewer.Button.Base" TargetType="ButtonBase">
       <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="14,6"/>
+      <Setter Property="Padding" Value="14,0"/>
       <Setter Property="MinHeight" Value="34"/>
       <Setter Property="FontFamily" Value="{DynamicResource Font.Ui}"/>
-      <Setter Property="FontSize" Value="14"/>
-      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="Medium"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ButtonBase">
@@ -46,23 +87,24 @@
               <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                       BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource Radius.Control}"/>
               <Border x:Name="Hover" Background="{DynamicResource Brush.Text}" Opacity="0" CornerRadius="{DynamicResource Radius.Control}"/>
-              <Border x:Name="Underline" Height="2" Margin="8,0" VerticalAlignment="Bottom" CornerRadius="1"
-                      Background="{DynamicResource Brush.Accent}" Visibility="Collapsed"/>
-              <Border x:Name="Focus" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="2" Margin="-2"
+              <Border x:Name="Focus" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="2" Margin="-3"
                       CornerRadius="10" Visibility="Collapsed"/>
               <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="False"
                                 HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.07"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.14"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.05"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.11"/></Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Visibility" Value="Visible"/></Trigger>
               <Trigger Property="ToggleButton.IsChecked" Value="True">
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.AccentSubtle}"/>
-                <Setter TargetName="Underline" Property="Visibility" Value="Visible"/>
+                <Setter Property="Foreground" Value="{DynamicResource Brush.AccentFill}"/>
               </Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource Brush.Text3}"/>
+                <Setter TargetName="Hover" Property="Opacity" Value="0"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -72,82 +114,112 @@
       <Setter Property="Background" Value="{DynamicResource Brush.AccentFill}"/>
       <Setter Property="Foreground" Value="{DynamicResource Brush.OnAccent}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="{DynamicResource Brush.Surface2}"/></Trigger>
+      </Style.Triggers>
     </Style>
     <Style x:Key="Viewer.Button.Secondary" TargetType="Button" BasedOn="{StaticResource Viewer.Button.Base}">
       <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="{DynamicResource Brush.Surface2}"/></Trigger>
+      </Style.Triggers>
     </Style>
     <Style x:Key="Viewer.Button.Danger" TargetType="Button" BasedOn="{StaticResource Viewer.Button.Base}">
       <Setter Property="Background" Value="{DynamicResource Brush.Danger}"/>
       <Setter Property="Foreground" Value="{DynamicResource Brush.OnDanger}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
-    </Style>
-    <Style x:Key="Viewer.Button.Ghost" TargetType="Button" BasedOn="{StaticResource Viewer.Button.Base}">
-      <Setter Property="Padding" Value="10,4"/>
       <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="{DynamicResource Brush.Surface2}"/></Trigger>
+      </Style.Triggers>
     </Style>
-    <Style x:Key="Viewer.Button.GhostDanger" TargetType="Button" BasedOn="{StaticResource Viewer.Button.Base}">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Danger}"/>
+    <Style x:Key="Viewer.Button.Plain" TargetType="Button" BasedOn="{StaticResource Viewer.Button.Base}">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentFill}"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="MinHeight" Value="28"/>
     </Style>
-    <Style x:Key="Viewer.Button.Toolbar" TargetType="ButtonBase" BasedOn="{StaticResource Viewer.Button.Base}">
-      <Setter Property="Padding" Value="8,4"/>
-      <Setter Property="MinWidth" Value="38"/>
-      <Setter Property="MinHeight" Value="38"/>
+    <Style x:Key="Viewer.Button.Icon" TargetType="ButtonBase" BasedOn="{StaticResource Viewer.Button.Base}">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text2}"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="MinWidth" Value="34"/>
+      <Setter Property="MinHeight" Value="34"/>
       <Setter Property="Margin" Value="1,0"/>
     </Style>
-    <Style x:Key="Viewer.Icon" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{DynamicResource Viewer.IconFont}"/>
-      <Setter Property="FontSize" Value="16"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="HorizontalAlignment" Value="Center"/>
+    <Style x:Key="Viewer.Button.Caption" TargetType="Button" BasedOn="{StaticResource Viewer.Button.Icon}">
+      <Setter Property="MinWidth" Value="40"/>
+      <Setter Property="IsTabStop" Value="False"/>
+    </Style>
+    <!-- Segmentli denetim bölümü (§4.12) -->
+    <Style x:Key="Viewer.Segment" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="MinHeight" Value="28"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" RecognizesAccessKey="False"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Surface}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource Brush.Text3}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="Viewer.Chip" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource Brush.Surface2}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="999"/>
-      <Setter Property="Padding" Value="10,3"/>
-      <Setter Property="Margin" Value="6,0,0,0"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="Margin" Value="8,0,0,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="ToolTipService.InitialShowDelay" Value="300"/>
+      <Setter Property="TextElement.FontSize" Value="12"/>
+      <Setter Property="TextElement.FontWeight" Value="SemiBold"/>
     </Style>
     <Style x:Key="Viewer.Separator" TargetType="Border">
       <Setter Property="Width" Value="1"/>
-      <Setter Property="Height" Value="24"/>
+      <Setter Property="Height" Value="22"/>
       <Setter Property="Margin" Value="8,0"/>
       <Setter Property="Background" Value="{DynamicResource Brush.Border}"/>
     </Style>
+    <!-- Tuval kartı: Material.Sheet düz yedeği + Radius.Sheet (12) -->
     <Style x:Key="Viewer.Card" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Card}"/>
+      <Setter Property="CornerRadius" Value="12"/>
       <Setter Property="Padding" Value="32,28"/>
-      <Setter Property="MaxWidth" Value="460"/>
+      <Setter Property="MaxWidth" Value="440"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="Effect">
-        <Setter.Value><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.25"/></Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="Viewer.Combo" TargetType="ComboBox">
-      <Setter Property="MinHeight" Value="32"/>
-      <Setter Property="VerticalContentAlignment" Value="Center"/>
-      <Setter Property="Margin" Value="2,0"/>
-      <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
     </Style>
 
-    <!-- Dönen halka (belirsiz ilerleme) -->
+    <!-- Dönen halka (belirsiz ilerleme, §4.8) -->
     <Style x:Key="Viewer.Spinner" TargetType="Path">
       <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
-      <Setter Property="StrokeThickness" Value="3"/>
+      <Setter Property="StrokeThickness" Value="2.5"/>
       <Setter Property="StrokeStartLineCap" Value="Round"/>
       <Setter Property="StrokeEndLineCap" Value="Round"/>
-      <Setter Property="Data" Value="M 12,2 A 10,10 0 1 1 2,12"/>
-      <Setter Property="Width" Value="24"/>
-      <Setter Property="Height" Value="24"/>
+      <Setter Property="Data" Value="M 14,2 A 12,12 0 1 1 2,14"/>
+      <Setter Property="Width" Value="28"/>
+      <Setter Property="Height" Value="28"/>
       <Setter Property="Stretch" Value="None"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
       <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
       <Setter Property="RenderTransform"><Setter.Value><RotateTransform/></Setter.Value></Setter>
       <Style.Triggers>
@@ -165,7 +237,7 @@
       </Style.Triggers>
     </Style>
 
-    <!-- Kalite çipi -->
+    <!-- Kalite çubukları -->
     <DataTemplate x:Key="Viewer.QualityBars">
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
         <StackPanel.Style>
@@ -202,107 +274,168 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <!-- ═══════════ Araç çubuğu (6a / 6d) ═══════════ -->
-    <Border x:Name="Toolbar" Grid.Row="0" MinHeight="48" Background="{DynamicResource Brush.Surface}"
-            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="12,4,8,4">
+    <!-- ═══════════ Birleşik araç çubuğu (§4.7, 6a / 6d) ═══════════ -->
+    <Border x:Name="Toolbar" Grid.Row="0" Height="52" Background="{DynamicResource Brush.Surface}"
+            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="14,0,0,0">
       <DockPanel LastChildFill="True">
-        <!-- Kimlik bölgesi -->
+        <!-- Kimlik bölgesi (sürükleme alanı: başlık çubuğu) -->
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-          <StackPanel VerticalAlignment="Center" MaxWidth="260">
-            <TextBlock Text="{Binding PeerTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <StackPanel VerticalAlignment="Center" MaxWidth="240">
+            <TextBlock Text="{Binding PeerTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
             <TextBlock Text="{Binding PeerSubtitle}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
           <Border Style="{StaticResource Viewer.Chip}" Margin="12,0,0,0" ToolTip="{x:Static v:ViewerViewModel.SecurityCodeTip}"
+                  WindowChrome.IsHitTestVisibleInChrome="True"
                   Visibility="{Binding ShowSecurityChip, Converter={StaticResource Viewer.BoolVis}}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" FontSize="12" Text="&#xE72E;" Margin="0,0,6,0"/>
-              <TextBlock Text="{Binding SecurityCode}" FontWeight="SemiBold" FontFamily="{DynamicResource Viewer.MonoFont}"/>
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Lock}" Width="12" Height="12" Margin="0,0,6,0"/>
+              <TextBlock Text="{Binding SecurityCode}" VerticalAlignment="Center" FontFamily="{DynamicResource Viewer.MonoFont}"/>
             </StackPanel>
           </Border>
-          <Border Style="{StaticResource Viewer.Chip}" ToolTip="{Binding QualityTip}"
-                  Visibility="{Binding ShowQuality, Converter={StaticResource Viewer.BoolVis}}">
+          <ToggleButton x:Name="QualityChip" Margin="8,0,0,0" ToolTip="Bağlantı kalitesi"
+                        Visibility="{Binding ShowQuality, Converter={StaticResource Viewer.BoolVis}}"
+                        WindowChrome.IsHitTestVisibleInChrome="True" FocusVisualStyle="{x:Null}">
+            <ToggleButton.Template>
+              <ControlTemplate TargetType="ToggleButton">
+                <Border x:Name="Bd" Background="{DynamicResource Brush.Surface2}" CornerRadius="6" Height="28" Padding="10,0"
+                        BorderThickness="1.5" BorderBrush="Transparent">
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsChecked" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/></Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </ToggleButton.Template>
             <StackPanel Orientation="Horizontal">
               <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Viewer.QualityBars}"/>
-              <TextBlock Text="{Binding QualityText}" FontSize="12"/>
+              <TextBlock Text="{Binding QualityText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </StackPanel>
-          </Border>
-          <Border Style="{StaticResource Viewer.Chip}" Background="{DynamicResource Brush.InfoBg}" BorderBrush="{DynamicResource Brush.InfoBg}"
-                  ToolTip="Karşı taraf kontrol izni vermedi."
+          </ToggleButton>
+          <Popup PlacementTarget="{Binding ElementName=QualityChip}" Placement="Bottom" VerticalOffset="6" StaysOpen="False"
+                 AllowsTransparency="True" IsOpen="{Binding IsChecked, ElementName=QualityChip, Mode=TwoWay}">
+            <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                    CornerRadius="12" Padding="16,14" Margin="0,0,12,12" MinWidth="300">
+              <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.16"/></Border.Effect>
+              <StackPanel>
+                <TextBlock Text="{Binding QualityTitle}" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                <Grid TextElement.FontSize="13">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                  </Grid.RowDefinitions>
+                  <TextBlock Grid.Row="0" Text="Gecikme" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="0" Grid.Column="2" Text="Ölçülmüyor" Margin="0,2"/>
+                  <TextBlock Grid.Row="1" Text="Kare hızı" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding QualityText}" Margin="0,2"/>
+                  <TextBlock Grid.Row="2" Text="Bağlantı yolu" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding PathText}" Margin="0,2"/>
+                  <TextBlock Grid.Row="3" Text="Şifreleme" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="3" Grid.Column="2" Text="Uçtan uca (TLS 1.3)" Margin="0,2"/>
+                  <TextBlock Grid.Row="4" Text="İzinler" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding PermissionsText}" Margin="0,2" TextWrapping="Wrap"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Popup>
+          <Border Style="{StaticResource Viewer.Chip}" Background="{DynamicResource Brush.InfoBg}" ToolTip="Karşı taraf kontrol izni vermedi."
+                  WindowChrome.IsHitTestVisibleInChrome="True" CornerRadius="999"
                   Visibility="{Binding ShowViewOnly, Converter={StaticResource Viewer.BoolVis}}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" FontSize="12" Text="&#xE890;" Margin="0,0,6,0" Foreground="{DynamicResource Brush.Info}"/>
-              <TextBlock Text="Yalnızca izleme" FontSize="12" Foreground="{DynamicResource Brush.Info}" FontWeight="SemiBold"/>
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Eye}" Width="13" Height="13" Margin="0,0,6,0"
+                    Stroke="{DynamicResource Brush.Info}"/>
+              <TextBlock Text="Yalnızca izleme" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Info}"/>
             </StackPanel>
           </Border>
         </StackPanel>
 
+        <!-- Pencere düğmeleri (birleşik başlık) -->
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,6,0">
+          <Button x:Name="MinButton" Style="{StaticResource Viewer.Button.Caption}" ToolTip="Simge durumuna küçült">
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Min}" Width="12" Height="12"/>
+          </Button>
+          <Button x:Name="MaxButton" Style="{StaticResource Viewer.Button.Caption}" ToolTip="Ekranı kapla">
+            <Path x:Name="MaxIcon" Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Max}" Width="12" Height="12"/>
+          </Button>
+          <Button x:Name="CloseWindowButton" Style="{StaticResource Viewer.Button.Caption}" ToolTip="Kapat">
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Close}" Width="12" Height="12"/>
+          </Button>
+        </StackPanel>
+
         <!-- Bağlantıyı kes / Kapat / İptal (asla taşınmaz) -->
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0">
-          <Button Style="{StaticResource Viewer.Button.Secondary}" Content="İptal" Command="{Binding CancelCommand}"
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,4,0">
+          <Button Style="{StaticResource Viewer.Button.Secondary}" Content="İptal" Command="{Binding CancelCommand}" MinHeight="30"
                   Visibility="{Binding IsConnecting, Converter={StaticResource Viewer.BoolVis}}"/>
-          <Button Style="{StaticResource Viewer.Button.Secondary}" Content="Kapat" Command="{Binding CloseCommand}"
+          <Button Style="{StaticResource Viewer.Button.Secondary}" Content="Kapat" Command="{Binding CloseCommand}" MinHeight="30"
                   Visibility="{Binding IsEnded, Converter={StaticResource Viewer.BoolVis}}"/>
-          <Button x:Name="DisconnectButton" Style="{StaticResource Viewer.Button.Danger}" Command="{Binding CloseCommand}"
+          <Button Style="{StaticResource Viewer.Button.Danger}" Command="{Binding CloseCommand}"
                   Visibility="{Binding ShowDisconnect, Converter={StaticResource Viewer.BoolVis}}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" FontSize="14" Text="&#xE7E8;" Margin="0,0,8,0"/>
-              <TextBlock Text="Bağlantıyı kes"/>
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Power}" Width="13" Height="13" Margin="0,0,6,0"/>
+              <TextBlock Text="Bağlantıyı kes" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
         </StackPanel>
 
         <!-- Görüntü + girdi araçları -->
         <StackPanel x:Name="Tools" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Visibility="{Binding IsEnded, Converter={StaticResource Viewer.InvBoolVis}}">
-          <ComboBox Style="{StaticResource Viewer.Combo}" MinWidth="200" ToolTip="Monitör seç"
-                    ItemsSource="{Binding Monitors}" ItemTemplate="{StaticResource Viewer.MonitorItem}"
-                    SelectedIndex="{Binding SelectedMonitor}" IsEnabled="{Binding IsConnected}"
-                    Visibility="{Binding ShowMonitors, Converter={StaticResource Viewer.BoolVis}}"/>
-          <ToggleButton Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{x:Static v:ViewerViewModel.ScaleTip}"
-                        IsChecked="{Binding FitToWindow, Mode=TwoWay}" IsEnabled="{Binding IsConnected}">
+                    WindowChrome.IsHitTestVisibleInChrome="True"
+                    Visibility="{Binding IsConnected, Converter={StaticResource Viewer.BoolVis}}">
+          <Border Background="{DynamicResource Brush.Surface2}" CornerRadius="8" Padding="2" Margin="0,0,6,0" VerticalAlignment="Center"
+                  ToolTip="{x:Static v:ViewerViewModel.ScaleTip}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE9A6;"/>
-              <TextBlock Text="{Binding ScaleText}" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
+              <RadioButton Style="{StaticResource Viewer.Segment}" GroupName="ViewerScale" Content="Sığdır"
+                           IsChecked="{Binding FitToWindow, Mode=TwoWay}"/>
+              <RadioButton Style="{StaticResource Viewer.Segment}" GroupName="ViewerScale" Content="1:1"
+                           IsChecked="{Binding OneToOne, Mode=TwoWay}"/>
             </StackPanel>
-          </ToggleButton>
-          <Button Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{x:Static v:ViewerViewModel.RefreshTip}" Command="{Binding RefreshCommand}">
-            <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE72C;"/>
+          </Border>
+          <ComboBox MinWidth="150" MinHeight="30" Margin="2,0" VerticalContentAlignment="Center"
+                    ToolTip="{Binding MonitorTip}" ToolTipService.ShowOnDisabled="True"
+                    ItemsSource="{Binding Monitors}" ItemTemplate="{StaticResource Viewer.MonitorItem}"
+                    SelectedIndex="{Binding SelectedMonitor}"
+                    Visibility="{Binding ShowMonitors, Converter={StaticResource Viewer.BoolVis}}"/>
+          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.RefreshTip}" Command="{Binding RefreshCommand}">
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Refresh}"/>
           </Button>
-          <Button Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{x:Static v:ViewerViewModel.FullscreenTip}" Command="{Binding FullscreenCommand}"
-                  IsEnabled="{Binding IsConnected}">
-            <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE740;"/>
+          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.FullscreenTip}" Command="{Binding FullscreenCommand}">
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Expand}"/>
           </Button>
           <Border Style="{StaticResource Viewer.Separator}"/>
-          <ComboBox Style="{StaticResource Viewer.Combo}" MinWidth="120" SelectedIndex="{Binding KeyboardModeIndex}"
-                    IsEnabled="{Binding CanChangeKeyboard}" ToolTip="{Binding KeyboardTip}">
-            <ComboBoxItem ToolTip="Tuş konumu gönderilir (iki tarafta aynı klavye düzeni).">
+          <ComboBox MinWidth="118" MinHeight="30" Margin="2,0" VerticalContentAlignment="Center" SelectedIndex="{Binding KeyboardModeIndex}"
+                    IsEnabled="{Binding CanChangeKeyboard}" ToolTip="{Binding KeyboardTip}" ToolTipService.ShowOnDisabled="True">
+            <ComboBoxItem ToolTip="Fiziksel (tuş konumu): iki tarafta aynı klavye düzeni.">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE765;" Margin="0,0,6,0"/>
+                <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Keyboard}" Margin="0,0,6,0"/>
                 <TextBlock Text="Fiziksel"/>
               </StackPanel>
             </ComboBoxItem>
-            <ComboBoxItem ToolTip="Karakter gönderilir (farklı klavye düzenleri).">
+            <ComboBoxItem ToolTip="Metin (farklı klavye düzenleri): karakter gönderilir.">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE765;" Margin="0,0,6,0"/>
+                <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Keyboard}" Margin="0,0,6,0"/>
                 <TextBlock Text="Metin"/>
               </StackPanel>
             </ComboBoxItem>
           </ComboBox>
-          <ToggleButton Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{Binding ClipboardTip}"
+          <ToggleButton Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding ClipboardTip}"
                         IsChecked="{Binding ClipboardShared, Mode=TwoWay}" IsEnabled="{Binding CanShareClipboard}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE77F;"/>
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Clipboard}"/>
               <TextBlock Text="Pano paylaş" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </ToggleButton>
-          <Button Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
+          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE724;"/>
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Share}"/>
               <TextBlock Text="Dosya gönder…" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Button Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{x:Static v:ViewerViewModel.CadTip}" IsEnabled="False">
-            <TextBlock Text="Ctrl+Alt+Del" FontSize="12"/>
+          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.CadTip}" IsEnabled="False">
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Cad}"/>
           </Button>
           <Border Style="{StaticResource Viewer.Separator}"/>
         </StackPanel>
@@ -314,22 +447,22 @@
       <v:RemoteSurface x:Name="Surface"/>
 
       <!-- Görüntü bekleniyor -->
-      <Border Style="{StaticResource Viewer.Card}" Padding="20,14" IsHitTestVisible="False"
+      <Border Style="{StaticResource Viewer.Card}" Padding="18,12" IsHitTestVisible="False"
               Visibility="{Binding ShowWaitingImage, Converter={StaticResource Viewer.BoolVis}}">
         <StackPanel Orientation="Horizontal">
-          <Path Style="{StaticResource Viewer.Spinner}" Margin="0,0,12,0"/>
-          <TextBlock Text="Görüntü bekleniyor…" VerticalAlignment="Center"/>
+          <Path Style="{StaticResource Viewer.Spinner}" Width="16" Height="16" StrokeThickness="2" Data="M 8,1 A 7,7 0 1 1 1,8" Margin="0,0,10,0"/>
+          <TextBlock Text="Görüntü bekleniyor…" VerticalAlignment="Center" FontSize="13"/>
         </StackPanel>
       </Border>
 
       <!-- Durum kartı: bağlanılıyor (6b) / onay (6c) / bitti-hata (6h) -->
       <Border x:Name="StateCard" Style="{StaticResource Viewer.Card}" Visibility="{Binding ShowCard, Converter={StaticResource Viewer.BoolVis}}">
-        <StackPanel HorizontalAlignment="Center" MinWidth="320">
+        <StackPanel HorizontalAlignment="Center" MinWidth="300">
           <!-- Bağlanılıyor -->
           <StackPanel Visibility="{Binding IsConnecting, Converter={StaticResource Viewer.BoolVis}}">
-            <Path Style="{StaticResource Viewer.Spinner}" Width="36" Height="36" StrokeThickness="4" Data="M 18,3 A 15,15 0 1 1 3,18"/>
-            <TextBlock Text="{Binding ConnectingText}" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,16,0,6"/>
-            <TextBlock Text="{Binding CardBody}" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
+            <Path Style="{StaticResource Viewer.Spinner}"/>
+            <TextBlock Text="{Binding ConnectingText}" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,16,0,6"/>
+            <TextBlock Text="{Binding CardBody}" FontSize="13" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
             <Button Style="{StaticResource Viewer.Button.Secondary}" Content="İptal" Command="{Binding CancelCommand}"
                     HorizontalAlignment="Center" Margin="0,20,0,0" MinWidth="96"/>
           </StackPanel>
@@ -338,8 +471,8 @@
             <TextBlock Text="Güvenlik kodu" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center"/>
             <TextBlock Text="{Binding SecurityCode}" FontSize="40" FontWeight="SemiBold" FontFamily="{DynamicResource Viewer.MonoFont}"
                        TextAlignment="Center" Margin="0,2,0,0" ToolTip="{x:Static v:ViewerViewModel.SecurityCodeTip}"/>
-            <TextBlock Text="{Binding CardTitle}" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" Margin="0,10,0,6"/>
-            <TextBlock TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text2}">
+            <TextBlock Text="{Binding CardTitle}" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" Margin="0,10,0,6"/>
+            <TextBlock TextAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Brush.Text2}">
               <Run Text="Telefonda karşı tarafa ekranındaki kodu okutun."/>
               <Run Text="Aynı değilse bağlantıyı kesin." FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}"/>
             </TextBlock>
@@ -360,34 +493,35 @@
                   </Style.Triggers>
                 </Style>
               </Border.Style>
-              <TextBlock FontSize="22">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock" BasedOn="{StaticResource Viewer.Icon}">
-                    <Setter Property="Text" Value="&#xE946;"/>
-                    <Setter Property="Foreground" Value="{DynamicResource Brush.Info}"/>
+              <Path Width="24" Height="24">
+                <Path.Style>
+                  <Style TargetType="Path" BasedOn="{StaticResource Viewer.Ico}">
+                    <Setter Property="Data" Value="{StaticResource Icon.Info}"/>
+                    <Setter Property="Stroke" Value="{DynamicResource Brush.Info}"/>
                     <Style.Triggers>
                       <DataTrigger Binding="{Binding CardIsError}" Value="True">
-                        <Setter Property="Text" Value="&#xE7BA;"/>
-                        <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/>
+                        <Setter Property="Data" Value="{StaticResource Icon.Warning}"/>
+                        <Setter Property="Stroke" Value="{DynamicResource Brush.Danger}"/>
                       </DataTrigger>
                     </Style.Triggers>
                   </Style>
-                </TextBlock.Style>
-              </TextBlock>
+                </Path.Style>
+              </Path>
             </Border>
-            <TextBlock Text="{Binding CardTitle}" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
-            <TextBlock Text="{Binding CardBody}" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
-            <TextBlock Text="{Binding CardHint}" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"
+            <TextBlock Text="{Binding CardTitle}" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
+            <TextBlock Text="{Binding CardBody}" FontSize="13" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding CardHint}" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"
                        Visibility="{Binding ReconnectSecondary, Converter={StaticResource Viewer.BoolVis}}"/>
+            <!-- Kapat solda, varsayılan (Primary) sağda. Ret sonrası Yeniden bağlan ikincil. -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,20,0,0">
-              <Button Style="{StaticResource Viewer.Button.Primary}" Content="Yeniden bağlan" Command="{Binding ReconnectCommand}" Margin="0,0,8,0"
+              <Button Style="{StaticResource Viewer.Button.Secondary}" Content="Kapat" Command="{Binding CloseCommand}" MinWidth="96"
                       Visibility="{Binding ShowReconnectPrimary, Converter={StaticResource Viewer.BoolVis}}"/>
-              <Button Style="{StaticResource Viewer.Button.Secondary}" Content="Kapat" Command="{Binding CloseCommand}"
-                      Visibility="{Binding ReconnectSecondary, Converter={StaticResource Viewer.InvBoolVis}}"/>
-              <Button Style="{StaticResource Viewer.Button.Primary}" Content="Kapat" Command="{Binding CloseCommand}" Margin="0,0,8,0"
-                      Visibility="{Binding ReconnectSecondary, Converter={StaticResource Viewer.BoolVis}}"/>
-              <Button Style="{StaticResource Viewer.Button.Secondary}" Content="Yeniden bağlan" Command="{Binding ReconnectCommand}"
+              <Button Style="{StaticResource Viewer.Button.Primary}" Content="Yeniden bağlan" Command="{Binding ReconnectCommand}" Margin="8,0,0,0"
+                      Visibility="{Binding ShowReconnectPrimary, Converter={StaticResource Viewer.BoolVis}}"/>
+              <Button Style="{StaticResource Viewer.Button.Secondary}" Content="Yeniden bağlan" Command="{Binding ReconnectCommand}" Margin="0,0,8,0"
                       Visibility="{Binding ShowReconnectSecondary, Converter={StaticResource Viewer.BoolVis}}"/>
+              <Button Style="{StaticResource Viewer.Button.Primary}" Content="Kapat" Command="{Binding CloseCommand}" MinWidth="96"
+                      Visibility="{Binding ShowReconnectPrimary, Converter={StaticResource Viewer.InvBoolVis}}"/>
             </StackPanel>
             <TextBlock Text="{Binding CardCode}" FontSize="12" Foreground="{DynamicResource Brush.Text3}" TextAlignment="Center" Margin="0,12,0,0">
               <TextBlock.Style>
@@ -402,36 +536,43 @@
         </StackPanel>
       </Border>
 
-      <!-- Sürükle-bırak çerçevesi (6e / 6f) -->
+      <!-- Sürükle-bırak çerçevesi (6e / 6f): kesikli çerçeve + yarı saydam dolgu + ortada kart -->
       <Grid IsHitTestVisible="False" Visibility="{Binding DropVisible, Converter={StaticResource Viewer.BoolVis}}">
-        <Rectangle Margin="12" RadiusX="12" RadiusY="12" StrokeThickness="2" StrokeDashArray="6 4" Fill="{DynamicResource Brush.Surface}" Opacity="0.94">
+        <Rectangle Margin="12" RadiusX="14" RadiusY="14" StrokeThickness="2" StrokeDashArray="5 4">
           <Rectangle.Style>
             <Style TargetType="Rectangle">
               <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+              <Setter Property="Fill" Value="{DynamicResource Brush.AccentSubtle}"/>
+              <Setter Property="Opacity" Value="0.85"/>
               <Style.Triggers>
-                <DataTrigger Binding="{Binding DropOk}" Value="False"><Setter Property="Stroke" Value="{DynamicResource Brush.Danger}"/></DataTrigger>
+                <DataTrigger Binding="{Binding DropOk}" Value="False">
+                  <Setter Property="Stroke" Value="{DynamicResource Brush.Danger}"/>
+                  <Setter Property="Fill" Value="{DynamicResource Brush.DangerBg}"/>
+                </DataTrigger>
               </Style.Triggers>
             </Style>
           </Rectangle.Style>
         </Rectangle>
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520" Margin="24">
-          <TextBlock FontSize="40">
-            <TextBlock.Style>
-              <Style TargetType="TextBlock" BasedOn="{StaticResource Viewer.Icon}">
-                <Setter Property="Text" Value="&#xE724;"/>
-                <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding DropOk}" Value="False">
-                    <Setter Property="Text" Value="&#xE733;"/>
-                    <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/>
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </TextBlock.Style>
-          </TextBlock>
-          <TextBlock Text="{Binding DropTitle}" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,4"/>
-          <TextBlock Text="{Binding DropDetail}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
-        </StackPanel>
+        <Border Style="{StaticResource Viewer.Card}" MaxWidth="480" Padding="28,22">
+          <StackPanel>
+            <Path Width="32" Height="32">
+              <Path.Style>
+                <Style TargetType="Path" BasedOn="{StaticResource Viewer.Ico}">
+                  <Setter Property="Data" Value="{StaticResource Icon.Share}"/>
+                  <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding DropOk}" Value="False">
+                      <Setter Property="Data" Value="{StaticResource Icon.Ban}"/>
+                      <Setter Property="Stroke" Value="{DynamicResource Brush.Danger}"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Path.Style>
+            </Path>
+            <TextBlock Text="{Binding DropTitle}" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,4"/>
+            <TextBlock Text="{Binding DropDetail}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
       </Grid>
 
       <!-- Tam ekran: üstte tutamak + inen araç çubuğu (6i) + F11 ipucu -->
@@ -440,48 +581,49 @@
               ToolTip="Araç çubuğu"/>
       <Border x:Name="PullDown" VerticalAlignment="Top" HorizontalAlignment="Center" Visibility="Collapsed"
               Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,1,1"
-              CornerRadius="0,0,10,10" Padding="12,4,6,4">
-        <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.3"/></Border.Effect>
+              CornerRadius="0,0,12,12" Padding="14,6,8,6">
+        <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity="0.16"/></Border.Effect>
         <Border.RenderTransform><TranslateTransform x:Name="PullDownShift"/></Border.RenderTransform>
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="{Binding PeerTitle}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" MaxWidth="200"
                      TextTrimming="CharacterEllipsis" Margin="0,0,4,0"/>
           <Border Style="{StaticResource Viewer.Chip}" ToolTip="{x:Static v:ViewerViewModel.SecurityCodeTip}">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" FontSize="12" Text="&#xE72E;" Margin="0,0,6,0"/>
-              <TextBlock Text="{Binding SecurityCode}" FontWeight="SemiBold" FontFamily="{DynamicResource Viewer.MonoFont}"/>
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Lock}" Width="12" Height="12" Margin="0,0,6,0"/>
+              <TextBlock Text="{Binding SecurityCode}" VerticalAlignment="Center" FontFamily="{DynamicResource Viewer.MonoFont}"/>
             </StackPanel>
           </Border>
-          <Border Style="{StaticResource Viewer.Chip}" ToolTip="{Binding QualityTip}" Margin="6,0,6,0">
+          <Border Style="{StaticResource Viewer.Chip}" ToolTip="{Binding QualityTip}" Margin="8,0,8,0">
             <StackPanel Orientation="Horizontal">
               <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Viewer.QualityBars}"/>
-              <TextBlock Text="{Binding QualityText}" FontSize="12"/>
+              <TextBlock Text="{Binding QualityText}" VerticalAlignment="Center"/>
             </StackPanel>
           </Border>
-          <ToggleButton Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{Binding ClipboardTip}"
+          <ToggleButton Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding ClipboardTip}"
                         IsChecked="{Binding ClipboardShared, Mode=TwoWay}" IsEnabled="{Binding CanShareClipboard}">
-            <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE77F;"/>
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Clipboard}"/>
           </ToggleButton>
-          <Button Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
-            <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE724;"/>
+          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Share}"/>
           </Button>
-          <Button Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="Tam ekrandan çık (F11)" Command="{Binding FullscreenCommand}">
-            <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE73F;"/>
+          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="Tam ekrandan çık (F11)" Command="{Binding FullscreenCommand}">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Collapse}"/>
+              <TextBlock Text="Çık (F11)" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
           </Button>
-          <ToggleButton Style="{StaticResource Viewer.Button.Toolbar}" ToolTip="İğnele (araç çubuğu açık kalsın)"
+          <ToggleButton Style="{StaticResource Viewer.Button.Icon}" ToolTip="İğnele (araç çubuğu açık kalsın)"
                         IsChecked="{Binding ToolbarPinned, Mode=TwoWay}">
-            <TextBlock Style="{StaticResource Viewer.Icon}" Text="&#xE718;"/>
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Pin}"/>
           </ToggleButton>
-          <Button Style="{StaticResource Viewer.Button.Danger}" Command="{Binding CloseCommand}" MinHeight="30" Padding="10,2" Margin="6,0,0,0"
-                  Content="Bağlantıyı kes"/>
+          <Button Style="{StaticResource Viewer.Button.Danger}" Command="{Binding CloseCommand}" Margin="6,0,0,0" Content="Bağlantıyı kes"/>
         </StackPanel>
       </Border>
       <Border x:Name="F11Hint" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,48" Padding="14,6"
               CornerRadius="999" Background="{DynamicResource Brush.Surface}" IsHitTestVisible="False" Visibility="Collapsed">
-        <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.3"/></Border.Effect>
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="Tam ekrandan çıkmak için" FontSize="12" VerticalAlignment="Center"/>
-          <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderStrong}"
+          <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}"
                   Background="{DynamicResource Brush.Surface2}">
             <TextBlock Text="F11" FontSize="12" FontWeight="SemiBold"/>
           </Border>
@@ -489,8 +631,8 @@
       </Border>
     </Grid>
 
-    <!-- ═══════════ Dosya durum şeridi (6g) ═══════════ -->
-    <Border x:Name="FileStripBar" Grid.Row="2" MinHeight="40" Padding="12,4" BorderThickness="0,1,0,0"
+    <!-- ═══════════ Dosya durum şeridi (§4.5, 6g) ═══════════ -->
+    <Border x:Name="FileStripBar" Grid.Row="2" Height="44" Padding="14,0,8,0" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource Brush.Border}"
             Visibility="{Binding IsFileStripVisible, Converter={StaticResource Viewer.BoolVis}}">
       <Border.Style>
@@ -502,36 +644,36 @@
         </Style>
       </Border.Style>
       <DockPanel LastChildFill="True">
-        <TextBlock DockPanel.Dock="Left" Margin="0,0,10,0">
-          <TextBlock.Style>
-            <Style TargetType="TextBlock" BasedOn="{StaticResource Viewer.Icon}">
-              <Setter Property="Text" Value="&#xE724;"/>
-              <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}"/>
+        <Path DockPanel.Dock="Left" Margin="0,0,10,0">
+          <Path.Style>
+            <Style TargetType="Path" BasedOn="{StaticResource Viewer.Ico}">
+              <Setter Property="Data" Value="{StaticResource Icon.Share}"/>
+              <Setter Property="Stroke" Value="{DynamicResource Brush.Accent}"/>
               <Style.Triggers>
                 <DataTrigger Binding="{Binding IsFileSuccess}" Value="True">
-                  <Setter Property="Text" Value="&#xE73E;"/>
-                  <Setter Property="Foreground" Value="{DynamicResource Brush.Success}"/>
+                  <Setter Property="Data" Value="{StaticResource Icon.Check}"/>
+                  <Setter Property="Stroke" Value="{DynamicResource Brush.Success}"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsFileError}" Value="True">
-                  <Setter Property="Text" Value="&#xE7BA;"/>
-                  <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}"/>
+                  <Setter Property="Data" Value="{StaticResource Icon.Warning}"/>
+                  <Setter Property="Stroke" Value="{DynamicResource Brush.Danger}"/>
                 </DataTrigger>
               </Style.Triggers>
             </Style>
-          </TextBlock.Style>
-        </TextBlock>
+          </Path.Style>
+        </Path>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Style="{StaticResource Viewer.Button.Ghost}" Content="İptal" Command="{Binding CancelFileCommand}"
+          <Button Style="{StaticResource Viewer.Button.Plain}" Content="İptal" Command="{Binding CancelFileCommand}"
                   Visibility="{Binding IsFileProgress, Converter={StaticResource Viewer.BoolVis}}"/>
-          <Button Style="{StaticResource Viewer.Button.Ghost}" Content="Yeniden gönder" Command="{Binding RetryFileCommand}"
+          <Button Style="{StaticResource Viewer.Button.Plain}" Content="Yeniden gönder" Command="{Binding RetryFileCommand}"
                   Visibility="{Binding FileCanRetry, Converter={StaticResource Viewer.BoolVis}}"/>
-          <Button Style="{StaticResource Viewer.Button.Ghost}" ToolTip="Kapat" Command="{Binding DismissFileCommand}"
+          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="Kapat" Command="{Binding DismissFileCommand}"
                   Visibility="{Binding IsFileProgress, Converter={StaticResource Viewer.InvBoolVis}}">
-            <TextBlock Style="{StaticResource Viewer.Icon}" FontSize="12" Text="&#xE711;"/>
+            <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Close}" Width="12" Height="12"/>
           </Button>
         </StackPanel>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="{Binding FileText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+          <TextBlock Text="{Binding FileText}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="560"/>
           <ProgressBar Width="160" Height="4" Margin="12,0" Minimum="0" Maximum="1" Value="{Binding FileProgress, Mode=OneWay}"
                        Foreground="{DynamicResource Brush.Accent}" Background="{DynamicResource Brush.Surface2}" BorderThickness="0"
                        Visibility="{Binding IsFileProgress, Converter={StaticResource Viewer.BoolVis}}"/>
@@ -540,60 +682,66 @@
       </DockPanel>
     </Border>
 
-    <!-- ═══════════ Cihaz kimliği değişti (§5.6 / 7a) ═══════════ -->
-    <Grid x:Name="KeySheet" Grid.RowSpan="3" Background="{DynamicResource Viewer.Backdrop}" Visibility="Collapsed" Panel.ZIndex="10">
-      <Border Width="520" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource Brush.Surface}"
-              CornerRadius="{DynamicResource Radius.Card}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" ClipToBounds="True">
-        <Border.Effect><DropShadowEffect BlurRadius="32" ShadowDepth="6" Opacity="0.35"/></Border.Effect>
+    <!-- ═══════════ Cihaz kimliği değişti — sheet (§5.6 / 7a) ═══════════ -->
+    <Grid x:Name="KeySheet" Grid.Row="1" Grid.RowSpan="2" Background="{DynamicResource Viewer.Scrim}" Visibility="Collapsed" Panel.ZIndex="10"
+          KeyboardNavigation.TabNavigation="Cycle">
+      <Border Width="500" HorizontalAlignment="Center" VerticalAlignment="Top" Background="{DynamicResource Brush.Surface}"
+              CornerRadius="0,0,12,12" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,1,1">
+        <Border.Effect><DropShadowEffect BlurRadius="40" ShadowDepth="12" Opacity="0.24"/></Border.Effect>
+        <Border.RenderTransform><TranslateTransform x:Name="KeySheetShift"/></Border.RenderTransform>
         <StackPanel>
-          <Border Background="{DynamicResource Brush.DangerBg}" Padding="24,14" CornerRadius="12,12,0,0">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Viewer.Icon}" FontSize="22" Text="&#xE7BA;" Foreground="{DynamicResource Brush.Danger}" Margin="0,0,12,0"/>
-              <TextBlock Text="Cihazın kimliği değişti" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Danger}"/>
+          <DockPanel Margin="24,22,24,0">
+            <Border DockPanel.Dock="Left" Width="40" Height="40" CornerRadius="20" Background="{DynamicResource Brush.DangerBg}"
+                    VerticalAlignment="Top" Margin="0,0,14,0">
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Warning}" Width="20" Height="20" Stroke="{DynamicResource Brush.Danger}"/>
+            </Border>
+            <StackPanel>
+              <TextBlock Text="Cihazın kimliği değişti" FontSize="17" FontWeight="SemiBold"/>
+              <TextBlock TextWrapping="Wrap" FontSize="13" Margin="0,6,0,0">
+                <Run x:Name="KeySheetId" FontWeight="SemiBold"/><Run Text=" ID'li cihazın kimlik anahtarı, daha önce bağlandığınız zamankinden farklı. Cihaz yeniden kurulduysa bu normaldir; ama biri araya girmeye çalışıyor da olabilir."/>
+              </TextBlock>
             </StackPanel>
-          </Border>
-          <StackPanel Margin="24,16,24,12">
-            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8">
-              <Run x:Name="KeySheetId" FontWeight="SemiBold"/><Run Text=" ID'li cihazın kimlik anahtarı, daha önce bağlandığınız zamankinden "/><Run Text="farklı" FontWeight="SemiBold"/><Run Text="."/>
-            </TextBlock>
-            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text2}" Margin="0,0,0,12"
-                       Text="Cihaz yeniden kurulduysa bu normaldir. Ama biri araya girmeye (taklit) çalışıyor da olabilir."/>
-            <TextBlock Text="Ne yapmalı?" FontWeight="SemiBold" Margin="0,0,0,4"/>
-            <TextBlock Text="1. Karşı tarafı telefonla arayın." Margin="8,0,0,0"/>
-            <TextBlock Text="2. Bilgisayarı yeniden kurup kurmadığını sorun." Margin="8,0,0,0"/>
-            <TextBlock Margin="8,0,0,0"><Run Text="3. Emin değilseniz "/><Run Text="İptal" FontWeight="SemiBold"/><Run Text=" edin."/></TextBlock>
+          </DockPanel>
+          <StackPanel Margin="24,14,24,14">
+            <TextBlock Text="Ne yapmalı?" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text2}" Margin="0,0,0,6"/>
+            <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
+              <StackPanel TextElement.FontSize="13">
+                <TextBlock Text="1. Karşı tarafı telefonla arayın." Margin="14,9"/>
+                <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                <TextBlock Text="2. Bilgisayarı yeniden kurup kurmadığını sorun." Margin="14,9"/>
+                <Border Height="1" Background="{DynamicResource Brush.Border}"/>
+                <TextBlock Margin="14,9"><Run Text="3. Emin değilseniz "/><Run Text="İptal" FontWeight="SemiBold"/><Run Text=" edin."/></TextBlock>
+              </StackPanel>
+            </Border>
             <Grid Margin="0,14,0,10">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
               </Grid.ColumnDefinitions>
-              <Border Grid.Column="0" Background="{DynamicResource Brush.Surface2}" CornerRadius="8" Padding="10,8">
+              <Border Grid.Column="0" Background="{DynamicResource Brush.Surface2}" CornerRadius="8" Padding="12,10">
                 <StackPanel>
-                  <TextBlock Text="Kayıtlı parmak izi" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
+                  <TextBlock Text="Kayıtlı" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Text2}" Margin="0,0,0,4"/>
                   <TextBlock x:Name="KeySheetExpected" FontFamily="{DynamicResource Viewer.MonoFont}" FontSize="12" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>
-              <Border Grid.Column="2" Background="{DynamicResource Brush.Surface2}" CornerRadius="8" Padding="10,8">
+              <Border Grid.Column="2" Background="{DynamicResource Brush.Surface2}" CornerRadius="8" Padding="12,10">
                 <StackPanel>
-                  <TextBlock Text="Şimdiki parmak izi" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
+                  <TextBlock Text="Şimdiki" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Text2}" Margin="0,0,0,4"/>
                   <TextBlock x:Name="KeySheetActual" FontFamily="{DynamicResource Viewer.MonoFont}" FontSize="12" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>
             </Grid>
             <CheckBox x:Name="KeySheetUnderstand" Margin="0,4,0,0" VerticalContentAlignment="Center">
-              <TextBlock Text="Riski anlıyorum, karşı tarafla teyit ettim" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="Riski anlıyorum, karşı tarafla teyit ettim" FontSize="13" TextWrapping="Wrap"/>
             </CheckBox>
           </StackPanel>
-          <Border Background="{DynamicResource Brush.Surface2}" Padding="24,12" CornerRadius="0,0,12,12"
-                  BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
-            <DockPanel>
-              <Button x:Name="KeySheetTrust" DockPanel.Dock="Left" Style="{StaticResource Viewer.Button.GhostDanger}"
-                      Content="Yeni anahtara güven ve bağlan" IsEnabled="{Binding IsChecked, ElementName=KeySheetUnderstand}"/>
-              <Button x:Name="KeySheetCancel" Style="{StaticResource Viewer.Button.Primary}" Content="İptal (önerilen)"
-                      HorizontalAlignment="Right" IsDefault="True" IsCancel="True" MinWidth="140"/>
-            </DockPanel>
-          </Border>
+          <DockPanel Margin="24,0,24,20">
+            <Button x:Name="KeySheetTrust" DockPanel.Dock="Left" Style="{StaticResource Viewer.Button.Secondary}"
+                    Content="Yeni anahtara güven ve bağlan" IsEnabled="{Binding IsChecked, ElementName=KeySheetUnderstand}"/>
+            <Button x:Name="KeySheetCancel" Style="{StaticResource Viewer.Button.Primary}" Content="İptal"
+                    HorizontalAlignment="Right" IsDefault="True" IsCancel="True" MinWidth="96"/>
+          </DockPanel>
         </StackPanel>
       </Border>
     </Grid>
