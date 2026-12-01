@@ -116,3 +116,29 @@ namespace FoxiDesk.Core.Diagnostics;
 // Herhangi bir arka plan iş parçacığından tetiklenir; işleyici hızlı olmalı (istisnası yutulur).
 public static class CoreDiagnostics { public static event Action<string>? Warning; }
 ```
+
+```csharp
+namespace FoxiDesk.Core.Update;
+// S3-3: imzalı güncelleme manifest'i (biçim ve yayın süreci: docs/release.md). Yalnızca bildirir; kurulum yok.
+public sealed class SemVer : IComparable<SemVer>, IEquatable<SemVer>   // SemVer 2.0; TryParse/Parse, <, >, ==
+public static class UpdateKeys { public static IReadOnlyList<string> Trusted { get; } }   // SPKI base64 listesi
+public static class UpdateChannels { public const string Stable = "stable", Beta = "beta"; }
+public interface IUpdateStateStore { string? GetHighestSeen(string channel); void SetHighestSeen(string channel, string version); }
+public sealed class FileUpdateStateStore : IUpdateStateStore { public FileUpdateStateStore(string path); }
+public sealed class UpdateCheckerOptions { required Uri BaseUri; string Channel; required SemVer CurrentVersion; string ProductName; }
+public sealed class UpdateChecker
+{
+    public UpdateChecker(HttpClient http, UpdateCheckerOptions options, IUpdateStateStore state); // http adres → UpdateException(insecure)
+    public static string KeyId(ReadOnlySpan<byte> spki);
+    // {BaseUri}/{Channel}/manifest.json + .sig; UpdateException(Code: UpdateErrorCodes.*) fırlatır.
+    public Task<UpdateCheckResult> CheckAsync(CancellationToken ct);
+    // Boyut manifest'tekiyle sınırlı; SHA-256 tutmazsa dosya silinir (sonraki fazda kurulum için).
+    public Task DownloadAsync(UpdateFile file, string destPath, CancellationToken ct);
+}
+public enum UpdateCheckStatus { UpToDate, UpdateAvailable, ReplayIgnored }
+public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateManifest Manifest, bool Mandatory);
+public sealed record UpdateManifest(string Product, string Channel, SemVer Version, SemVer? MinVersion,
+    DateTimeOffset Released, string Notes, IReadOnlyList<UpdateFile> Files);
+public sealed record UpdateFile(string Name, Uri Url, long Size, string Sha256);
+public sealed class UpdateException : Exception { public string Code { get; } }
+```

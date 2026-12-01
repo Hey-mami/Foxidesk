@@ -10,6 +10,8 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <!-- LibraryImport (birkaç user32 çağrısı) kaynak üreteci için gerekli. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Güncelleme denetimi (S3-3) bu sürümü SemVer olarak karşılaştırır. Her sürümde artırılır. -->
+    <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />

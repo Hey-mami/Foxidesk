@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Update;
 
 namespace FoxiDesk.App;
 
@@ -41,6 +42,14 @@ internal sealed class AppSettings
     public List<string> BlockedFingerprints { get; set; } = [];
     public List<RecentDevice> RecentDevices { get; set; } = [];
 
+    /// <summary>
+    /// Güncelleme sunucusu kökü (https). Boşsa güncelleme denetimi kapalıdır (varsayılan). Manifest imzalı olduğundan
+    /// adres bir sır değildir; sahte sunucu yalnızca denetimi engelleyebilir, sahte sürüm sunamaz (S3-3).
+    /// </summary>
+    public string UpdateBaseUrl { get; set; } = "";
+    /// <summary>"stable" veya "beta".</summary>
+    public string UpdateChannel { get; set; } = UpdateChannels.Stable;
+
     [JsonIgnore]
     public bool IsRelayConfigured =>
         !string.IsNullOrWhiteSpace(RelayHost) && RelayPort is > 0 and <= 65535 && IsValidPin(RelayPin);
@@ -49,6 +58,11 @@ internal sealed class AppSettings
 
     public static bool IsValidPin(string? pin) =>
         pin != null && pin.Trim().Length == 64 && pin.Trim().All(Uri.IsHexDigit);
+
+    /// <summary>Mutlak https adresi, kullanıcı bilgisi (user:pass@) yok.</summary>
+    public static bool IsValidUpdateUrl(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var u)
+        && u.Scheme == Uri.UriSchemeHttps && u.UserInfo.Length == 0 && u.Host.Length > 0;
 
     public bool IsBlocked(string fingerprintHex) =>
         BlockedFingerprints.Any(f => string.Equals(f, fingerprintHex, StringComparison.OrdinalIgnoreCase));
@@ -78,6 +92,8 @@ internal sealed class AppSettings
                     s.BlockedFingerprints ??= [];
                     s.RecentDevices ??= [];
                     s.DisplayName = s.DisplayName?.Trim() ?? "";
+                    s.UpdateBaseUrl = s.UpdateBaseUrl?.Trim() ?? "";
+                    if (s.UpdateChannel is not (UpdateChannels.Stable or UpdateChannels.Beta)) s.UpdateChannel = UpdateChannels.Stable;
                     if (s.SettingsVersion < CurrentVersion)
                     {
                         // W-6 geçişi: eski sürümler Windows kullanıcı adını varsayılan olarak kaydediyordu; kullanıcı

@@ -58,6 +58,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  go-tools:
+    name: go (tools/foxidesk-sign)
+    # İmzalama aracı yalnızca test edilir. CI'da İMZA ATILMAZ ve anahtar bulunmaz (PLAN.md §5 kural 8).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/foxidesk-sign
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/foxidesk-sign/go.mod
+          cache-dependency-path: tools/foxidesk-sign/go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: go test -race
+        run: go test -race ./...
+
   dotnet-linux:
     name: dotnet (linux)
     runs-on: ubuntu-latest
@@ -116,7 +137,7 @@ jobs:
 
   release-artifacts:
     name: release artifacts
-    needs: [go, dotnet-linux, windows]
+    needs: [go, go-tools, dotnet-linux, windows]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20

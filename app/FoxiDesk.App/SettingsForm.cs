@@ -1,6 +1,8 @@
+using FoxiDesk.Core.Update;
+
 namespace FoxiDesk.App;
 
-/// <summary>Ayarlar penceresi: relay sunucusu, pin, görünen ad, klavye modu, engellenen cihazlar.</summary>
+/// <summary>Ayarlar penceresi: relay sunucusu, pin, görünen ad, klavye modu, engellenen cihazlar, güncelleme denetimi.</summary>
 internal sealed class SettingsForm : Form
 {
     private readonly AppSettings _settings;
@@ -10,6 +12,8 @@ internal sealed class SettingsForm : Form
     private readonly TextBox _name = new() { Width = 260, MaxLength = 64 };
     private readonly ComboBox _keyboard = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ListBox _blocked = new() { Width = 420, Height = 80, Font = Ui.MonoFont(8) };
+    private readonly TextBox _updateUrl = new() { Width = 420, MaxLength = 512 };
+    private readonly ComboBox _updateChannel = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ErrorProvider _errors = new();
 
     public SettingsForm(AppSettings settings)
@@ -38,6 +42,9 @@ internal sealed class SettingsForm : Form
         _keyboard.Items.AddRange(["Fiziksel (tuş konumu, varsayılan)", "Metin (karakter, farklı klavye düzenleri için)"]);
         _keyboard.SelectedIndex = settings.KeyboardMode == KeyboardMode.Text ? 1 : 0;
         foreach (var f in settings.BlockedFingerprints) _blocked.Items.Add(f);
+        _updateUrl.Text = settings.UpdateBaseUrl;
+        _updateChannel.Items.AddRange(["Kararlı (stable)", "Beta"]);
+        _updateChannel.SelectedIndex = settings.UpdateChannel == UpdateChannels.Beta ? 1 : 0;
 
         var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
         void Row(string label, Control c)
@@ -77,6 +84,17 @@ internal sealed class SettingsForm : Form
         blockedPanel.Controls.Add(removeBlocked);
         Row("Engellenen cihazlar:", blockedPanel);
 
+        Row("Güncelleme sunucusu:", _updateUrl);
+        grid.Controls.Add(new Label());
+        grid.Controls.Add(new Label
+        {
+            Text = "Boş bırakılırsa güncelleme denetlenmez. https adresi olmalı. Yalnızca yeni sürüm bildirilir; otomatik kurulum yapılmaz.",
+            AutoSize = true,
+            MaximumSize = new Size(420, 0),
+            ForeColor = Color.DimGray,
+        });
+        Row("Güncelleme kanalı:", _updateChannel);
+
         var ok = new Button { Text = "Kaydet", AutoSize = true, MinimumSize = new Size(90, 30) };
         var cancel = new Button { Text = "Vazgeç", AutoSize = true, MinimumSize = new Size(90, 30), DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) => Save();
@@ -111,6 +129,12 @@ internal sealed class SettingsForm : Form
             valid = false;
         }
         var name = _name.Text.Trim(); // boş olabilir (W-6)
+        var updateUrl = _updateUrl.Text.Trim();
+        if (updateUrl.Length > 0 && !AppSettings.IsValidUpdateUrl(updateUrl))
+        {
+            _errors.SetError(_updateUrl, "Güncelleme adresi https:// ile başlayan tam bir adres olmalı (veya boş).");
+            valid = false;
+        }
         if (!valid) return;
 
         _settings.RelayHost = host;
@@ -119,6 +143,8 @@ internal sealed class SettingsForm : Form
         _settings.DisplayName = name;
         _settings.KeyboardMode = _keyboard.SelectedIndex == 1 ? KeyboardMode.Text : KeyboardMode.Physical;
         _settings.BlockedFingerprints = _blocked.Items.Cast<string>().ToList();
+        _settings.UpdateBaseUrl = updateUrl;
+        _settings.UpdateChannel = _updateChannel.SelectedIndex == 1 ? UpdateChannels.Beta : UpdateChannels.Stable;
         _settings.Save();
         DialogResult = DialogResult.OK;
         Close();

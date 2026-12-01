@@ -22,6 +22,7 @@ internal sealed class MainForm : Form
     private readonly TextBox _target;
     private readonly ListBox _recent;
     private readonly ToolTip _tips = new();
+    private readonly UpdateNotifier _updates;
 
     private HostRuntime? _host;
     private SessionBanners? _banner;
@@ -134,8 +135,11 @@ internal sealed class MainForm : Form
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(12, 0, 12, 10), FlowDirection = FlowDirection.RightToLeft };
         bottom.Controls.Add(settingsButton);
 
+        _updates = new UpdateNotifier(this);
+
         Controls.Add(body);
         Controls.Add(bottom);
+        Controls.Add(_updates.Strip); // başlığın hemen altında (gizli)
         Controls.Add(header);
 
         RefreshRecent();
@@ -153,6 +157,7 @@ internal sealed class MainForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        _updates.Start(_settings);
         if (!_settings.IsRelayConfigured)
         {
             SetStatusText("Relay sunucusu ayarlanmamış. Lütfen Ayarlar'dan relay sunucusunu ve pinini girin.", warn: true);
@@ -456,7 +461,9 @@ internal sealed class MainForm : Form
     {
         using var dlg = new SettingsForm(_settings);
         var before = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName);
+        var updateBefore = (_settings.UpdateBaseUrl, _settings.UpdateChannel);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        if (updateBefore != (_settings.UpdateBaseUrl, _settings.UpdateChannel)) _updates.Start(_settings);
         var after = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName);
         if (before != after || _host == null)
         {
@@ -485,6 +492,7 @@ internal sealed class MainForm : Form
         e.Cancel = true;
         if (_shuttingDown) return;
         _shuttingDown = true;
+        _updates.Stop();
         Hide();
         foreach (var f in Application.OpenForms.OfType<ViewerForm>().ToList()) f.Close();
         try
@@ -504,6 +512,7 @@ internal sealed class MainForm : Form
         if (disposing)
         {
             _tips.Dispose();
+            _updates.Dispose();
             CloseSessionUi();
         }
         base.Dispose(disposing);
