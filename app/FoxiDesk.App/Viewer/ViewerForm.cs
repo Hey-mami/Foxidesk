@@ -189,6 +189,7 @@ internal sealed class ViewerForm : Form
             }
             catch (HostKeyChangedException ex)
             {
+                AppLog.Info("Bağlantı durdu: hedef cihazın kimlik anahtarı kayıtlı olandan farklı.");
                 if (_closing) return;
                 using var dlg = new KeyChangedForm(ex);
                 if (dlg.ShowDialog(this) == DialogResult.Yes)
@@ -211,6 +212,8 @@ internal sealed class ViewerForm : Form
             }
             catch (RelayException ex)
             {
+                // Kod (temizlenmiş, [a-z0-9_]) ve Core'un sabit mesajı; içerik yok.
+                AppLog.Info($"Bağlantı kurulamadı: kod={ex.Code}, {ex.Message}");
                 Fail(RelayMessage(ex.Code));
                 return;
             }
@@ -239,12 +242,14 @@ internal sealed class ViewerForm : Form
     {
         "offline" => "Cihaz çevrimiçi değil.",
         "rate_limited" => "Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.",
-        "timeout" => "Karşı taraf zamanında yanıt vermedi.",
-        "pin" => "Sunucu kimliği doğrulanamadı. Ayarlardaki sunucu parmak izini (pin) kontrol edin.",
+        "timeout" => "Relay sunucusu veya karşı cihaz zamanında yanıt vermedi.",
+        "pin" => "Relay sunucusunun kimliği doğrulanamadı. Ayarlardaki relay pinini kontrol edin.",
         "busy" => "Cihaz şu anda meşgul. Daha sonra tekrar deneyin.",
-        "version" => "Sunucu sürümü uyumsuz. Uygulamayı güncelleyin.",
-        "bad_request" => "Sunucu isteği reddetti.",
-        "io" => "Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.",
+        "version" => "Relay sunucusunun sürümü uyumsuz. Uygulamayı güncelleyin.",
+        "bad_request" => "Relay sunucusu isteği reddetti.",
+        "io" => "Relay sunucusuna bağlanılamadı. İnternet bağlantınızı kontrol edin.",
+        "tls" => "Karşı cihazla güvenli bağlantı kurulamadı.",
+        "protocol" => "Karşı cihaz beklenmeyen veri gönderdi.",
         _ => $"Bağlantı hatası ({code}).",
     };
 

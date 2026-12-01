@@ -24,7 +24,8 @@ internal sealed class AppSettings
     };
 
     public string RelayHost { get; set; } = "";
-    public int RelayPort { get; set; } = 443;
+    /// <summary>Relay'in varsayılan portu (relay `-addr :8443`, docs/KURULUM.md).</summary>
+    public int RelayPort { get; set; } = 8443;
     /// <summary>Relay SPKI SHA-256, küçük harf hex (64).</summary>
     public string RelayPin { get; set; } = "";
     /// <summary>Ayar dosyası biçim sürümü (geçişler için). Eski dosyalarda yoktur (0).</summary>
@@ -132,7 +133,7 @@ internal sealed class AppSettings
                         var colon = v.LastIndexOf(':');
                         if (colon <= 0 || !int.TryParse(v[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var port)
                             || port is <= 0 or > 65535)
-                            return "--relay biçimi: sunucu:port (ör. relay.example.com:443)";
+                            return "--relay biçimi: sunucu:port (ör. relay.example.com:8443)";
                         RelayHost = v[..colon].Trim('[', ']');
                         RelayPort = port;
                         break;

@@ -41,7 +41,7 @@ internal sealed class KeyChangedForm : Form
         });
         layout.Controls.Add(new Label
         {
-            Text = $"{Ui.FormatId(ex.TargetId)} numaralı cihazın kimlik anahtarı, daha önce bağlandığınızdakinden FARKLI.\r\n\r\n" +
+            Text = $"{Ui.FormatId(ex.TargetId)} ID'li cihazın kimlik anahtarı, daha önce bağlandığınız zamankinden FARKLI.\r\n\r\n" +
                    "Bu durum cihaz yeniden kurulduysa normal olabilir. Ancak biri araya girmeye (taklit) çalışıyor da olabilir.\r\n\r\n" +
                    "Karşı tarafa telefonla veya yüz yüze ulaşıp cihazını yeniden kurup kurmadığını sorun. Emin değilseniz İPTAL edin.",
             AutoSize = true,

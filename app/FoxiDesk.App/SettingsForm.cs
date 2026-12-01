@@ -47,11 +47,11 @@ internal sealed class SettingsForm : Form
         }
         Row("Relay sunucusu:", _host);
         Row("Port:", _port);
-        Row("Sunucu parmak izi (pin):", _pin);
+        Row("Relay pini:", _pin);
         grid.Controls.Add(new Label());
         grid.Controls.Add(new Label
         {
-            Text = "64 karakterlik onaltılık değer (relay sertifikasının SPKI SHA-256 özeti). Relay kurulumunda verilir.",
+            Text = "Relay sunucusu açılırken ekrana yazdığı 64 karakterlik değer (\"Relay SPKI SHA-256 pin: …\" satırı).",
             AutoSize = true,
             MaximumSize = new Size(420, 0),
             ForeColor = Color.DimGray,
@@ -101,7 +101,7 @@ internal sealed class SettingsForm : Form
         var host = _host.Text.Trim();
         if (host.Length == 0 || host.Contains(' ', StringComparison.Ordinal) || Uri.CheckHostName(host) == UriHostNameType.Unknown)
         {
-            _errors.SetError(_host, "Geçerli bir sunucu adı veya IP adresi girin.");
+            _errors.SetError(_host, "Geçerli bir relay sunucusu adı veya IP adresi girin.");
             valid = false;
         }
         var pin = _pin.Text.Trim().Replace(" ", "", StringComparison.Ordinal).Replace(":", "", StringComparison.Ordinal);

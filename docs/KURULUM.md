@@ -174,7 +174,7 @@ Ekranda şuna benzer bir satır çıkar:
 Relay SPKI SHA-256 pin: 32f7ff1c...b051c8
 ```
 
-Buradaki **64 karakterlik değer** relay'in **pin**'idir (sunucu parmak izi).
+Buradaki **64 karakterlik değer** relay'in **pin**'idir (Ayarlar'da "Relay pini").
 Uygulama, doğru relay'e bağlandığını bu değerle anlar.
 
 ### 3.2 Pin'i kopyala
@@ -288,12 +288,12 @@ Bilmediğin bir kaynaktan gelen exe'lerde bunu yapma.
 | Alan | Değer |
 |---|---|
 | Relay sunucusu | Host PC'nin IP adresi (3.4), ör. `192.168.1.10` |
-| Port | `8443` (varsayılan 443'tür, **değiştirmeyi unutma**) |
-| Sunucu parmak izi (pin) | `pin.txt` içindeki 64 karakter |
+| Port | `8443` (varsayılan) |
+| Relay pini | `pin.txt` içindeki 64 karakter |
 | Görünen adınız | Karşı tarafta görünecek ad, ör. `VM-A` / `VM-B` |
 | Klavye modu | Şimdilik **Fiziksel** kalsın |
 
-**Kaydet**'e bas. Durum önce **"Bağlanıyor…"**, birkaç saniye sonra yeşil **"● Çevrimiçi"** olmalı.
+**Kaydet**'e bas. Durum önce **"Relay sunucusuna bağlanıyor…"**, birkaç saniye sonra yeşil **"● Çevrimiçi"** olmalı.
 "Benim ID'm" altında 9 haneli bir ID çıkar (ör. `482 913 075`).
 
 Ayarlar `%AppData%\FoxiDesk\settings.json` dosyasına kaydedilir.
@@ -397,18 +397,20 @@ Dikkat edilecekler:
 
 | Gördüğün mesaj | Nerede | Olası neden | Çözüm |
 |---|---|---|---|
-| "Relay sunucusu ayarlanmamış. Lütfen Ayarlar'dan sunucu ve pin girin." | Ana pencere | Ayarlar boş veya eksik | **Ayarlar**'ı aç, 4.3'teki alanları doldur |
-| "Bağlanıyor…" uzun süre değişmiyor | Ana pencere | Relay çalışmıyor, IP/port yanlış, güvenlik duvarı engelliyor veya **pin yanlış** | Relay penceresi açık mı bak. VM'de `Test-NetConnection` (3.4) dene. Port `8443` mü? Pin'i `pin.txt`'den yeniden yapıştır. Nedeni görmek için VM-A'dan bu VM'e bağlanmayı dene: VM-A daha açık bir mesaj gösterir |
-| "Bağlantı koptu, yeniden bağlanıyor…" | Ana pencere | Relay kapandı, ağ koptu veya host PC'nin IP'si değişti | Relay'i yeniden başlat (3.1). IP değiştiyse Ayarlar'ı güncelle |
-| "Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin." | Bağlantı penceresi (VM-A) | Relay çalışmıyor, IP/port yanlış, güvenlik duvarı | Yukarıdakiyle aynı kontroller |
-| "Karşı taraf zamanında yanıt vermedi." | Bağlantı penceresi | Relay'e ulaşılamıyor (güvenlik duvarı paketleri sessizce düşürüyor) **veya** VM-B yanıt vermedi | Önce `Test-NetConnection` (3.4). Sonra VM-B'de uygulamanın açık ve "Çevrimiçi" olduğuna bak |
-| "Sunucu kimliği doğrulanamadı. Ayarlardaki sunucu parmak izini (pin) kontrol edin." | Bağlantı penceresi | Pin yanlış yazıldı **veya** relay'in `state` klasörü silindi (yeni pin oluştu) **veya** başka bir sunucuya bağlanıyorsun | Relay penceresindeki pin'i yeniden kopyala, **iki VM'de de** Ayarlar'a yapıştır |
+| "Relay sunucusu ayarlanmamış. Lütfen Ayarlar'dan relay sunucusunu ve pinini girin." | Ana pencere | Ayarlar boş veya eksik | **Ayarlar**'ı aç, 4.3'teki alanları doldur |
+| "Relay sunucusuna bağlanıyor…" uzun süre değişmiyor | Ana pencere | Relay çalışmıyor, IP/port yanlış, güvenlik duvarı engelliyor veya **pin yanlış** | Relay penceresi açık mı bak. VM'de `Test-NetConnection` (3.4) dene. Port `8443` mü? Pin'i `pin.txt`'den yeniden yapıştır. Nedeni görmek için VM-A'dan bu VM'e bağlanmayı dene: VM-A daha açık bir mesaj gösterir |
+| "Relay sunucusuyla bağlantı koptu, yeniden bağlanılıyor…" | Ana pencere | Relay kapandı, ağ koptu veya host PC'nin IP'si değişti | Relay'i yeniden başlat (3.1). IP değiştiyse Ayarlar'ı güncelle |
+| "Relay sunucusuna bağlanılamadı. İnternet bağlantınızı kontrol edin." | Bağlantı penceresi (VM-A) | Relay çalışmıyor, IP/port yanlış, güvenlik duvarı | Yukarıdakiyle aynı kontroller |
+| "Relay sunucusu veya karşı cihaz zamanında yanıt vermedi." | Bağlantı penceresi | Relay'e ulaşılamıyor (güvenlik duvarı paketleri sessizce düşürüyor) **veya** VM-B yanıt vermedi | Önce `Test-NetConnection` (3.4). Sonra VM-B'de uygulamanın açık ve "Çevrimiçi" olduğuna bak |
+| "Relay sunucusunun kimliği doğrulanamadı. Ayarlardaki relay pinini kontrol edin." | Bağlantı penceresi | Pin yanlış yazıldı **veya** relay'in `state` klasörü silindi (yeni pin oluştu) **veya** başka bir sunucuya bağlanıyorsun | Relay penceresindeki pin'i yeniden kopyala, **iki VM'de de** Ayarlar'a yapıştır |
 | "Cihaz çevrimiçi değil." | Bağlantı penceresi | ID yanlış yazıldı **veya** VM-B'de uygulama kapalı / "Çevrimiçi" değil | ID'yi kontrol et. VM-B'de durum yeşil mi bak |
 | "Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin." | Bağlantı penceresi | Relay'in hız sınırı (kısa sürede çok fazla bağlantı denemesi) | 1–2 dakika bekle, tekrar dene |
 | "Cihaz şu anda meşgul. Daha sonra tekrar deneyin." | Bağlantı penceresi | VM-B'de zaten açık bir oturum veya bekleyen bir istek var | Diğer oturumu kapat, tekrar dene |
 | "Karşı taraf bağlantıyı reddetti." | Bağlantı penceresi | VM-B'de **Reddet**/Enter/çarpıya basıldı veya 30 sn doldu. Art arda 3 retten sonra VM-B istekleri 10 dk sessizce reddeder | Tekrar dene ve VM-B'de **Kabul et**'e bas. 3 ret sınırına takıldıysan VM-B'de uygulamayı kapatıp aç |
-| "Sunucu sürümü uyumsuz. Uygulamayı güncelleyin." | Bağlantı penceresi | Relay ve uygulama farklı çalışmalardan indirildi | İkisini de **aynı** Actions çalışmasından indir (bölüm 2) |
-| "Bağlantı hatası (tls)." veya "Bağlantı hatası (…)." | Bağlantı penceresi | İki cihaz arasındaki şifreli bağlantı kurulamadı | İki VM'deki `app.log` dosyasını geliştiriciye gönder (7.2) |
+| "Relay sunucusunun sürümü uyumsuz. Uygulamayı güncelleyin." | Bağlantı penceresi | Relay ve uygulama farklı çalışmalardan indirildi | İkisini de **aynı** Actions çalışmasından indir (bölüm 2) |
+| "Karşı cihazla güvenli bağlantı kurulamadı." | Bağlantı penceresi | İki cihaz arasındaki şifreli bağlantı kurulamadı | İki VM'deki `app.log` dosyasını geliştiriciye gönder (7.2) |
+| "Karşı cihaz beklenmeyen veri gönderdi." | Bağlantı penceresi | Uygulama sürümleri uyumsuz veya karşı taraf protokole uymadı | İki VM'de de **aynı** Actions çalışmasının uygulamasını kullan; olmazsa `app.log` gönder |
+| "Bağlantı hatası (…)." | Bağlantı penceresi | Beklenmeyen bir hata kodu | İki VM'deki `app.log` dosyasını geliştiriciye gönder (7.2); kod orada "Bağlantı kurulamadı: kod=…" satırında |
 | "Bağlanılamadı. Ağ bağlantınızı ve ayarları kontrol edin (ayrıntı: app.log)." | Bağlantı penceresi | Beklenmeyen bir ağ hatası | Ayarları kontrol et; olmazsa `app.log` gönder |
 | **"⚠ CİHAZ KİMLİĞİ DEĞİŞTİ"** penceresi | VM-A | VM-B'nin cihaz anahtarı değişti: VM-B eski anlık görüntüye döndü, anahtar silindi, Windows yeniden kuruldu… **veya** biri araya girmeye çalışıyor | Bunu sen yapmadıysan **İptal**. Sen yaptıysan "Riski anlıyorum…" kutusunu işaretle → **Yeni anahtara güven ve bağlan** |
 | "Lütfen 9 haneli bir ID girin (ör. 482 913 075)." | Ana pencere | ID eksik veya yanlış | 9 haneyi gir; boşluklar önemli değil |
@@ -417,7 +419,7 @@ Dikkat edilecekler:
 | "Pin tam olarak 64 onaltılık karakter (0-9, a-f) olmalı." | Ayarlar | Pin eksik/fazla kopyalandı | `pin.txt`'deki değerin tamamını yapıştır, başında/sonunda başka yazı olmasın |
 | "--relay biçimi: sunucu:port …" / "--pin 64 karakterlik …" / "Bilinmeyen parametre: …" | Açılışta | Komut satırı yanlış | 4.4'teki komutu aynen kullan |
 | "Cihaz kimliği oluşturulamadı. Ayrıntı için app.log dosyasına bakın." | Açılışta | Windows anahtar deposuna erişilemedi | `app.log` dosyasını gönder |
-| "Host başlatılamadı. …" / "Host hatası. …" | Ana pencere | Ekran paylaşımı tarafı başlatılamadı | Uygulamayı yeniden başlat; olmazsa `app.log` gönder |
+| "Bağlantı kabul etme başlatılamadı. …" | Ana pencere | Ekran paylaşımı tarafı başlatılamadı | Uygulamayı yeniden başlat; olmazsa `app.log` gönder |
 
 ### 7.2 Log dosyaları
 

@@ -73,7 +73,7 @@ internal sealed class ConsentForm : Form
         {
             Text = verified
                 ? $"✔ Doğrulanmış firma: {request.PeerOrganization ?? "?"}"
-                : "⚠ Doğrulanmamış kişi — kimliğini başka bir yoldan teyit edin.",
+                : "⚠ Doğrulanmamış kişi — kim olduğunu telefonla veya yüz yüze teyit edin.",
             ForeColor = verified ? Color.SeaGreen : Ui.Danger,
             UseMnemonic = false, // firma adı dışarıdan gelir (W-5)
             Font = Ui.Font(10, FontStyle.Bold),

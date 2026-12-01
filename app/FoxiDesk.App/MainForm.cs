@@ -154,7 +154,7 @@ internal sealed class MainForm : Form
         base.OnShown(e);
         if (!_settings.IsRelayConfigured)
         {
-            SetStatusText("Relay sunucusu ayarlanmamış. Lütfen Ayarlar'dan sunucu ve pin girin.", warn: true);
+            SetStatusText("Relay sunucusu ayarlanmamış. Lütfen Ayarlar'dan relay sunucusunu ve pinini girin.", warn: true);
             BeginInvoke(async () => await OpenSettingsAsync());
             return;
         }
@@ -190,7 +190,7 @@ internal sealed class MainForm : Form
                 if (t.IsFaulted)
                 {
                     AppLog.Error("Host döngüsü hata ile bitti", t.Exception?.GetBaseException());
-                    Ui.Post(this, () => SetStatusText("Host hatası. Ayrıntı için app.log dosyasına bakın.", warn: true));
+                    Ui.Post(this, () => SetStatusText("Bağlantı kabul etme başlatılamadı. Ayrıntı için app.log dosyasına bakın.", warn: true));
                 }
             }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
@@ -202,7 +202,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             AppLog.Error("Host başlatılamadı", ex);
-            SetStatusText("Host başlatılamadı. Ayrıntı için app.log dosyasına bakın.", warn: true);
+            SetStatusText("Bağlantı kabul etme başlatılamadı. Ayrıntı için app.log dosyasına bakın.", warn: true);
         }
         finally
         {
@@ -284,9 +284,9 @@ internal sealed class MainForm : Form
     {
         var text = s switch
         {
-            HostAgentStatus.Connecting => "Bağlanıyor…",
+            HostAgentStatus.Connecting => "Relay sunucusuna bağlanıyor…",
             HostAgentStatus.Online => "● Çevrimiçi — bağlantı isteklerini kabul etmeye hazır",
-            HostAgentStatus.Reconnecting => "Bağlantı koptu, yeniden bağlanıyor…",
+            HostAgentStatus.Reconnecting => "Relay sunucusuyla bağlantı koptu, yeniden bağlanılıyor…",
             HostAgentStatus.InSession => "● Oturumda — bu bilgisayar şu anda uzaktan görüntüleniyor",
             HostAgentStatus.Stopped => "Durduruldu",
             _ => s.ToString(),

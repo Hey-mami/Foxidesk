@@ -109,7 +109,7 @@ internal sealed class SessionBanner : Form
         Padding = new Padding(30, 4, 6, 4);
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Text = $"{Ui.Product} oturumu";
+        Text = $"{Ui.Product} bağlantısı";
 
         var flow = new FlowLayoutPanel
         {

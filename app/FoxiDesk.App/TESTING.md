@@ -19,7 +19,7 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
    ```
 2. Hızlı test için ayarları komut satırından da verebilirsin (dosyaya kaydedilmez):
    ```powershell
-   .\FoxiDesk.App.exe --relay 192.168.1.10:443 --pin <64 karakterlik pin>
+   .\FoxiDesk.App.exe --relay 192.168.1.10:8443 --pin <64 karakterlik pin>
    ```
 3. VM-A'da ekran düzeni **TR-Q**, VM-B'de önce **TR-Q**, sonra **EN-US** olacak (Ayarlar → Saat ve dil → Dil → Klavye).
 
@@ -29,7 +29,7 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 |---|---|---|
 | 1.1 | İlk açılış (ayar yok) | "Relay sunucusu ayarlanmamış" yazısı ve Ayarlar penceresi açılır |
 | 1.2 | Pin alanına 63 karakter yaz, Kaydet | Kırmızı ünlem: "Pin tam olarak 64 onaltılık karakter…" — kaydetmez |
-| 1.3 | Doğru sunucu/port/pin gir, Kaydet | Durum önce "Bağlanıyor…", sonra yeşil "● Çevrimiçi" |
+| 1.3 | Doğru relay sunucusu/port/pin gir, Kaydet | Port alanı varsayılan **8443**. Durum önce "Relay sunucusuna bağlanıyor…", sonra yeşil "● Çevrimiçi" |
 | 1.4 | "Benim ID'm" | 9 hane, `482 913 075` biçiminde. "Kopyala" ile panoya gider |
 | 1.5 | Uygulamayı ikinci kez aç | "… zaten çalışıyor" mesajı, ikinci kopya açılmaz |
 | 1.6 | Uygulamayı kapat-aç | **Aynı ID** gelir (cihaz anahtarı kalıcı) |
@@ -52,9 +52,9 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 | 2.8b | Tekrar bağlan, kutulara dokunmadan **Kabul et** | Yalnızca görüntü: VM-A durum çubuğunda "Yalnızca izleme", fare/klavye gitmez |
 | 2.9 | "Kabul et" düğmesi | Pencere açıldıktan sonra ilk ~1,5 sn pasif (yanlışlıkla tıklama önlemi) |
 | 2.10 | "Bu cihazı engelle" | Ret; aynı viewer'dan yeni istekte pencere açılmaz. Ayarlar → "Engellenen cihazlar"dan kaldırınca tekrar açılır |
-| 2.11 | Relay'i kapat, VM-A'dan bağlan | Anlaşılır Türkçe hata ("Sunucuya bağlanılamadı…" vb.) |
+| 2.11 | Relay'i kapat, VM-A'dan bağlan | Anlaşılır Türkçe hata ("Relay sunucusuna bağlanılamadı…" vb.); `app.log`'da "Bağlantı kurulamadı: kod=io, …" satırı |
 | 2.12 | VM-B kapalıyken bağlan | "Cihaz çevrimiçi değil." |
-| 2.13 | Ayarlarda pin'in son hanesini değiştir | "Sunucu kimliği doğrulanamadı…" |
+| 2.13 | Ayarlarda pin'in son hanesini değiştir | "Relay sunucusunun kimliği doğrulanamadı…"; `app.log`'da "kod=pin" |
 | 2.14 | VM-A'da görünen adı `Ali & Veli && Co` yap, bağlan (W-5) | VM-B onay penceresinde ve bantta ad **birebir** `Ali & Veli && Co` görünür (`&` kaybolmaz, altı çizili harf yok) |
 | 2.15 | VM-B'de görünen ad **boş** (varsayılan), VM-A'dan bağlan (W-6) | VM-A pencere başlığı ve durum çubuğu ad yerine VM-B'nin **ID'sini** gösterir ("Bağlı: 482 913 075 · …"); "Son bağlantılar"da yalnızca ID; `?` görünmez |
 | 2.16 | VM-A'da görünen ad boş, bağlan | VM-B onay penceresi: "Adını belirtmeyen biri bu bilgisayara bağlanmak istiyor."; bant ve bildirim balonu da aynı ifadeyi kullanır |
