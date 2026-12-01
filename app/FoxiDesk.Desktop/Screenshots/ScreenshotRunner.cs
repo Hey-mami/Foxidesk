@@ -25,11 +25,15 @@ public static class ScreenshotRunner
     private const string Fp2 = "32f7ff1c9a0b4e5d1111aaaa4e3d2c1b0a9f8e7d6c5b4a39281706f5e4d3c9e2";
 
     private static StreamWriter? _log;
+    private static StreamWriter? _layout;
+    private static bool _writePngs = true;
+    private static readonly Dictionary<string, int> LayoutTotals = [];
 
     public static int Run(string[] args)
     {
         if (args.Length < 2)
             return 2;
+        _writePngs = args[0] != "--layout-report";
         var dir = Path.GetFullPath(args[1]);
         var theme = ThemeChoice.Light;
         var accent = AppSettings.DefaultAccent;
@@ -56,6 +60,7 @@ public static class ScreenshotRunner
 
         var suffix = $"{theme.ToString().ToLowerInvariant()}-{accent.ToString().ToLowerInvariant()}";
         _log = new StreamWriter(Path.Combine(dir, $"screenshots-{suffix}.log"), append: false, Encoding.UTF8) { AutoFlush = true };
+        _layout = new StreamWriter(Path.Combine(dir, $"layout-{suffix}.txt"), append: false, Encoding.UTF8) { AutoFlush = true };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log($"CRASH (AppDomain): {e.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
@@ -100,6 +105,10 @@ public static class ScreenshotRunner
             Log($"FATAL: {e}");
         }
         Log(failures == 0 ? "Tamam." : $"{failures} hata.");
+        var totals = string.Join(", ", LayoutTotals.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}={kv.Value}"));
+        _layout.WriteLine($"LAYOUT-TOTAL {suffix}: {(totals.Length == 0 ? "temiz" : totals)}");
+        Log($"LAYOUT-TOTAL {suffix}: {(totals.Length == 0 ? "temiz" : totals)}");
+        _layout.Dispose();
         _log.Dispose();
         return failures == 0 ? 0 : 1;
     }
@@ -373,6 +382,8 @@ public static class ScreenshotRunner
                 rtb.Render(bg);
                 Log($"      render {scale}x");
                 rtb.Render(root);
+                if (scale == 1) Layout(name, root, rtb);
+                if (!_writePngs) break;
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(rtb));
                 using var f = File.Create(Path.Combine(dir, scale == 1 ? $"{name}.png" : $"{name}@2x.png"));
@@ -384,6 +395,22 @@ public static class ScreenshotRunner
             if (w is SessionBannerWindow banner) banner.CloseBanner();
             else w.Close();
             Pump();
+        }
+    }
+
+    /// <summary>Düzen öz denetimi (S3-11): bulgular layout-*.txt'ye; okuma hatası çizimi bozmaz.</summary>
+    private static void Layout(string name, FrameworkElement root, RenderTargetBitmap rtb)
+    {
+        try
+        {
+            var issues = LayoutReport.Analyze(root, rtb);
+            LayoutReport.Write(_layout!, name, issues);
+            foreach (var i in issues.Distinct())
+                LayoutTotals[i.Kind] = LayoutTotals.TryGetValue(i.Kind, out var n) ? n + 1 : 1;
+        }
+        catch (Exception e)
+        {
+            Log($"LAYOUT-ERROR {name}: {e.GetType().Name}: {e.Message}");
         }
     }
 

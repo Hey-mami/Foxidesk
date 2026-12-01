@@ -16,7 +16,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length > 0 && args[0] == "--screenshots")
+        if (args.Length > 0 && args[0] is "--screenshots" or "--layout-report")
             return Screenshots.ScreenshotRunner.Run(args);
 
         var product = Brand.ProductName;

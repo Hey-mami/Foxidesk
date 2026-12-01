@@ -195,6 +195,38 @@ jobs:
           $n = (Get-ChildItem ui-screenshots -Filter *.png).Count
           Write-Host "$n PNG"
           if ($fail -ne 0 -or $n -eq 0) { exit 1 }
+      # S3-11: düzen öz denetimi (--screenshots her ekranda layout-*.txt yazar): kırpılan/taşan metin, 0 boyutlu öğe,
+      # üst üste binen kardeşler, WCAG karşıtlığı, tasarım belirteci dışı boyutlar. Rapor CI günlüğüne basılır.
+      - name: Düzen raporu ve PNG özeti
+        if: always()
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem ui-screenshots -Filter 'layout-*.txt' -ErrorAction SilentlyContinue | Sort-Object Name
+          foreach ($f in $files) {
+            Write-Host "::group::$($f.Name)"
+            Get-Content $f.FullName
+            Write-Host '::endgroup::'
+          }
+          foreach ($f in $files) { Get-Content $f.FullName | Select-String '^LAYOUT-TOTAL' | ForEach-Object { Write-Host $_.Line } }
+          Write-Host '::group::PNG boyutları'
+          foreach ($f in Get-ChildItem ui-screenshots -Filter *.png -ErrorAction SilentlyContinue | Sort-Object Name) {
+            $b = [System.IO.File]::ReadAllBytes($f.FullName)
+            $w = ([int]$b[16] -shl 24) -bor ([int]$b[17] -shl 16) -bor ([int]$b[18] -shl 8) -bor [int]$b[19]
+            $h = ([int]$b[20] -shl 24) -bor ([int]$b[21] -shl 16) -bor ([int]$b[22] -shl 8) -bor [int]$b[23]
+            Write-Host "PNG $($f.Name) ${w}x${h} $($b.Length) B"
+          }
+          Write-Host '::endgroup::'
+      # Artifact indirmenin engellendiği ortamlarda görsel inceleme için: açık+koyu İndigo 1× PNG'ler base64 (yalnızca faz/ci-* dalları).
+      - name: Ekran görüntüleri base64 (görsel inceleme)
+        if: always() && startsWith(github.ref_name, 'faz/ci-')
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem ui-screenshots -Filter '*-indigo.png' -ErrorAction SilentlyContinue | Sort-Object Name) {
+            $s = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($f.FullName))
+            Write-Host "PNGB64-BEGIN $($f.Name)"
+            for ($i = 0; $i -lt $s.Length; $i += 2000) { Write-Host ('PNGB64 ' + $s.Substring($i, [Math]::Min(2000, $s.Length - $i))) }
+            Write-Host "PNGB64-END $($f.Name)"
+          }
       - name: Ekran görüntülerini sakla
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
