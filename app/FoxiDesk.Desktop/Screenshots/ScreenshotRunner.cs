@@ -376,7 +376,8 @@ public static class ScreenshotRunner
                 var bg = new DrawingVisual();
                 using (var dc = bg.RenderOpen())
                 {
-                    var brush = w.Background is SolidColorBrush { Color.A: > 0 } b ? b : (Brush)Application.Current.Resources["Brush.Bg"];
+                    // Bant: alt köşeler pencere bölgesiyle kırpılır; görüntüde masaüstü yerine Brush.Bg görünür.
+                    var brush = w is not SessionBannerWindow && w.Background is SolidColorBrush { Color.A: > 0 } b ? b : (Brush)Application.Current.Resources["Brush.Bg"];
                     dc.DrawRectangle(brush, null, new Rect(0, 0, width, height));
                 }
                 rtb.Render(bg);

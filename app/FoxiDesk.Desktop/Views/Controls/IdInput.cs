@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using FoxiDesk.Desktop.Services;
+using FoxiDesk.Desktop.Views.Logic;
 
 namespace FoxiDesk.Desktop.Views.Controls;
 
@@ -66,46 +66,23 @@ public static class IdInput
             return;
         }
         var text = (e.SourceDataObject.GetData(DataFormats.UnicodeText, true) as string ?? "").Trim();
-        var cleaned = CleanPaste(text, GetAllowIp(tb));
+        var cleaned = IdInputLogic.CleanPaste(text, GetAllowIp(tb));
         e.CancelCommand();
         tb.SelectedText = cleaned;
         tb.CaretIndex = tb.SelectionStart + tb.SelectionLength;
         tb.SelectionLength = 0;
     }
 
-    /// <summary>Yapıştırılan metni temizler: ID biçimleri ("482-913-075", "482.913.075") rakamlara iner; IPv4 korunur.</summary>
-    public static string CleanPaste(string text, bool allowIp)
-    {
-        var digits = new string(text.Where(char.IsAsciiDigit).ToArray());
-        var idLike = text.All(c => char.IsAsciiDigit(c) || c is ' ' or '-' or '.' or ' ')
-                     && (!text.Contains('.', StringComparison.Ordinal) || text.Split('.').Length <= 3);
-        if (idLike) return digits;
-        if (allowIp) return new string(text.Where(c => char.IsAsciiDigit(c) || c is '.' or ':').ToArray());
-        return digits;
-    }
-
     private static void OnTextChanged(object sender, TextChangedEventArgs e)
     {
         var tb = (TextBox)sender;
         if ((bool)tb.GetValue(BusyProperty)) return;
-        var text = tb.Text;
-        if (text.Contains('.', StringComparison.Ordinal) || text.Contains(':', StringComparison.Ordinal)) return; // IPv4: biçimlenmez
-        var caret = Math.Min(tb.CaretIndex, text.Length);
-        var digitsBefore = text[..caret].Count(char.IsAsciiDigit);
-        var formatted = UiText.GroupDigits(text);
-        if (formatted == text) return;
+        if (IdInputLogic.Reformat(tb.Text, tb.CaretIndex) is not { } r) return; // IPv4 veya zaten biçimli
         tb.SetValue(BusyProperty, true);
         try
         {
-            tb.Text = formatted;
-            var pos = 0;
-            var seen = 0;
-            while (pos < formatted.Length && seen < digitsBefore)
-            {
-                if (char.IsAsciiDigit(formatted[pos])) seen++;
-                pos++;
-            }
-            tb.CaretIndex = pos;
+            tb.Text = r.Text;
+            tb.CaretIndex = r.Caret;
         }
         finally
         {

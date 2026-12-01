@@ -7,7 +7,8 @@
         FontFamily="{StaticResource Font.Ui}" FontSize="13.5" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <!-- Oturum bandı (§5.4, §8 kural 7): her monitörde, HER ZAMAN opak (malzeme/saydamlık yok), odak çalmaz, taşınamaz,
        kapatılamaz; saniyede bir öne gelir. Karşı tarafın adı yalnızca Run/TextBlock (W-5). -->
-  <Border x:Name="Frame" BorderBrush="{DynamicResource Brush.HudBg}" BorderThickness="0" Padding="14,0,6,0" Height="44">
+  <!-- Alt köşeler 12 (Radius.SheetBottom): pencere bölgesi (SetWindowRgn) ile kırpılır — katmanlı pencere/saydamlık YOK, bant opak kalır. -->
+  <Border x:Name="Frame" Background="{DynamicResource Brush.HudBg}" CornerRadius="{StaticResource Radius.SheetBottom}" Padding="14,0,6,0" Height="44">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <Grid Width="14" Height="14" Margin="0,0,10,0" VerticalAlignment="Center">
         <Ellipse Fill="{DynamicResource Brush.Danger}" Opacity="0.35"/>

@@ -9,6 +9,7 @@ using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Viewer;
 using FoxiDesk.Desktop.Viewer.Logic;
 using FoxiDesk.Desktop.Views;
+using FoxiDesk.Desktop.Views.Logic;
 using FoxiDesk.Windows;
 using FoxiDesk.Windows.Clipboard;
 using FoxiDesk.Windows.Identity;
@@ -470,15 +471,7 @@ public sealed class AppHost : IMainActions, IDisposable
     public void RefreshDevices()
     {
         var discovery = _host?.Discovery;
-        var list = discovery?.Devices ?? [];
-        var now = DateTimeOffset.UtcNow;
-        _vm.SetDevices(list
-            .OrderBy(d => d.Id, StringComparer.Ordinal)
-            .Select(d =>
-            {
-                var age = now - d.LastSeen;
-                return new LanDeviceItem(d.Id, d.Endpoint, UiText.Ago(age), age > TimeSpan.FromSeconds(8));
-            }));
+        _vm.SetDevices(LanDeviceList.Build(discovery?.Devices ?? [], DateTimeOffset.UtcNow, _vm.MyId));
         _vm.IsScanning = discovery != null && _discoveryError == null;
         _vm.DiscoveryError = _discoveryError != null ? UiText.Error(_discoveryError, lan: true) : null;
     }

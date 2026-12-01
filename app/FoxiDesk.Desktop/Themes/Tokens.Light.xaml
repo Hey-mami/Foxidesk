@@ -35,6 +35,8 @@
   <!-- v2 ek anahtarlar -->
   <SolidColorBrush x:Key="Brush.Sidebar" Color="#E8E8ED"/>
   <SolidColorBrush x:Key="Brush.SidebarMaterial" Color="#9EEAEAF0"/>
+  <!-- Material.Toolbar (viewer araç çubuğu, Mica üstünde): rgba(250,250,252,.78) — §3.2 -->
+  <SolidColorBrush x:Key="Brush.ToolbarMaterial" Color="#C7FAFAFC"/>
   <SolidColorBrush x:Key="Brush.Pane" Color="#F5F5F7"/>
   <SolidColorBrush x:Key="Brush.Separator" Color="#E3E3E8"/>
   <SolidColorBrush x:Key="Brush.ButtonBg" Color="#FFFFFF"/>

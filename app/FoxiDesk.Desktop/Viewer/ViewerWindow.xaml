@@ -1,16 +1,15 @@
 <!--
   Viewer penceresi (teknisyen) — docs/ui/design.md v2 §4.7 (birleşik araç çubuğu), §5.5, §5.6; maketler 6a–6i, 7a.
   Renkler yalnızca {DynamicResource Brush.*}. Karşı taraftan gelen metinler (ad) YALNIZCA TextBlock'ta (W-5).
-  Not: Button.* stil anahtarları bu dalda henüz yok; aynı görünümde yerel "Viewer.Button.*" stilleri tanımlandı
-  (Ajan A'nın Controls.xaml'ı gelince Button.* ile değiştirilebilir). Mica/BackdropService Ajan A'da: araç çubuğu
-  şimdilik düz yedek rengi (Brush.Surface) kullanır.
+  Malzeme (S3-11): pencere Backdrop.Attach ile Mica ister; Mica etkinse pencere zemini saydam, araç çubuğu
+  Brush.ToolbarMaterial (Material.Toolbar), değilse düz yedek (Brush.Bg / Brush.Surface). Tuval her zaman opak.
 -->
 <Window x:Class="FoxiDesk.Desktop.Viewer.ViewerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="clr-namespace:FoxiDesk.Desktop.Viewer"
+        xmlns:svc="clr-namespace:FoxiDesk.Desktop.Services"
         Title="{Binding WindowTitle}"
-        Background="{DynamicResource Brush.Bg}"
         Foreground="{DynamicResource Brush.Text}"
         FontFamily="{DynamicResource Font.Ui}"
         FontSize="{DynamicResource Font.Body}"
@@ -18,8 +17,18 @@
         WindowStartupLocation="CenterScreen"
         MinWidth="640" MinHeight="420">
   <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="-1" CornerRadius="0" UseAeroCaptionButtons="False"/>
   </WindowChrome.WindowChrome>
+  <Window.Style>
+    <Style TargetType="Window">
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg}"/>
+      <Style.Triggers>
+        <Trigger Property="svc:Backdrop.IsMicaActive" Value="True">
+          <Setter Property="Background" Value="Transparent"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Style>
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="Viewer.BoolVis"/>
     <v:InverseBoolToVisibilityConverter x:Key="Viewer.InvBoolVis"/>
@@ -275,8 +284,18 @@
     </Grid.RowDefinitions>
 
     <!-- ═══════════ Birleşik araç çubuğu (§4.7, 6a / 6d) ═══════════ -->
-    <Border x:Name="Toolbar" Grid.Row="0" Height="52" Background="{DynamicResource Brush.Surface}"
+    <Border x:Name="Toolbar" Grid.Row="0" Height="52"
             BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="14,0,0,0">
+      <Border.Style>
+        <Style TargetType="Border">
+          <Setter Property="Background" Value="{DynamicResource Brush.Surface}"/>
+          <Style.Triggers>
+            <Trigger Property="svc:Backdrop.IsMicaActive" Value="True">
+              <Setter Property="Background" Value="{DynamicResource Brush.ToolbarMaterial}"/>
+            </Trigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
       <DockPanel LastChildFill="True">
         <!-- Kimlik bölgesi (sürükleme alanı: başlık çubuğu) -->
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">

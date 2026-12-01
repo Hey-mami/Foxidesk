@@ -30,6 +30,8 @@
 
   <SolidColorBrush x:Key="Brush.Sidebar" Color="#28282B"/>
   <SolidColorBrush x:Key="Brush.SidebarMaterial" Color="#942C2C30"/>
+  <!-- Material.Toolbar: rgba(40,40,44,.80) — §3.2 -->
+  <SolidColorBrush x:Key="Brush.ToolbarMaterial" Color="#CC28282C"/>
   <SolidColorBrush x:Key="Brush.Pane" Color="#1F1F21"/>
   <SolidColorBrush x:Key="Brush.Separator" Color="#3D3D42"/>
   <SolidColorBrush x:Key="Brush.ButtonBg" Color="#48484D"/>

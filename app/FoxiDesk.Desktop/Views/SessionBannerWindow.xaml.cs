@@ -19,6 +19,10 @@ public partial class SessionBannerWindow : Window
     private System.Drawing.Rectangle _screenBounds;
     private readonly DispatcherTimer? _timer;
     private bool _allowClose;
+    private (int W, int H) _regionSize;
+
+    /// <summary>Alt köşe yarıçapı (DIP), design.md §5.4 / Radius.Sheet.</summary>
+    public const double BottomRadius = 12;
 
     public event Action? DisconnectRequested;
 
@@ -124,10 +128,30 @@ public partial class SessionBannerWindow : Window
         var source = PresentationSource.FromVisual(this);
         var scale = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
         var widthPx = (int)Math.Round(ActualWidth * scale);
+        var heightPx = (int)Math.Round(ActualHeight * scale);
         var x = _screenBounds.Left + (_screenBounds.Width - widthPx) / 2;
         var y = _screenBounds.Top;
         NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, x, y, 0, 0,
             NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+        ApplyRegion(hwnd, widthPx, heightPx, scale);
+    }
+
+    /// <summary>
+    /// Alt köşeleri yuvarlatılmış pencere bölgesi: yuvarlak dikdörtgen yukarı taşırılır, üst köşeler ekran kenarında düz kalır.
+    /// Bölge yalnızca şekli kırpar; pencere opak ve katmansız kalır (§8 kural 7). Boyut değişmedikçe yeniden kurulmaz.
+    /// </summary>
+    private void ApplyRegion(nint hwnd, int widthPx, int heightPx, double scale)
+    {
+        if (widthPx <= 0 || heightPx <= 0 || _regionSize == (widthPx, heightPx)) return;
+        var d = (int)Math.Round(BottomRadius * 2 * scale);
+        var rgn = NativeMethods.CreateRoundRectRgn(0, -d, widthPx + 1, heightPx + 1, d, d);
+        if (rgn == 0) return;
+        if (NativeMethods.SetWindowRgn(hwnd, rgn, true) == 0)
+        {
+            NativeMethods.DeleteObject(rgn); // başarısızsa bölge bizde kalır
+            return;
+        }
+        _regionSize = (widthPx, heightPx); // başarılıysa bölge sistemindir (silinmez)
     }
 
     /// <summary>Oturum bittiğinde bandı kapatmanın tek yolu.</summary>

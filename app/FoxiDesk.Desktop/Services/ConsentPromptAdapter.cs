@@ -1,6 +1,7 @@
 using System.Windows.Threading;
 using FoxiDesk.Core.Platform;
 using FoxiDesk.Desktop.Views;
+using FoxiDesk.Desktop.Views.Logic;
 
 namespace FoxiDesk.Desktop.Services;
 
@@ -15,12 +16,8 @@ namespace FoxiDesk.Desktop.Services;
 public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : IConsentPrompt
 {
     private static readonly ConsentResult Rejected = new(false, Permissions.None);
-    private const int MaxConsecutiveRejects = 3;
-    private static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(10);
 
-    private readonly object _gate = new();
-    private int _consecutiveRejects;
-    private DateTime _cooldownUntil = DateTime.MinValue;
+    private readonly ConsentRejectTracker _rejects = new();
     private ConsentWindow? _open; // yalnızca UI iş parçacığında
 
     /// <summary>Onay paneli açıldı/kapandı (UI iş parçacığında).</summary>
@@ -33,13 +30,7 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
     public event Action? CooldownStarted;
 
     /// <summary>Bekleme süresi bitişi (UTC); geçmişte ise bekleme yok.</summary>
-    public DateTime CooldownUntilUtc
-    {
-        get
-        {
-            lock (_gate) return _cooldownUntil;
-        }
-    }
+    public DateTime CooldownUntilUtc => _rejects.CooldownUntilUtc;
 
     public bool IsPending => _open != null;
 
@@ -54,13 +45,10 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
     public Task<ConsentResult> AskAsync(ConsentRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        lock (_gate)
+        if (_rejects.IsCoolingDown(DateTime.UtcNow))
         {
-            if (DateTime.UtcNow < _cooldownUntil)
-            {
-                AppLog.Info("Onay isteği bekleme süresi nedeniyle otomatik reddedildi.");
-                return Task.FromResult(Rejected);
-            }
+            AppLog.Info("Onay isteği bekleme süresi nedeniyle otomatik reddedildi.");
+            return Task.FromResult(Rejected);
         }
 
         var tcs = new TaskCompletionSource<ConsentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -154,22 +142,8 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
 
     private void Record(bool accepted)
     {
-        var started = false;
-        lock (_gate)
-        {
-            if (accepted)
-            {
-                _consecutiveRejects = 0;
-                return;
-            }
-            if (++_consecutiveRejects >= MaxConsecutiveRejects)
-            {
-                _consecutiveRejects = 0;
-                _cooldownUntil = DateTime.UtcNow + Cooldown;
-                started = true;
-                AppLog.Info("Art arda 3 ret: yeni istekler 10 dakika boyunca reddedilecek.");
-            }
-        }
-        if (started) CooldownStarted?.Invoke();
+        if (!_rejects.Record(accepted, DateTime.UtcNow)) return;
+        AppLog.Info("Art arda 3 ret: yeni istekler 10 dakika boyunca reddedilecek.");
+        CooldownStarted?.Invoke();
     }
 }

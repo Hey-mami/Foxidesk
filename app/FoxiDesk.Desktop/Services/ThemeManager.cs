@@ -118,7 +118,7 @@ public static class ThemeManager
         {
             foreach (var k in keys) d[k] = b;
         }
-        Set(SystemColors.WindowBrush, "Brush.Bg", "Brush.Surface", "Brush.Surface2", "Brush.Pane", "Brush.Sidebar", "Brush.SidebarMaterial",
+        Set(SystemColors.WindowBrush, "Brush.Bg", "Brush.Surface", "Brush.Surface2", "Brush.Pane", "Brush.Sidebar", "Brush.SidebarMaterial", "Brush.ToolbarMaterial",
             "Brush.Field", "Brush.ButtonBg", "Brush.SegBg", "Brush.NoticeBg", "Brush.InfoBg", "Brush.SuccessBg", "Brush.WarningBg",
             "Brush.DangerBg", "Brush.HudBg");
         Set(SystemColors.WindowTextBrush, "Brush.Text", "Brush.Text2", "Brush.Border", "Brush.Separator", "Brush.BorderStrong",

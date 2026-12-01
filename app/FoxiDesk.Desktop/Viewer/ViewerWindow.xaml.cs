@@ -46,6 +46,8 @@ public partial class ViewerWindow : Window, IViewerView
         DataContext = _vm;
         InitializeComponent();
         Title = _vm.WindowTitle;
+        // Mica (§3.2, Material.Toolbar); Windows 10 / saydamlık kapalı / yüksek karşıtlıkta düz yedek. Ekran görüntüsü modunda kapalı.
+        if (!sample) Services.Backdrop.Attach(this);
 
         _pullDownHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _pullDownHideTimer.Tick += (_, _) => { _pullDownHideTimer.Stop(); HidePullDown(); };
