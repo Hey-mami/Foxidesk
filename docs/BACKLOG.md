@@ -33,5 +33,14 @@ Amaç: Kullanıcı Windows VM'lerinde test etmeden önce, otomatik olarak yakala
 | S2-2 | Windows geliştirici | Kullanıcı bulgularının düzeltilmesi | bekliyor |
 | S2-3 | PM | `main`'e birleştirme, `v0.1.0` etiketi, sürüm notları | bekliyor |
 
+## Sprint 3 — Aşama B başlangıcı (dal: `faz/3-urun`, kullanıcı testinden bağımsız)
+v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğrulanabilen ürünleşme işleri.
+
+| ID | Rol | Görev | Kabul kriteri | Durum |
+|---|---|---|---|---|
+| S3-1 | Backend geliştirici | **Faz 6 kontrol düzlemi v1** (`server/`, Go stdlib): firma/teknisyen hesapları, PBKDF2 + zorunlu TOTP, oturum/CSRF, firma doğrulama (elle), kısa ömürlü teknisyen sertifikası imzalama (B-1 çözümünün temeli), minimal web konsolu. Depolama stdlib JSON (SQLite ADR'si sonra). | `go test -race` yeşil, OWASP ASVS L2 seçili maddeleri, çok kiracılı yetki testleri, `docs/control-plane.md` | atandı |
+| S3-2 | Core + Windows geliştirici | **Faz 5 dosya transferi**: FILE_OFFER/ACCEPT/CHUNK/DONE/CANCEL, devam etme, SHA-256, yol güvenliği, Mark-of-the-Web, izin (onay penceresinde "Dosya aktarımı" kutusu), viewer'da sürükle-bırak + ilerleme | Linux uçtan uca testleri (yol saldırıları dahil), Windows derleme, TESTING.md | atandı |
+| S3-3 | DevOps + Core geliştirici | **Faz 8 imzalı güncelleme altyapısı**: `tools/foxidesk-sign` (Go, ECDSA P-256 manifest imzalama, anahtar dosyası repoda değil), Core'da manifest doğrulama + sürüm geri dönüş koruması + SHA-256, App'te "güncelleme var" bildirimi (otomatik kurulum yok, Authenticode Faz 8 sonunda) | Sahte/eksik imza, eski sürüm, bozuk dosya testleri | atandı |
+
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
