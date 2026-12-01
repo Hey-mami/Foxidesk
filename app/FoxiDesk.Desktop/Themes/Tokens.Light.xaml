@@ -1,0 +1,31 @@
+<!-- SÖZLEŞME: Anahtar adları sabittir; değerler tasarım v2'ye göre Ajan A tarafından güncellenir.
+     Ekranlar renkleri yalnızca {DynamicResource Brush.*} ile kullanır (tema/vurgu çalışma anında değişir). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <SolidColorBrush x:Key="Brush.Bg" Color="#F3F3F3"/>
+  <SolidColorBrush x:Key="Brush.Surface" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.Surface2" Color="#F6F8FA"/>
+  <SolidColorBrush x:Key="Brush.Border" Color="#D8DEE4"/>
+  <SolidColorBrush x:Key="Brush.BorderStrong" Color="#8C959F"/>
+  <SolidColorBrush x:Key="Brush.Text" Color="#1F2328"/>
+  <SolidColorBrush x:Key="Brush.Text2" Color="#57606A"/>
+  <SolidColorBrush x:Key="Brush.Text3" Color="#6E7781"/>
+  <SolidColorBrush x:Key="Brush.Accent" Color="#E8641B"/>
+  <SolidColorBrush x:Key="Brush.AccentFill" Color="#C4500F"/>
+  <SolidColorBrush x:Key="Brush.OnAccent" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.AccentSubtle" Color="#FFF1E8"/>
+  <SolidColorBrush x:Key="Brush.Danger" Color="#D1242F"/>
+  <SolidColorBrush x:Key="Brush.OnDanger" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.DangerBg" Color="#FDECEC"/>
+  <SolidColorBrush x:Key="Brush.Success" Color="#17702F"/>
+  <SolidColorBrush x:Key="Brush.SuccessBg" Color="#E6F4EA"/>
+  <SolidColorBrush x:Key="Brush.Warning" Color="#7D4E00"/>
+  <SolidColorBrush x:Key="Brush.WarningBg" Color="#FFF4D6"/>
+  <SolidColorBrush x:Key="Brush.Info" Color="#0B5CAD"/>
+  <SolidColorBrush x:Key="Brush.InfoBg" Color="#E8F1FB"/>
+  <CornerRadius x:Key="Radius.Control">8</CornerRadius>
+  <CornerRadius x:Key="Radius.Card">12</CornerRadius>
+  <FontFamily x:Key="Font.Ui">Segoe UI Variable Text, Segoe UI</FontFamily>
+  <sys:Double x:Key="Font.Body">14</sys:Double>
+</ResourceDictionary>
