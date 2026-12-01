@@ -58,7 +58,10 @@ internal sealed class ConsentForm : Form
 
         layout.Controls.Add(new Label
         {
-            Text = $"{request.PeerName} bu bilgisayara bağlanmak istiyor.",
+            Text = Ui.PeerNameOrNull(request.PeerName) is { } name
+                ? $"{name} bu bilgisayara bağlanmak istiyor."
+                : "Adını belirtmeyen biri bu bilgisayara bağlanmak istiyor.",
+            UseMnemonic = false, // karşı tarafın adı: '&' kısayol sayılmasın (W-5)
             Font = Ui.Font(13, FontStyle.Bold),
             AutoSize = true,
             MaximumSize = new Size(520, 0),
@@ -72,6 +75,7 @@ internal sealed class ConsentForm : Form
                 ? $"✔ Doğrulanmış firma: {request.PeerOrganization ?? "?"}"
                 : "⚠ Doğrulanmamış kişi — kimliğini başka bir yoldan teyit edin.",
             ForeColor = verified ? Color.SeaGreen : Ui.Danger,
+            UseMnemonic = false, // firma adı dışarıdan gelir (W-5)
             Font = Ui.Font(10, FontStyle.Bold),
             AutoSize = true,
             MaximumSize = new Size(520, 0),
@@ -112,7 +116,8 @@ internal sealed class ConsentForm : Form
         });
 
         var view = new CheckBox { Text = "Ekranı görebilir", Checked = true, Enabled = false, AutoSize = true };
-        _control = new CheckBox { Text = "Kontrol edebilir (fare ve klavye)", Checked = true, AutoSize = true };
+        // En az yetki (Kural 11, W-3): yalnızca görüntü varsayılan; kontrol ve pano kullanıcı işaretlerse verilir.
+        _control = new CheckBox { Text = "Kontrol edebilir (fare ve klavye)", Checked = false, AutoSize = true };
         _clipboard = new CheckBox { Text = "Pano (kopyala/yapıştır)", Checked = false, AutoSize = true };
         layout.Controls.Add(view);
         layout.Controls.Add(_control);

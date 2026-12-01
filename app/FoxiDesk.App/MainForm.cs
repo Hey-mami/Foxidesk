@@ -24,7 +24,7 @@ internal sealed class MainForm : Form
     private readonly ToolTip _tips = new();
 
     private HostRuntime? _host;
-    private SessionBanner? _banner;
+    private SessionBanners? _banner;
     private NotifyIcon? _tray;
     private string? _myId;
     private IKnownHosts? _knownHosts;
@@ -310,14 +310,15 @@ internal sealed class MainForm : Form
     private void OnSessionStarted(SessionInfo info)
     {
         CloseSessionUi();
-        _banner = new SessionBanner(info);
+        _banner = new SessionBanners(info); // her monitörde bir bant (W-4)
         _banner.DisconnectRequested += DisconnectActiveSession;
         _banner.Show();
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Bağlantıyı kes", null, (_, _) => DisconnectActiveSession());
         menu.Items.Add($"{Ui.Product} penceresini göster", null, (_, _) => ShowMain());
-        var tip = $"{Ui.Product}: {info.PeerName} bağlı";
+        var peer = Ui.PeerNameOrNull(info.PeerName) ?? "Adını belirtmeyen biri";
+        var tip = $"{Ui.Product}: {peer} bağlı";
         _tray = new NotifyIcon
         {
             Icon = Ui.AppIcon,
@@ -326,7 +327,7 @@ internal sealed class MainForm : Form
             Visible = true,
         };
         _tray.DoubleClick += (_, _) => ShowMain();
-        _tray.ShowBalloonTip(5000, Ui.Product, $"{info.PeerName} bu bilgisayara bağlandı.", ToolTipIcon.Warning);
+        _tray.ShowBalloonTip(5000, Ui.Product, $"{peer} bu bilgisayara bağlandı.", ToolTipIcon.Warning);
     }
 
     private void OnSessionEnded(string reason)
@@ -339,7 +340,7 @@ internal sealed class MainForm : Form
     {
         if (_banner != null)
         {
-            _banner.CloseBanner();
+            _banner.CloseAll();
             _banner = null;
         }
         if (_tray != null)

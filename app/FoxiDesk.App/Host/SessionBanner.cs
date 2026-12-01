@@ -1,16 +1,87 @@
 using System.Drawing.Drawing2D;
 using FoxiDesk.Core.Net;
+using Microsoft.Win32;
 
 namespace FoxiDesk.App.Host;
 
 /// <summary>
-/// Host oturumu sürerken ekranın üst ortasında HER ZAMAN görünen bant (PLAN §5 kural 1, YOL-HARITASI §4.1).
+/// Oturum bantlarının yöneticisi: HER monitörde bir bant (W-4). Viewer hangi monitörü izlerse izlesin, o ekranın
+/// önündeki kullanıcı bandı görür. Ekran düzeni değişince (monitör takma/çıkarma, çözünürlük) bantlar yeniden oluşturulur.
+/// UI iş parçacığında oluşturulmalı ve kullanılmalıdır.
+/// </summary>
+internal sealed class SessionBanners
+{
+    private readonly SessionInfo _session;
+    private readonly SynchronizationContext? _ui;
+    private readonly List<SessionBanner> _banners = [];
+    private bool _shown;
+    private bool _closed;
+
+    public event Action? DisconnectRequested;
+
+    public SessionBanners(SessionInfo session)
+    {
+        _session = session;
+        _ui = SynchronizationContext.Current;
+    }
+
+    public void Show()
+    {
+        if (_closed || _shown) return;
+        _shown = true;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        Rebuild();
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        // SystemEvents abone olan iş parçacığının bağlamına göndermeye çalışır; yine de UI'ya garantiyle aktar.
+        if (_ui != null && SynchronizationContext.Current != _ui) _ui.Post(_ => Rebuild(), null);
+        else Rebuild();
+    }
+
+    private void Rebuild()
+    {
+        if (_closed) return;
+        // Önce yenileri göster, sonra eskileri kapat: geçişte bantsız an olmasın.
+        var old = _banners.ToArray();
+        _banners.Clear();
+        foreach (var screen in Screen.AllScreens)
+            Add(new SessionBanner(_session, screen.DeviceName, screen.Bounds));
+        if (_banners.Count == 0)
+            Add(new SessionBanner(_session, null, Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1024, 768)));
+        foreach (var b in old) b.CloseBanner();
+    }
+
+    private void Add(SessionBanner b)
+    {
+        b.DisconnectRequested += () => DisconnectRequested?.Invoke();
+        _banners.Add(b);
+        b.Show();
+    }
+
+    /// <summary>Oturum bittiğinde tüm bantları kapatmanın tek yolu.</summary>
+    public void CloseAll()
+    {
+        if (_closed) return;
+        _closed = true;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; // statik olay: abonelik kalırsa sızar
+        foreach (var b in _banners) b.CloseBanner();
+        _banners.Clear();
+    }
+}
+
+/// <summary>
+/// Host oturumu sürerken bir monitörün üst ortasında HER ZAMAN görünen bant (PLAN §5 kural 1, YOL-HARITASI §4.1).
+/// Her monitör için bir tane oluşturulur (<see cref="SessionBanners"/>).
 /// TopMost, görev çubuğunda yok (WS_EX_TOOLWINDOW), odak çalmaz (WS_EX_NOACTIVATE), taşınamaz, kullanıcı kapatamaz.
 /// Her saniye TopMost yeniden uygulanır ve gizlenmişse geri getirilir. Yalnızca <see cref="CloseBanner"/> kapatır.
 /// </summary>
 internal sealed class SessionBanner : Form
 {
     private readonly SessionInfo _session;
+    private readonly string? _deviceName;
+    private Rectangle _screenBounds;
     private readonly Label _text;
     private readonly Button _disconnect;
     private readonly System.Windows.Forms.Timer _timer;
@@ -18,9 +89,11 @@ internal sealed class SessionBanner : Form
 
     public event Action? DisconnectRequested;
 
-    public SessionBanner(SessionInfo session)
+    public SessionBanner(SessionInfo session, string? deviceName, Rectangle screenBounds)
     {
         _session = session;
+        _deviceName = deviceName;
+        _screenBounds = screenBounds;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -47,7 +120,8 @@ internal sealed class SessionBanner : Form
             Dock = DockStyle.Fill,
             BackColor = Ui.Dark,
         };
-        _text = new Label { AutoSize = true, Margin = new Padding(0, 8, 12, 0), ForeColor = Ui.Light };
+        // UseMnemonic = false: karşı tarafın adındaki '&' kısayol önekine dönüşmesin, olduğu gibi görünsün (W-5).
+        _text = new Label { AutoSize = true, Margin = new Padding(0, 8, 12, 0), ForeColor = Ui.Light, UseMnemonic = false };
         _disconnect = new Button
         {
             Text = "Bağlantıyı kes",
@@ -105,7 +179,8 @@ internal sealed class SessionBanner : Form
     {
         var elapsed = DateTimeOffset.Now - _session.StartedAt;
         if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
-        _text.Text = $"{Ui.Product} ile bağlı: {_session.PeerName} · {Ui.FormatDuration(elapsed)}";
+        var name = Ui.PeerNameOrNull(_session.PeerName) ?? "adını belirtmeyen biri";
+        _text.Text = $"{Ui.Product} ile bağlı: {name} · {Ui.FormatDuration(elapsed)}";
     }
 
     private void Reassert()
@@ -118,7 +193,13 @@ internal sealed class SessionBanner : Form
 
     private void Reposition()
     {
-        var area = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1024, 768);
+        // Monitörün güncel sınırları (yeniden oluşturma gelmeden önceki çözünürlük değişikliği de yakalansın).
+        if (_deviceName != null)
+        {
+            var current = Array.Find(Screen.AllScreens, s => s.DeviceName == _deviceName);
+            if (current != null) _screenBounds = current.Bounds;
+        }
+        var area = _screenBounds;
         var x = area.Left + (area.Width - Width) / 2;
         var y = area.Top;
         NativeMethods.SetWindowPos(Handle, NativeMethods.HWND_TOPMOST, x, y, 0, 0,

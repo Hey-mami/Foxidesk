@@ -11,10 +11,14 @@ public sealed class WindowsHostPlatform : IHostPlatform, IDisposable
 {
     private readonly Lazy<WinClipboard> _clipboard = new(() => new WinClipboard(), LazyThreadSafetyMode.ExecutionAndPublication);
 
+    /// <param name="localName">
+    /// Karşı tarafa HELLO'da (onaydan önce) gönderilen ad. Boş olabilir (W-6: varsayılan boş, ad paylaşılmaz);
+    /// Core boş adı "?" olarak gönderir.
+    /// </param>
     public WindowsHostPlatform(IConsentPrompt consent, string localName)
     {
         ArgumentNullException.ThrowIfNull(consent);
-        ArgumentException.ThrowIfNullOrWhiteSpace(localName);
+        ArgumentNullException.ThrowIfNull(localName);
         Consent = consent;
         LocalName = localName;
     }

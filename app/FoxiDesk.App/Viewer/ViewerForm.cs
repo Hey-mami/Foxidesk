@@ -27,6 +27,7 @@ internal sealed class ViewerForm : Form
     private readonly ToolStripButton _scaleButton;
     private readonly ToolStripButton _refreshButton;
     private readonly ToolStripButton _cadButton;
+    private readonly ToolStripButton _clipboardButton;
     private readonly ToolStripButton _disconnectButton;
     private readonly ToolStripStatusLabel _statusLabel;
     private readonly StatusStrip _statusStrip;
@@ -34,6 +35,11 @@ internal sealed class ViewerForm : Form
     private ViewerSession? _session;
     private Permissions? _permissions;
     private volatile WinClipboard? _clipboard;
+    /// <summary>
+    /// Teknisyenin "Panoyu paylaş" anahtarı (W-1). Her oturumda KAPALI başlar; host'un pano izni tek başına yetmez.
+    /// Kapalıyken yerel pano okunmaz/gönderilmez ve uzaktan gelen metin yerel panoya yazılmaz.
+    /// </summary>
+    private volatile bool _shareClipboard;
     private bool _ended;
     private bool _closing;
     private bool _gotImage;
@@ -52,7 +58,8 @@ internal sealed class ViewerForm : Form
         _knownHosts = knownHosts;
         _targetId = targetId;
 
-        Text = $"{Ui.FormatId(targetId)}{(string.IsNullOrWhiteSpace(knownName) ? "" : $" – {knownName}")} – {Ui.Product}";
+        var name = Ui.PeerNameOrNull(knownName);
+        Text = $"{Ui.FormatId(targetId)}{(name == null ? "" : $" – {name}")} – {Ui.Product}";
         Icon = Ui.AppIcon;
         // Tasarım birimi 96 DPI piksel: ResumeLayout sırasında piksel boyutları (MaximumSize, MinimumSize, Padding…)
         // ekran DPI'sına ölçeklenir. AutoScaleDimensions olmadan 150–200% ölçekte metin sıkışıyordu.
@@ -93,6 +100,18 @@ internal sealed class ViewerForm : Form
             _view.Focus();
         };
         _cadButton = new ToolStripButton { Text = "Ctrl+Alt+Del", Enabled = false, ToolTipText = "Servis modunda kullanılabilir (Faz 5)" };
+        _clipboardButton = new ToolStripButton
+        {
+            Text = "Panoyu paylaş",
+            CheckOnClick = true,
+            Checked = false, // her oturumda kapalı başlar (W-1)
+            Enabled = false,
+        };
+        _clipboardButton.CheckedChanged += (_, _) =>
+        {
+            SetClipboardSharing(_clipboardButton.Checked);
+            _view.Focus();
+        };
         var fullscreenButton = new ToolStripButton { Text = "Tam ekran (F11)" };
         fullscreenButton.Click += (_, _) => ToggleFullscreen();
         _disconnectButton = new ToolStripButton
@@ -107,6 +126,7 @@ internal sealed class ViewerForm : Form
         _toolbar.Items.AddRange([
             new ToolStripLabel("Monitör:"), _monitorBox, new ToolStripSeparator(),
             _keyboardButton, _scaleButton, _refreshButton, fullscreenButton, new ToolStripSeparator(),
+            _clipboardButton, new ToolStripSeparator(),
             _cadButton, _disconnectButton,
         ]);
 
@@ -238,7 +258,7 @@ internal sealed class ViewerForm : Form
         s.ClipboardReceived += OnRemoteClipboard;
         s.Closed += reason => Ui.Post(this, () => OnEnded(reason));
 
-        Text = $"{s.PeerName} ({Ui.FormatId(_targetId)}) – {Ui.Product}";
+        Text = $"{PeerLabel} ({Ui.FormatId(_targetId)}) – {Ui.Product}";
         _view.Overlay =
             $"Onay bekleniyor…\n\nGüvenlik kodu: {s.SecurityCode}\n\n" +
             "Karşı tarafın ekranında da aynı kod görünmeli.\nKodları telefonda karşılaştırın; farklıysa bağlantıyı kesin.";
@@ -262,17 +282,18 @@ internal sealed class ViewerForm : Form
             return;
         }
         _permissions = r.Permissions;
-        Connected?.Invoke(_targetId, _session.PeerName);
+        // Ad yoksa (host adını paylaşmıyor, W-6) "son bağlantılar"a boş ad kaydedilir; liste yalnızca ID'yi gösterir.
+        Connected?.Invoke(_targetId, Ui.PeerNameOrNull(_session.PeerName) ?? "");
 
         var perms = new List<string> { "Görüntü" };
         if (r.Permissions.Control) perms.Add("Kontrol");
         if (r.Permissions.Clipboard) perms.Add("Pano");
-        _statusLabel.Text = $"Bağlı: {_session.PeerName} · Güvenlik kodu: {_session.SecurityCode} · İzinler: {string.Join(", ", perms)}"
+        _statusLabel.Text = $"Bağlı: {Ui.EscapeMnemonic(PeerLabel)} · Güvenlik kodu: {_session.SecurityCode} · İzinler: {string.Join(", ", perms)}"
                             + (r.Permissions.Control ? "" : " · Yalnızca izleme");
         if (!_gotImage) _view.Overlay = "Görüntü bekleniyor…";
         SetControlsEnabled(true);
         _view.InputEnabled = r.Permissions.Control;
-        if (r.Permissions.Clipboard) StartClipboard();
+        // Pano otomatik BAŞLAMAZ: host izin verse de teknisyen "Panoyu paylaş"ı açmalı (W-1). Düğme SetControlsEnabled'da etkinleşir.
         _view.Focus();
     }
 
@@ -306,25 +327,55 @@ internal sealed class ViewerForm : Form
         }
     }
 
+    /// <summary>Karşı tarafın adı; ad yoksa (boş/"?") hedef ID.</summary>
+    private string PeerLabel => Ui.PeerNameOrNull(_session?.PeerName) ?? Ui.FormatId(_targetId);
+
+    private void UpdateClipboardButton()
+    {
+        var allowed = !_ended && _permissions?.Clipboard == true;
+        _clipboardButton.Enabled = allowed;
+        if (!allowed && _clipboardButton.Checked) _clipboardButton.Checked = false; // CheckedChanged → durdurur
+        _clipboardButton.ToolTipText = allowed
+            ? "Açıkken kopyaladığınız metin karşı tarafa gider, karşı tarafın kopyaladığı metin panonuza yazılır. Parola kopyalamadan önce kapatın."
+            : "Karşı taraf pano izni vermedi.";
+    }
+
+    private void SetClipboardSharing(bool on)
+    {
+        if (on && !_ended && _permissions?.Clipboard == true)
+        {
+            _shareClipboard = true;
+            StartClipboard();
+        }
+        else
+        {
+            StopClipboard();
+        }
+    }
+
     private void StartClipboard()
     {
-        if (_clipboard != null) return;
+        if (_clipboard != null || !_shareClipboard) return;
         try
         {
             var cb = new WinClipboard();
-            cb.TextChanged += t => Enqueue(s => s.SendClipboardAsync(t));
+            cb.TextChanged += t =>
+            {
+                if (_shareClipboard) Enqueue(s => s.SendClipboardAsync(t));
+            };
             _clipboard = cb;
         }
         catch (Exception ex)
         {
             AppLog.Error("Pano izleyicisi başlatılamadı", ex);
+            _clipboardButton.Checked = false; // anahtar "açık" görünüp çalışmıyor olmasın
         }
     }
 
     private void OnRemoteClipboard(string text)
     {
-        // Ağ iş parçacığı. İzin yoksa (host zaten göndermemeli) yok say.
-        if (_permissions?.Clipboard != true) return;
+        // Ağ iş parçacığı. İzin yoksa (host zaten göndermemeli) veya teknisyen paylaşımı açmadıysa yok say (W-1).
+        if (_permissions?.Clipboard != true || !_shareClipboard) return;
         _clipboard?.SetText(text);
     }
 
@@ -450,6 +501,7 @@ internal sealed class ViewerForm : Form
         _refreshButton.Enabled = on;
         _monitorBox.Enabled = on && _monitorBox.Items.Count > 1;
         _cadButton.Enabled = false; // Faz 5
+        UpdateClipboardButton();
     }
 
     private void ToggleFullscreen()
@@ -493,6 +545,7 @@ internal sealed class ViewerForm : Form
 
     private void StopClipboard()
     {
+        _shareClipboard = false;
         var cb = _clipboard;
         _clipboard = null;
         cb?.Dispose();

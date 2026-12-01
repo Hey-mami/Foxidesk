@@ -16,7 +16,7 @@ dotnet list FoxiDesk.sln package --vulnerable --include-transitive
 
 | # | Kural | Nasıl doğrulandı | Durum |
 |---|---|---|---|
-| 1 | Gizli mod yok; her zaman görünür gösterge | Kod incelemesi: `SessionBanner.cs` (her zaman üstte, kapatılamaz, saniyede bir yeniden gösterilir), bildirim alanı balonu `MainForm.cs:286`; elle: `app/FoxiDesk.App/TESTING.md`. Bant yalnızca birincil monitörde (W-4). | ⚠️ |
+| 1 | Gizli mod yok; her zaman görünür gösterge | Kod incelemesi: `SessionBanner.cs` (her zaman üstte, kapatılamaz, saniyede bir yeniden gösterilir), bildirim alanı balonu `MainForm.cs:286`; elle: `app/FoxiDesk.App/TESTING.md` §3. W-4 düzeltildi: her monitörde bant (`SessionBanners`), elle 3.7–3.9. | ✅ |
 | 2 | Varsayılan: her bağlantıda onay | `HostSession.AskConsentAsync`; testler `Rejected_consent_closes_viewer_with_reason_and_audits`, `Consent_timeout_rejects`, `Input_clipboard_and_monitor_selection_before_consent_are_ignored`. Katılımsız erişim kodu yok. | ✅ |
 | 3 | Kendi kripto algoritması/protokolü yok | Kanal: `SslStream` (iç + dış TLS); imza: .NET/Go standart ECDSA; kod incelemesi (S1-4): elle birleştirilmiş şifreleme yok. | ✅ |
 | 4 | Relay/kontrol düzlemi içerik görmez, loglamaz | İç TLS (`SecureChannel.cs`); testler `TestPairAndRelay1MiB` (yük logda yok), `TestUntrustedStringsAreNeverLogged`; `CoreLog` yalnızca istisna türü yazar. | ✅ |
@@ -26,7 +26,7 @@ dotnet list FoxiDesk.sln package --vulnerable --include-transitive
 | 8 | İmza/güncelleme anahtarları donanımda/çevrimdışı | Henüz imza/güncelleme anahtarı yok (Faz 8). Relay anahtarı: 0600 zorunlu (`TestRejectsLooseKeyPermissions`). | ⚠️ |
 | 9 | Ağdan gelen her girdi düşman | Boyut/biçim sınırları ve ayrıştırma testleri (`ProtocolTests`, `proto_test.go`), Go fuzz `FuzzHandshakeLine`, JPEG başlık denetimi (S1-4). C# ayrıştırıcıları için fuzz testi yok. | ⚠️ |
 | 10 | Teknisyen hesaplarında 2FA | v0.1'de hesap yok (Faz 6). | ⚠️ |
-| 11 | En az yetki; izinler ayrı; yalnızca izleme modu | Host tarafı zorlama: `Input_is_applied_only_with_control_permission`, `Clipboard_flows_both_ways_only_with_permission`; yalnızca izleme: `ViewOnly` testi. Onay penceresinde "Kontrol" varsayılan işaretli (W-3); viewer panosu host iznine bağlı otomatik açılıyor (W-1). | ⚠️ |
+| 11 | En az yetki; izinler ayrı; yalnızca izleme modu | Host tarafı zorlama: `Input_is_applied_only_with_control_permission`, `Clipboard_flows_both_ways_only_with_permission`; yalnızca izleme: `ViewOnly` testi. W-3 düzeltildi: onayda yalnızca görüntü varsayılan (elle 2.2b, 2.8b); W-1 düzeltildi: viewer panosu ayrı, varsayılan kapalı anahtar (elle 9.0–9.0e). | ✅ |
 | 12 | Kötüye kullanıma sıfır tolerans; uyarı metni kaldırılamaz | `ConsentForm.ScamWarning` sabit (`ConsentForm.cs:12`), ayarı yok; hesap kapatma Faz 6. | ✅ |
 
 ## B. Protokol ve uygulama güvenlik özellikleri
@@ -51,23 +51,24 @@ dotnet list FoxiDesk.sln package --vulnerable --include-transitive
 | Monitör indeksi sınırı | `Messages.DecodeSelectMonitor` (negatif ret), `HostSession.cs:365` (yalnızca listedeki) ; test `Select_monitor_switches_capture_and_resends_screen_info` | ✅ |
 | Onay: varsayılan ret (Enter/Esc/kapatma = ret), 30 sn zaman aşımı, Kabul 1,5 sn gecikmeli | `ConsentForm.cs:156-161`, `HostSession.cs:217`; Core zaman aşımı testi `Consent_timeout_rejects`; pencere davranışı elle (`TESTING.md`) | ✅ |
 | Spam koruması: engelleme listesi, 3 ret → 10 dk | `ConsentPromptAdapter.cs:14-15,53,87`; elle test. Not: aynı mekanizma meşru desteği de 10 dk engelleyebilir (tasarım gereği). | ⚠️ |
-| Her zaman görünen oturum bandı | `SessionBanner.cs`; elle test; yalnızca birincil monitör (W-4) | ⚠️ |
-| Onay penceresindeki ad temizlenir (RTL, sıfır genişlik, görünmez dolgu, aksan yığma, boşluk dolgusu) | `TextSanitizer.cs`; testler `Display_name_strips_spoofing_characters`, `Display_name_limits_stacked_marks_and_length`, `Sanitizer_rules`. `&` kısayol sorunu App'te (W-5). | ✅ |
+| Her zaman görünen oturum bandı | `SessionBanner.cs`: `SessionBanners` her `Screen.AllScreens` için bir bant açar, `DisplaySettingsChanged`'de yeniden oluşturur; hepsi her zaman üstte, odak çalmaz, kapatılamaz, "Bağlantıyı kes" içerir (W-4). Elle: `TESTING.md` 3.1–3.9 | ✅ |
+| Onay penceresindeki ad temizlenir (RTL, sıfır genişlik, görünmez dolgu, aksan yığma, boşluk dolgusu) | `TextSanitizer.cs`; testler `Display_name_strips_spoofing_characters`, `Display_name_limits_stacked_marks_and_length`, `Sanitizer_rules`. W-5 düzeltildi: karşı tarafın metnini gösteren `Label`'larda `UseMnemonic = false`, ToolStrip durum metninde `Ui.EscapeMnemonic`; elle `TESTING.md` 2.14. | ✅ |
 | İçerik loglanmaz (relay, Core, App) | Relay testleri (yukarıda); `CoreLog.cs` yalnızca tür adı; `AppLog`/denetim logu kod incelemesi | ✅ |
 | Relay DoS sınırları (IP/64 başına hız + eşzamanlılık, toplam bağlantı tavanı, hedef ID başına, yeni ID oluşturma) | testler `TestConnectionRateLimit`, `TestConcurrentConnectionCap`, `TestGlobalConnectionCap`, `TestConnectRateLimits`, `TestBusy`, `TestNewIDRateLimitPerIP`, `TestNewIDRateLimitGlobal`, `TestKeyForAddr`, `TestHandshakeTimeout`, `TestSessionIdleTimeout` | ✅ |
 | Relay anahtar dosyası 0600, durum dizini 0700, `ids.json` 0600 ve atomik | `certs.go:48,114,135`, `idstore.go:137-171`; testler `TestRejectsLooseKeyPermissions`, `TestOpenRejectsCorruptFiles`, `TestPersistFailureRollsBack` | ✅ |
 | Cihaz anahtarı dışa aktarılamaz (CNG) | `CngDeviceIdentity.cs:65` kod incelemesi; Windows CI testi S1-2'de | ⚠️ |
 | Test/Linux PFX dosyası 0600, bozuk dosyanın üzerine yazılmaz | `SoftwareDeviceIdentity.cs`; testler `LoadOrCreate_persists_the_same_key`, `LoadOrCreate_does_not_overwrite_corrupt_file` | ✅ |
-| Viewer panosu teknisyenin açık rızasıyla paylaşılır | Otomatik açılıyor (W-1, `ViewerForm.cs:261`) | ❌ |
-| Denetim logu bütünlüğü / dosya izinleri | `JsonLinesAuditLog.cs`; `%ProgramData%` ACL'leri Faz 8 (W-7) | ⚠️ |
+| Viewer panosu teknisyenin açık rızasıyla paylaşılır | `ViewerForm.cs`: araç çubuğunda "Panoyu paylaş" (`CheckOnClick`), her oturumda kapalı; kapalıyken pano dinleyicisi yok, gelen metin uygulanmaz; host izni yoksa pasif (W-1). Elle: `TESTING.md` 9.0–9.0e | ✅ |
+| Host adı onaydan önce sızmaz (varsayılan) | `AppSettings.DisplayName` varsayılanı boş (eski ayarlarda Windows kullanıcı adıyla aynıysa bir kez temizlenir); boş ad gönderilir (Core "?" yapar), viewer ad yerine ID gösterir. Ayarlar etiketi "Görünen ad (karşı tarafa gösterilir)" (W-6). Elle: `TESTING.md` 1.7, 2.15, 2.16 | ✅ |
+| Denetim logu bütünlüğü / dosya izinleri | `JsonLinesAuditLog.cs`; W-7 ara çözüm: `%LocalAppData%\<Ürün>\audit.log` (kullanıcıya özel, başka yerel kullanıcı önceden oluşturamaz), `AppPaths.AuditFile`. Elle: `TESTING.md` 10.3. Makine geneli log + ACL Faz 8 | ✅ |
 | Bağımlılık açıkları | `dotnet list package --vulnerable --include-transitive`: açık yok (S1-4, 2026-11-30). Go: bağımlılık yok; `govulncheck` CI'a S1-1 ile ekleniyor. | ✅ |
 
 ## Özet (S1-4)
 
 | | ✅ | ⚠️ | ❌ |
 |---|---|---|---|
-| A. PLAN §5 kuralları (12) | 6 | 6 | 0 |
-| B. Protokol/uygulama özellikleri (28) | 21 | 5 | 2 |
-| **Toplam (40)** | **27** | **11** | **2** |
+| A. PLAN §5 kuralları (12) | 8 | 4 | 0 |
+| B. Protokol/uygulama özellikleri (29) | 25 | 3 | 1 |
+| **Toplam (41)** | **33** | **7** | **1** |
 
-Açık ❌ satırlar: **B-1** (güvenlik kodu, protokol kararı gerekiyor) ve **W-1** (viewer panosu, Windows geliştiricisi).
+Açık ❌ satır: **B-1** (güvenlik kodu, protokol kararı gerekiyor). W-1, W-3, W-4, W-5, W-6, W-7 App tarafında düzeltildi; Windows'ta elle doğrulama `TESTING.md` adımlarıyla.

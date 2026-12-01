@@ -27,7 +27,14 @@ internal sealed class AppSettings
     public int RelayPort { get; set; } = 443;
     /// <summary>Relay SPKI SHA-256, küçük harf hex (64).</summary>
     public string RelayPin { get; set; } = "";
-    public string DisplayName { get; set; } = Environment.UserName;
+    /// <summary>Ayar dosyası biçim sürümü (geçişler için). Eski dosyalarda yoktur (0).</summary>
+    public int SettingsVersion { get; set; }
+
+    /// <summary>
+    /// Karşı tarafa gösterilen ad. Host'ta onaydan ÖNCE (HELLO) gider; bu yüzden varsayılan BOŞTUR (W-6):
+    /// ID'yi bilen biri Windows kullanıcı adını öğrenemesin. Boşsa karşı taraf ad yerine ID görür.
+    /// </summary>
+    public string DisplayName { get; set; } = "";
     public KeyboardMode KeyboardMode { get; set; } = KeyboardMode.Physical;
     /// <summary>Engellenen cihazların SPKI SHA-256 hex listesi (onay penceresi açılmadan reddedilir).</summary>
     public List<string> BlockedFingerprints { get; set; } = [];
@@ -69,7 +76,14 @@ internal sealed class AppSettings
                 {
                     s.BlockedFingerprints ??= [];
                     s.RecentDevices ??= [];
-                    if (string.IsNullOrWhiteSpace(s.DisplayName)) s.DisplayName = Environment.UserName;
+                    s.DisplayName = s.DisplayName?.Trim() ?? "";
+                    if (s.SettingsVersion < CurrentVersion)
+                    {
+                        // W-6 geçişi: eski sürümler Windows kullanıcı adını varsayılan olarak kaydediyordu; kullanıcı
+                        // bilerek seçmediyse paylaşmayı bırak (gerekirse Ayarlar'dan yeniden yazılabilir).
+                        if (string.Equals(s.DisplayName, Environment.UserName, StringComparison.Ordinal)) s.DisplayName = "";
+                        s.SettingsVersion = CurrentVersion;
+                    }
                     return s;
                 }
             }
@@ -78,8 +92,10 @@ internal sealed class AppSettings
         {
             AppLog.Error("Ayarlar okunamadı, varsayılanlar kullanılıyor", e);
         }
-        return new AppSettings();
+        return new AppSettings { SettingsVersion = CurrentVersion };
     }
+
+    private const int CurrentVersion = 2;
 
     public void Save()
     {
@@ -129,7 +145,7 @@ internal sealed class AppSettings
                         break;
                     }
                     case "--name":
-                        DisplayName = Next();
+                        DisplayName = Next().Trim();
                         break;
                     default:
                         return $"Bilinmeyen parametre: {a}";

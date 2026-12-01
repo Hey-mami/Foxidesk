@@ -56,7 +56,15 @@ internal sealed class SettingsForm : Form
             MaximumSize = new Size(420, 0),
             ForeColor = Color.DimGray,
         });
-        Row("Görünen adınız:", _name);
+        Row("Görünen ad (karşı tarafa gösterilir):", _name);
+        grid.Controls.Add(new Label());
+        grid.Controls.Add(new Label
+        {
+            Text = "Boş bırakılabilir. Bu bilgisayara bağlanan kişi adı onaydan önce görür; boşsa yalnızca ID görünür.",
+            AutoSize = true,
+            MaximumSize = new Size(420, 0),
+            ForeColor = Color.DimGray,
+        });
         Row("Klavye modu:", _keyboard);
 
         var removeBlocked = new Button { Text = "Seçili engeli kaldır", AutoSize = true };
@@ -102,12 +110,7 @@ internal sealed class SettingsForm : Form
             _errors.SetError(_pin, "Pin tam olarak 64 onaltılık karakter (0-9, a-f) olmalı.");
             valid = false;
         }
-        var name = _name.Text.Trim();
-        if (name.Length == 0)
-        {
-            _errors.SetError(_name, "Görünen ad boş olamaz.");
-            valid = false;
-        }
+        var name = _name.Text.Trim(); // boş olabilir (W-6)
         if (!valid) return;
 
         _settings.RelayHost = host;

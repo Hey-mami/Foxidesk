@@ -33,6 +33,7 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 | 1.4 | "Benim ID'm" | 9 hane, `482 913 075` biçiminde. "Kopyala" ile panoya gider |
 | 1.5 | Uygulamayı ikinci kez aç | "… zaten çalışıyor" mesajı, ikinci kopya açılmaz |
 | 1.6 | Uygulamayı kapat-aç | **Aynı ID** gelir (cihaz anahtarı kalıcı) |
+| 1.7 | İlk açılışta Ayarlar → "Görünen ad (karşı tarafa gösterilir)" | Alan **boş** (Windows kullanıcı adı otomatik yazılmaz). Boşken Kaydet çalışır (W-6) |
 
 ## 2. Bağlantı ve onay
 
@@ -40,18 +41,23 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 |---|---|---|
 | 2.1 | VM-A'da VM-B'nin ID'sini yaz, **Bağlan** | VM-A'da "Onay bekleniyor… Güvenlik kodu: 123 456" |
 | 2.2 | VM-B | Onay penceresi **en üstte** açılır: ad, büyük güvenlik kodu, kırmızı uyarı metni, 30 sn sayaç |
+| 2.2b | VM-B onay penceresindeki kutular | "Ekranı görebilir" ✓ ve değiştirilemez; **"Kontrol edebilir" ☐ ve "Pano" ☐** (varsayılan yalnızca izleme, W-3) |
 | 2.3 | İki ekrandaki güvenlik kodunu karşılaştır | **Birebir aynı** |
 | 2.4 | VM-B'de hiçbir şeye dokunmadan **Enter**'a bas | İstek **reddedilir** (Enter kabul etmez). VM-A: "Karşı taraf bağlantıyı reddetti." |
 | 2.5 | Tekrar bağlan, 30 sn bekle | Otomatik ret |
 | 2.6 | Tekrar bağlan, onay penceresini çarpı ile kapat | Ret |
 | 2.7 | Arka arkaya 3 ret sonrası 4. deneme | Onay penceresi **açılmaz**, istek sessizce reddedilir (10 dk). Test sonrası uygulamayı yeniden başlat |
 | 2.7b | Onay penceresi açıkken VM-A'da viewer penceresini kapat (3 kez üst üste) | VM-B'de onay penceresi kendiliğinden kapanır. Bu iptaller **ret sayılmaz**: 4. denemede onay penceresi yine açılır |
-| 2.8 | Tekrar bağlan, **Kabul et** (Kontrol ✓, Pano ☐) | VM-A'da VM-B'nin ekranı görünür |
+| 2.8 | Tekrar bağlan, "Kontrol edebilir"i **işaretle**, **Kabul et** (Kontrol ✓, Pano ☐) | VM-A'da VM-B'nin ekranı görünür |
+| 2.8b | Tekrar bağlan, kutulara dokunmadan **Kabul et** | Yalnızca görüntü: VM-A durum çubuğunda "Yalnızca izleme", fare/klavye gitmez |
 | 2.9 | "Kabul et" düğmesi | Pencere açıldıktan sonra ilk ~1,5 sn pasif (yanlışlıkla tıklama önlemi) |
 | 2.10 | "Bu cihazı engelle" | Ret; aynı viewer'dan yeni istekte pencere açılmaz. Ayarlar → "Engellenen cihazlar"dan kaldırınca tekrar açılır |
 | 2.11 | Relay'i kapat, VM-A'dan bağlan | Anlaşılır Türkçe hata ("Sunucuya bağlanılamadı…" vb.) |
 | 2.12 | VM-B kapalıyken bağlan | "Cihaz çevrimiçi değil." |
 | 2.13 | Ayarlarda pin'in son hanesini değiştir | "Sunucu kimliği doğrulanamadı…" |
+| 2.14 | VM-A'da görünen adı `Ali & Veli && Co` yap, bağlan (W-5) | VM-B onay penceresinde ve bantta ad **birebir** `Ali & Veli && Co` görünür (`&` kaybolmaz, altı çizili harf yok) |
+| 2.15 | VM-B'de görünen ad **boş** (varsayılan), VM-A'dan bağlan (W-6) | VM-A pencere başlığı ve durum çubuğu ad yerine VM-B'nin **ID'sini** gösterir ("Bağlı: 482 913 075 · …"); "Son bağlantılar"da yalnızca ID; `?` görünmez |
+| 2.16 | VM-A'da görünen ad boş, bağlan | VM-B onay penceresi: "Adını belirtmeyen biri bu bilgisayara bağlanmak istiyor."; bant ve bildirim balonu da aynı ifadeyi kullanır |
 
 ## 3. Her zaman görünen bant (VM-B)
 
@@ -63,6 +69,9 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 | 3.4 | Banda tıkla | Odak çalmaz (yazdığın pencere aktif kalır) |
 | 3.5 | Görev çubuğu | Bant görev çubuğunda **görünmez**; bildirim alanında simge var, sağ tık → "Bağlantıyı kes" |
 | 3.6 | Banttaki **Bağlantıyı kes** | Oturum biter, bant ve simge kaybolur, VM-A'da "Bağlantı sonlandırıldı" |
+| 3.7 | VM-B'de 2 (veya 3) monitör varken bağlan (W-4) | **Her monitörün** üst ortasında birer bant; hepsinde süre ve "Bağlantıyı kes" var. 3.2–3.4 her bantta geçerli |
+| 3.8 | 2. monitördeki banttaki **Bağlantıyı kes** | Oturum biter, **tüm** bantlar kaybolur |
+| 3.9 | Oturum açıkken monitör ekle/çıkar veya bir monitörün çözünürlüğünü değiştir | Bantlar birkaç saniye içinde yeni düzene göre yeniden oluşur: her monitörde tam bir bant, eski konumda artık bant kalmaz |
 
 ## 4. Görüntü
 
@@ -130,10 +139,17 @@ Metin: Not Defteri'ne şunu yaz: `ğüşıöçİĞÜŞÖÇ @ € { } [ ] \ |`
 | 8.2 | Ctrl basılıyken viewer penceresini kapat | VM-B'de Ctrl basılı kalmaz |
 | 8.3 | Ctrl basılıyken VM-A'nın ağ kablosunu çek (VM ağ bağdaştırıcısını kapat) | Bağlantı düşer; VM-B'de Ctrl basılı kalmaz (host oturum sonunda her şeyi bırakır) |
 
-## 9. Pano (onayda "Pano" ✓)
+## 9. Pano (onayda "Pano" ✓, VM-A araç çubuğunda **"Panoyu paylaş" açık**)
+
+Viewer panosu her oturumda **kapalı** başlar; host izin verse bile teknisyen "Panoyu paylaş"ı açmadıkça hiçbir yöne geçmez (W-1).
 
 | # | Adım | Beklenen |
 |---|---|---|
+| 9.0 | Pano ✓ ile bağlan, "Panoyu paylaş"a **dokunma**. VM-A'da metin kopyala → VM-B'de yapıştır; VM-B'de metin kopyala → VM-A'da yapıştır | Düğme etkin ama **basılı değil**. Hiçbir yönde geçmez: VM-B'de eski pano, VM-A'da kendi kopyaladığın metin kalır |
+| 9.0b | "Panoyu paylaş"ı aç, 9.0'ı tekrarla | İki yönde de geçer |
+| 9.0c | Oturum ortasında "Panoyu paylaş"ı kapat, iki tarafta kopyala | Artık hiçbir yönde geçmez |
+| 9.0d | Bağlantıyı kes, aynı cihaza yeniden bağlan (Pano ✓) | "Panoyu paylaş" yine **kapalı** başlar |
+| 9.0e | Pano ☐ ile bağlan | "Panoyu paylaş" pasif; üzerine gelince "Karşı taraf pano izni vermedi." |
 | 9.1 | VM-A'da metin kopyala, VM-B'de yapıştır | Aynı metin (Türkçe karakterler dahil) |
 | 9.2 | VM-B'de kopyala, VM-A'da yapıştır | Aynı metin |
 | 9.3 | Çok kısa aralıklarla iki tarafta kopyala | Sonsuz döngü yok (app.log büyümez, CPU normal) |
@@ -149,7 +165,7 @@ Metin: Not Defteri'ne şunu yaz: `ğüşıöçİĞÜŞÖÇ @ € { } [ ] \ |`
 |---|---|---|
 | 10.1 | VM-A'da "Bağlantıyı kes" | Her iki tarafta oturum biter; VM-B'de bant kaybolur |
 | 10.2 | VM-B'de uygulamayı kapat | VM-A'da "Bağlantı kapandı…" |
-| 10.3 | Denetim logu | `%ProgramData%\FoxiDesk\audit.log` (yazılamazsa `%AppData%\FoxiDesk\audit.log`): istek/kabul/ret/başla/bitti satırları; **ekran/tuş/pano içeriği yok** |
+| 10.3 | Denetim logu | `%LocalAppData%\FoxiDesk\audit.log` (kullanıcıya özel; `%ProgramData%`'da **oluşmaz**, W-7): istek/kabul/ret/başla/bitti satırları; **ekran/tuş/pano içeriği yok** |
 | 10.4 | VM-B'de cihaz anahtarını sil (PowerShell, aşağıda), uygulamayı yeniden aç, VM-A'dan bağlan | VM-A'da kırmızı "CİHAZ KİMLİĞİ DEĞİŞTİ" uyarısı; Enter = İptal. "Riski anlıyorum" işaretlenmeden "güven" düğmesi pasif |
 | 10.5 | "Yeni anahtara güven ve bağlan" | Bağlanır; sonraki bağlantılarda uyarı çıkmaz |
 

@@ -21,22 +21,14 @@ internal static class AppPaths
     public static string DeviceCertFile => Path.Combine(DataDir, "device.cer");
 
     /// <summary>
-    /// Denetim logu: tercihen %ProgramData%\Ürün\audit.log (Faz 8'de kurulum ACL'leri ayarlayacak);
-    /// yazılamıyorsa %AppData%\Ürün\audit.log.
+    /// Denetim logu: %LocalAppData%\Ürün\audit.log (kullanıcıya özel, paylaşılmaz).
+    /// %ProgramData% kullanılmaz (W-7): orada dosyayı ilk oluşturan sahiplenir; başka bir yerel kullanıcı onu önceden
+    /// oluşturup okuyabilir/değiştirebilirdi. Kurulum ACL'leri (Faz 8) gelince makine geneline taşınabilir.
     /// </summary>
     public static string AuditFile()
     {
-        try
-        {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Brand.ProductName);
-            Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, "audit.log");
-            using (new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { }
-            return path;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return Path.Combine(DataDir, "audit.log");
-        }
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Brand.ProductName);
+        Directory.CreateDirectory(dir);
+        return Path.Combine(dir, "audit.log");
     }
 }

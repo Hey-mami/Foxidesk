@@ -40,6 +40,21 @@ internal static class Ui
         Fonts.GetOrAdd((FontFamily.GenericMonospace.Name, size, FontStyle.Regular),
             k => new Font(FontFamily.GenericMonospace, k.Size, k.Style, GraphicsUnit.Point));
 
+    /// <summary>
+    /// Karşı tarafın görünen adı; ad paylaşılmadıysa null. Core boş adı "?" olarak temizler (W-6: host'un varsayılan adı boş).
+    /// </summary>
+    public static string? PeerNameOrNull(string? name)
+    {
+        var n = name?.Trim();
+        return string.IsNullOrEmpty(n) || n == "?" ? null : n;
+    }
+
+    /// <summary>
+    /// ToolStrip öğeleri (UseMnemonic özelliği yok) için: karşı tarafın metnindeki '&amp;' kısayol öneki sayılmasın (W-5).
+    /// Label/Button/LinkLabel'da bunun yerine <c>UseMnemonic = false</c> kullanılır.
+    /// </summary>
+    public static string EscapeMnemonic(string s) => s.Replace("&", "&&", StringComparison.Ordinal);
+
     /// <summary>"482913075" → "482 913 075".</summary>
     public static string FormatId(string? id)
     {
