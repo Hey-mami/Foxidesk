@@ -171,6 +171,13 @@ jobs:
       # Çözümdeki tüm test projeleri (S1-2'nin FoxiDesk.Windows.Tests'i dahil) otomatik çalışır.
       - name: Test (çözümdeki tüm test projeleri)
         run: dotnet test FoxiDesk.sln -c Release --no-build
+      - name: GEÇİCİ S3-10 pano testi 10x
+        shell: pwsh
+        run: |
+          for ($i = 1; $i -le 10; $i++) {
+            dotnet test app/FoxiDesk.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~WinClipboard" --logger "console;verbosity=detailed" 2>&1 | Select-String -Pattern 'ATLANDI|yavaş|göründü|geldi|olayları|Passed|Failed|Pano|Error' | ForEach-Object { "[$i] $_" }
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::tur $i başarısız" }
+          }
       # S3-5: WPF arayüzünün her ekranı/durumu, ağsız örnek verilerle (açık+koyu, İndigo varsayılan + Mavi + Turuncu).
       - name: Arayüz ekran görüntüleri (WPF --screenshots)
         # Kararsız bir test işi düşürse bile derleme başarılıysa görüntüler + düzen raporu yine üretilsin (iş yine kırmızı kalır).
