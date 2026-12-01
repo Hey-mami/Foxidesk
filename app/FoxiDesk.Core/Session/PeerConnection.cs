@@ -82,7 +82,14 @@ internal sealed class PeerConnection : IAsyncDisposable
     /// bitmesi için <see cref="Timings.LingerTimeout"/> kadar süre tanınır. (Yarım kalan bir çerçeve akışı bozar,
     /// ardından CLOSE gönderilemez ve karşı taraf kapanış nedenini "connection_lost" görür.)
     /// </summary>
-    public async ValueTask SendAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
+    public ValueTask SendAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct = default) =>
+        SendCoreAsync(type, payload, lowPriority: false, ct);
+
+    /// <summary>Düşük öncelikli gönderim (FILE_CHUNK): bekleyen normal mesajlara yol verir (<see cref="FrameStream.WriteLowPriorityAsync"/>).</summary>
+    public ValueTask SendLowPriorityAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct = default) =>
+        SendCoreAsync(type, payload, lowPriority: true, ct);
+
+    private async ValueTask SendCoreAsync(MessageType type, ReadOnlyMemory<byte> payload, bool lowPriority, CancellationToken ct)
     {
         using var io = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         io.CancelAfter(_t.WriteTimeout);
@@ -93,7 +100,10 @@ internal sealed class PeerConnection : IAsyncDisposable
             try { src.CancelAfter(g); }
             catch (ObjectDisposedException) { }
         }, (io, grace));
-        await _frames.WriteAsync(type, payload, ct, io.Token).ConfigureAwait(false);
+        if (lowPriority)
+            await _frames.WriteLowPriorityAsync(type, payload, ct, io.Token).ConfigureAwait(false);
+        else
+            await _frames.WriteAsync(type, payload, ct, io.Token).ConfigureAwait(false);
     }
 
     /// <summary>PING/PONG çerçevelerini işler. İşlendiyse true döner.</summary>

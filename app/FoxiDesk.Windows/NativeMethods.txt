@@ -54,3 +54,8 @@ GlobalSize
 GlobalFree
 PostMessage
 WM_CLIPBOARDUPDATE
+
+// Dosya aktarımı (S3-2): İndirilenler klasörü
+SHGetKnownFolderPath
+FOLDERID_Downloads
+CoTaskMemFree

@@ -63,7 +63,22 @@ public sealed class ViewerSession : IAsyncDisposable
     public ValueTask SelectMonitorAsync(int index);
     public ValueTask RequestRefreshAsync();
     public ValueTask SendClipboardAsync(string text);
+    // S3-2: dosya gönderimi (docs/protocol.md §4.2). İstisna fırlatmaz; sonuç Ok veya FileTransferReasons kodu.
+    // İzin yoksa / meşgulse / ad güvensizse / >4 GiB ise / okunamazsa ağa hiçbir şey gitmez. ct iptali = FILE_CANCEL.
+    public Task<FileTransferResult> SendFileAsync(string path, IProgress<FileTransferProgress>? progress, CancellationToken ct);
+    public void CancelFile();                          // süren gönderimi iptal et
+    public bool IsSendingFile { get; }
+    public event Action<FileTransferResult>? FileTransferFinished; // gönderimi başlatan iş parçacığından
     public ValueTask DisposeAsync();                  // CLOSE gönderir ve kapatır
+}
+
+// S3-2
+public sealed record FileTransferProgress(string Name, long Sent, long Acknowledged, long Total);
+public sealed record FileTransferResult(string Name, long Size, bool Ok, string? Reason);
+public static class FileTransferReasons
+{   // host'un FILE_RESULT nedenleri + viewer'ın yerel kodu connection_lost
+    Rejected="rejected", HashMismatch="hash_mismatch", TooLarge="too_large", Io="io", Cancelled="cancelled",
+    NoPermission="no_permission", BadName="bad_name", Busy="busy", ConnectionLost="connection_lost"
 }
 
 // S1-8: host kayıt hatası. Message Core'un sabit teknik metnidir (içerik yok); kullanıcıya Code'a göre metin gösterilir.
@@ -79,6 +94,14 @@ public static class RelayErrorCodes
     public const string Io = "io";                   // bağlantı koptu, relay TLS'i kurulamadı veya beklenmeyen yanıt
     public const string Error = "error";             // yalnızca RelayError'da: beklenmeyen (RelayException olmayan) hata
 }
+
+// S3-2 platform sözleşmesi (PlatformContracts.cs):
+//   Permissions(bool View, bool Control, bool Clipboard, bool FileTransfer = false)  — CONSENT perms.file
+//   IHostPlatform.Files : IFileReceiver?   (null = dosya kabul edilmez → "rejected")
+//   IFileReceiver.Begin(safeName, size, sha256Hex) : IFileSink   (ad Core'da doğrulanmış)
+//   IFileSink { Stream Data; string Commit(); void Abort(); }    (Data.Length > 0 = devam ofseti)
+// Denetim logu olayları: "file_received" (Detail "size=N;name=AD"), "file_rejected" (Detail "reason=KOD;size=N;name=AD"
+// — güvenli olmayan ad yazılmaz, yerine "#" + SHA-256 ilk 16 hex). Dosya içeriği asla.
 
 // Kalıcı dosya tabanlı uygulamalar
 public sealed class FileKnownHosts : IKnownHosts { public FileKnownHosts(string path); }

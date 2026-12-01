@@ -16,6 +16,13 @@ internal enum MessageType : byte
     InputText = 0x22,
     ReleaseAll = 0x23,
     Clipboard = 0x30,
+    FileOffer = 0x40,
+    FileAccept = 0x41,
+    FileChunk = 0x42,
+    FileDone = 0x43,
+    FileResult = 0x44,
+    FileCancel = 0x45,
+    FileAck = 0x46,
     Pong = 0x7D,
     Ping = 0x7E,
     Close = 0x7F,
@@ -40,6 +47,18 @@ internal static class ProtocolLimits
     public const int MaxCursorSize = 256;
     public const int TileHeaderBytes = 12;
     public const int TilesHeaderBytes = 10;
+    /// <summary>S3-2: en büyük dosya (4 GiB).</summary>
+    public const long MaxFileSize = 4L * 1024 * 1024 * 1024;
+    /// <summary>FILE_CHUNK veri kısmının üst sınırı.</summary>
+    public const int MaxFileChunkData = 64 * 1024;
+    /// <summary>FILE_CHUNK başlığı: u32 id + u64 offset.</summary>
+    public const int FileChunkHeaderBytes = 12;
+    /// <summary>Viewer'ın onaylanmamış (FILE_ACK almamış) en fazla veri miktarı.</summary>
+    public const int FileWindowBytes = 1024 * 1024;
+    /// <summary>Host en geç bu kadar veride bir FILE_ACK gönderir (sözleşme: ≤ <see cref="FileWindowBytes"/>).</summary>
+    public const int FileAckEveryBytes = 256 * 1024;
+    /// <summary>Dosya adı üst sınırı (UTF-16 karakter).</summary>
+    public const int MaxFileNameChars = 200;
     public const string CodecJpegTiles = "jpeg-tiles";
     public const string RoleViewer = "viewer";
     public const string RoleHost = "host";
