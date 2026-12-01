@@ -40,9 +40,9 @@ dotnet list FoxiDesk.sln package --vulnerable --include-transitive
 | TOFU: değişen host anahtarı reddedilir; kayıt yalnızca başarılı el sıkışmasından sonra; bozuk dosya "boş" sayılmaz | `SecureChannel.cs:52-91`, `FileKnownHosts.cs`; testler `Tofu_trusts_first_use_and_detects_changed_host_key`, `KnownHosts_corrupt_file_throws_instead_of_trusting_everything` | ✅ |
 | Güvenlik kodu gerçek TLS sertifikalarından hesaplanır | Geri çağırmadaki değer el sıkışmasından sonra `RemoteCertificate` ile yeniden doğrulanır (`SecureChannel.cs:84,130,143`); testler `SecurityCode_matches_known_vectors`, `Accepted_session_streams_screen_with_matching_security_codes` | ✅ |
 | Güvenlik kodunun kötü niyetli relay'e (ilk bağlantı MITM) direnci | 6 hane, taahhütsüz → önceden üretilmiş anahtar havuzuyla öğütülebilir (B-1) | ❌ |
-| Karşılıklı TLS: host istemci sertifikası zorunlu | `SecureChannel.cs:106`; test `Host_requires_a_client_certificate` (Linux/OpenSSL). SChannel üzerinde S1-2 Windows CI testiyle doğrulanacak. | ⚠️ |
+| Karşılıklı TLS: host istemci sertifikası zorunlu | `SecureChannel.cs:106`; testler `Host_requires_a_client_certificate`, `Viewer_without_certificate_never_reaches_consent` (HELLO/onay/oturum yok, bağlantı kapanır), `Host_sees_only_identities_proven_in_the_handshake` — Linux/OpenSSL ve Windows/SChannel CI'da geçer (2026-12-01). TLS 1.3'te sertifikasız istemcinin el sıkışması kendi tarafında başarılı görünebilir; ret host'ta olur ve istemcinin ilk okuması düşer. Not: SChannel istemcisi `AllowTlsResume=true` iken aynı TargetHost için daha önce kullandığı sertifikayı kendiliğinden yeniden gönderir (tam el sıkışması + CertificateVerify, devam değil); host'un gördüğü kimlik yine o bağlantıda kanıtlanmıştır (`threat-model.md` §4.3). | ✅ |
 | Yalnızca tam ECDSA P-256 kabul (brainpool/secp256k1/P-384/RSA ret) | `Spki.cs:54`; testler `Spki_check_accepts_only_exact_p256`, `Host_rejects_non_p256_client_even_if_tls_would_negotiate`, `Non_p256_peer_curve_is_rejected` | ✅ |
-| Sertifika doğrulaması sırasında ağ isteği yok (AIA/CRL/OCSP) | `TlsPolicy.cs`; testler `Peer_certificate_aia_url_is_never_fetched_by_host`, `..._by_viewer`, `Relay_certificate_aia_url_is_never_fetched` | ✅ |
+| Sertifika doğrulaması sırasında ağ isteği yok (AIA/CRL/OCSP) | `TlsPolicy.cs`; testler `Peer_certificate_aia_url_is_never_fetched_by_host`, `..._by_viewer`, `Relay_certificate_aia_url_is_never_fetched` — Linux ve Windows CI'da 0 istek (2026-12-01). Saldırgan ucu Go süreci (`TestSupport/evilpeer`): Windows'ta saldırganı .NET/SChannel ile oynatınca saldırganın KENDİ zincirini göndermek için lsass'ın yaptığı AIA isteği ölçümü kirletiyordu (kurban davranışı değil; kanıt `threat-model.md` §4.3). | ✅ |
 | TLS yeniden anlaşma ve oturum devamı kapalı | `TlsPolicy.cs`; test `Inner_and_outer_tls_options_are_hardened` | ✅ |
 | TLS sürümü ≥ 1.2 | Relay `server.go:59`; iç TLS işletim sistemi varsayılanı (.NET 10: TLS 1.2/1.3) | ✅ |
 | Boyut sınırları (çerçeve 8 MiB, JSON 64 KiB, metin 4 KiB, pano 1 MiB, imleç 256², relay satırı 4 KB) | `FrameStream.cs:35`, `JsonModels.cs:113`, `Messages.cs`; testler `FrameStream_rejects_invalid_lengths`, `Oversized_json_is_rejected`, `Text_is_strict_utf8_and_bounded`, `Cursor_round_trips_and_validates`, `TestReadLineLimits`, `TestOversizedLineCloses` | ✅ |
@@ -68,7 +68,7 @@ dotnet list FoxiDesk.sln package --vulnerable --include-transitive
 | | ✅ | ⚠️ | ❌ |
 |---|---|---|---|
 | A. PLAN §5 kuralları (12) | 8 | 4 | 0 |
-| B. Protokol/uygulama özellikleri (29) | 25 | 3 | 1 |
-| **Toplam (41)** | **33** | **7** | **1** |
+| B. Protokol/uygulama özellikleri (29) | 26 | 2 | 1 |
+| **Toplam (41)** | **34** | **6** | **1** |
 
 Açık ❌ satır: **B-1** (güvenlik kodu, protokol kararı gerekiyor). W-1, W-3, W-4, W-5, W-6, W-7 App tarafında düzeltildi; Windows'ta elle doğrulama `TESTING.md` adımlarıyla.

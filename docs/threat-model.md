@@ -52,7 +52,7 @@
 | `ids.json` | Relay `state/` | ID ↔ anahtar bağı; bozulursa ID'ler başka anahtarlara verilebilir |
 | `known_hosts.json` | Viewer `%AppData%` | TOFU kaydı; değiştirilirse MITM fark edilmez |
 | `settings.json` (relay pini, engellenen cihazlar) | `%AppData%` | Pin değiştirilirse sahte relay kabul edilir |
-| Denetim logu (`audit.log`) | `%ProgramData%` veya `%AppData%` | İnkâr edilemezlik (kim, ne zaman, hangi izinler) |
+| Denetim logu (`audit.log`) | `%LocalAppData%\<Ürün>\` (W-7) | İnkâr edilemezlik (kim, ne zaman, hangi izinler) |
 | Kullanılabilirlik (relay, host'un desteğe erişimi) | Relay | Ürünün satılabilirliği |
 | *Gelecek:* güncelleme imza anahtarı, Authenticode sertifikası, kontrol düzlemi CA anahtarı | Henüz yok (Faz 6/8) | Tedarik zinciri: tüm müşterilere kod çalıştırma (AnyDesk 2024 dersi) |
 
@@ -97,7 +97,7 @@ Kısaltmalar: **S** kimlik sahteciliği · **T** kurcalama · **R** inkâr · **
 | STRIDE | Tehdit | Önlem | Kalan risk |
 |---|---|---|---|
 | S | Sahte relay (A3) | SPKI pini, sabit zamanlı karşılaştırma (`RelayConnection.cs:72`); test `Wrong_relay_pin_is_rejected` | Düşük (pin ilk kurulumda doğru girilmeli; QuickSupport'ta gömülü olacak) |
-| I | **Sertifika zinciri kurulurken ağ isteği** (A3): saldırganın sertifikasındaki AIA adresi indirilir → IP sızıntısı | **S1-4 düzeltildi:** zincir politikası çevrimdışı, sistem deposu yok, iptal denetimi yok (`TlsPolicy.cs`, `RelayConnection.cs:80`); test `Relay_certificate_aia_url_is_never_fetched` | Düşük |
+| I | **Sertifika zinciri kurulurken ağ isteği** (A3): saldırganın sertifikasındaki AIA adresi indirilir → IP sızıntısı | **S1-4 düzeltildi:** zincir politikası çevrimdışı, sistem deposu yok, iptal denetimi yok (`TlsPolicy.cs`, `RelayConnection.cs:80`); test `Relay_certificate_aia_url_is_never_fetched` (Linux + Windows CI, saldırgan relay Go süreci; bkz. §4.3 Windows notları) | Düşük |
 
 ### 4.3 Core — iç TLS, kimlik, TOFU, güvenlik kodu
 
@@ -105,13 +105,45 @@ Kısaltmalar: **S** kimlik sahteciliği · **T** kurcalama · **R** inkâr · **
 |---|---|---|---|
 | S | Relay/MITM viewer'a sahte host sunar (A2) | TOFU: kayıtlı SPKI ile sabit zamanlı karşılaştırma (`FileKnownHosts.cs:40`), uyuşmazlıkta `HostKeyChangedException` ve büyük uyarı (`KeyChangedForm`); test `Tofu_trusts_first_use_and_detects_changed_host_key` | Düşük (bilinen cihazlar için) |
 | S | **İlk bağlantıda MITM + güvenlik kodu öğütme (B-1)** (A2) | 6 haneli kod iki ekranda karşılaştırılır | **YÜKSEK — açık bulgu B-1** (§5) |
-| S | Sahte viewer (A1/A4) | Host istemci sertifikasını zorunlu tutar (`SecureChannel.cs:106`, test `Host_requires_a_client_certificate`); parmak izi + güvenlik kodu onay penceresinde | Orta: v0.1'de viewer kimliği yalnızca kendinden imzalı + kendi yazdığı ad → kimlik doğrulama **insana** kalır (Faz 6 doğrulanmış firma) |
+| S | Sahte viewer (A1/A4) | Host istemci sertifikasını zorunlu tutar (`SecureChannel.cs:106`; testler `Host_requires_a_client_certificate`, `Viewer_without_certificate_never_reaches_consent`, Linux + Windows CI); parmak izi + güvenlik kodu onay penceresinde | Orta: v0.1'de viewer kimliği yalnızca kendinden imzalı + kendi yazdığı ad → kimlik doğrulama **insana** kalır (Faz 6 doğrulanmış firma) |
 | S/T | Geri çağırmada görülen sertifika ≠ kullanılan sertifika | **S1-4:** el sıkışmasından sonra `RemoteCertificate` ile yeniden karşılaştırma (`SecureChannel.cs:84,130,143`); TLS yeniden anlaşma ve oturum devamı kapalı (`TlsPolicy.cs`, test `Inner_and_outer_tls_options_are_hardened`) | Düşük |
 | S | P-256 olmayan anahtar (brainpool, secp256k1 — aynı 256 bit) | **S1-4:** eğri OID'si ve nokta biçimi tam olarak denetlenir (`Spki.cs:54`); test `Spki_check_accepts_only_exact_p256`, `Host_rejects_non_p256_client_even_if_tls_would_negotiate` | Düşük |
 | T | TOFU kaydının el sıkışması başarısız olsa da yazılması | Kayıt yalnızca başarılı el sıkışması + sertifika yeniden doğrulamasından sonra (`SecureChannel.cs:91`) | Düşük |
-| I | **AIA ile host'a onaysız ağ isteği yaptırmak** (A4): ID'yi bilen herkes, onay penceresi açılmadan host'un gerçek IP'sini öğrenebilir / iç ağa GET attırabilir; aynısı viewer için (A2/A5) | **S1-4 düzeltildi:** çevrimdışı zincir politikası iki tarafta (`TlsPolicy.cs`, `SecureChannel.cs:66,115`); testler `Peer_certificate_aia_url_is_never_fetched_by_host/_by_viewer` | Düşük |
-| I | Onaydan önce host adının öğrenilmesi (A4) | — (HELLO onaydan önce gider, `HostSession.cs:87`; varsayılan ad Windows kullanıcı adı, `AppSettings.cs:30`) | Orta (bulgu W-6) |
+| I | **AIA ile host'a onaysız ağ isteği yaptırmak** (A4): ID'yi bilen herkes, onay penceresi açılmadan host'un gerçek IP'sini öğrenebilir / iç ağa GET attırabilir; aynısı viewer için (A2/A5) | **S1-4 düzeltildi:** çevrimdışı zincir politikası iki tarafta (`TlsPolicy.cs`, `SecureChannel.cs:66,115`); testler `Peer_certificate_aia_url_is_never_fetched_by_host/_by_viewer` (Linux + Windows CI, saldırgan ucu Go süreci) | Düşük |
+| I | Onaydan önce host adının öğrenilmesi (A4) | HELLO onaydan önce gider (`HostSession.cs:87`), ama varsayılan görünen ad artık boş (W-6 kapatıldı, 242cc8c) | Düşük (kullanıcı kendisi ad girerse onaydan önce görünür; ayar etiketi bunu söyler) |
 | R | Viewer "ben bağlanmadım" der | Denetim logunda viewer SPKI parmak izi + zaman + izinler | Orta (log yerel ve korumasız, bkz. 4.6) |
+
+**Windows/SChannel notları (CI teşhisi 2026-12-01, `windows-latest`, .NET 10).** Teşhis testi (geçici, kaldırıldı)
+her AIA isteğinin kaynak sürecini (`netstat -ano`), isteği 1,5 sn bekleterek hangi tarafın geciktiğini ve iki uç
+arasına konan bir vekil ile TLS uçuşlarının bayt sayılarını ölçtü:
+
+- **.NET'in uzak sertifika doğrulaması ağa çıkmaz.** `TlsPolicy.OfflineChainPolicy()` ile `X509Chain.Build` ve
+  `SslStreamCertificateContext.Create(..., offline: true)` → 0 istek; kontrol olarak varsayılan politika ve
+  `offline: false` → test sürecinden 1 istek (`User-Agent: Microsoft-CryptoAPI/10.0`). Yani
+  `CertificateChainPolicy.DisableCertificateDownloads` Windows'ta uygulanıyor.
+- **İlk CI hatalarındaki tek istek saldırganın kendi tarafındandı.** İstek `lsass` sürecinden geliyor; SChannel,
+  bir ucun KENDİ sertifika zincirini göndermek için kuruyor. Kanıt: sunucu sertifikasında AIA varken ClientHello
+  hemen gidiyor ama sunucunun ilk uçuşu ancak AIA isteği kapanınca çıkıyor (sunucu bekliyor); istemci
+  sertifikasında AIA varken istemci ClientHello'yu bile AIA isteği bitene kadar göndermiyor. Kurban rolündeki
+  sunucu, `CertificateChainPolicy` verilmediğinde bile karşı tarafın AIA'sını lsass'ta indirmedi (indirme yalnızca
+  .NET'in varsayılan zincir politikasından, test sürecinden geldi). FoxiDesk sertifikaları kendinden imzalı ve
+  AIA'sız olduğu için kendi zincirimizi kurmak ağa çıkmaz.
+- **Test düzeltmesi:** saldırgan ucu artık Go (`crypto/tls`, hiçbir zaman AIA indirmez) süreci
+  (`app/FoxiDesk.Tests/TestSupport/evilpeer`); üç AIA testi her iki platformda da **0 istek** bekler ve Windows'ta
+  geçer. Go yoksa Linux'ta .NET saldırgana düşülür; Windows'ta test açık hata verir.
+- **Sertifikasız viewer:** TLS 1.3'te istemci el sıkışmasını sunucu istemci sertifikasını denetlemeden bitirir;
+  ret host'ta olur (`RelayException("tls")`, HELLO/onay/oturum yok, istemcinin ilk okuması düşer).
+  İlk CI hatasının (`Host_requires_a_client_certificate`, host başarılı döndü) kök nedeni: test sürecindeki
+  "anonim" SslStream varsayılan `AllowTlsResume=true` ile, aynı TargetHost (`foxidesk-peer`) için önceki bir
+  testin saldırgan istemcisinin sertifikasını SChannel önbelleğinden **kendiliğinden yeniden gönderdi**. Vekil
+  ölçümü bunun oturum devamı OLMADIĞINI gösterir: ClientHello 378 B (PSK yok), sunucu tam sertifika uçuşu
+  (≈741 B), istemcinin ikinci uçuşu Certificate+CertificateVerify+Finished 505 B; `AllowTlsResume=false` iken
+  88 B (boş Certificate) ve host reddeder. Host'un gördüğü kimlik o bağlantıda özel anahtarla kanıtlanmıştır;
+  host tarafında zafiyet yok. FoxiDesk viewer'ı `AllowTlsResume=false` ve açık sertifika kullanır. Test
+  `Host_sees_only_identities_proven_in_the_handshake` bu davranışı belgeler (Windows: ya ret ya da yalnızca
+  kanıtlanmış kimlik; Linux: kesin ret).
+- Kalan risk: yok (bu konularda). İzlenecek: Windows/.NET güncellemelerinde `DisableCertificateDownloads`
+  eşlemesinin değişmesi — AIA testleri Windows CI'da her push'ta çalışır.
 
 ### 4.4 Core — oturum ve ayrıştırma (host tarafı, A4'e karşı)
 
@@ -129,7 +161,7 @@ Kısaltmalar: **S** kimlik sahteciliği · **T** kurcalama · **R** inkâr · **
 | STRIDE | Tehdit | Önlem | Kalan risk |
 |---|---|---|---|
 | D | **JPEG "bombası"**: 64×64 karoda 60000×60000 bildiren başlık → GDI+ gigabaytlarca bellek | **S1-4:** viewer, karoyu kod çözücüye vermeden önce SOF boyutunun karo boyutuna eşit olduğunu ve türün SOF0/1/2 olduğunu denetler (`JpegHeader.cs`, `ViewerSession.cs:148`); testler `Tiles_with_jpeg_size_different_from_rect_are_a_protocol_violation`, `Jpeg_header_*`; App ayrıca ekran ≤ 16384 (`RemoteView.cs:21`) | Düşük–Orta (GDI+ JPEG kod çözücüsü yine de saldırı yüzeyi; Windows güncel tutulmalı) |
-| T/I | **Viewer panosu otomatik paylaşılır** (A5): host "pano" iznini kendisi verdiği için teknisyenin kopyaladığı her şey (parolalar dahil) host'a gider ve host teknisyenin panosuna yazabilir | — | **Orta — bulgu W-1** (App) |
+| T/I | **Viewer panosu otomatik paylaşılır** (A5): host "pano" iznini kendisi verdiği için teknisyenin kopyaladığı her şey (parolalar dahil) host'a gider ve host teknisyenin panosuna yazabilir | Viewer'da "Panoyu paylaş" anahtarı, her oturumda kapalı (W-1 kapatıldı, 242cc8c) | Düşük (teknisyen anahtarı bilerek açarsa paylaşılır) |
 | T | Onaydan önce ekran/pano verisi | `RequireAccepted()` (`ViewerSession.cs:141-158`), ikinci CONSENT reddedilir | Düşük |
 
 ### 4.6 Windows / App (host yerel makine, A1 ve A6'ya karşı)
@@ -137,25 +169,25 @@ Kısaltmalar: **S** kimlik sahteciliği · **T** kurcalama · **R** inkâr · **
 | STRIDE | Tehdit | Önlem | Kalan risk |
 |---|---|---|---|
 | S | Dolandırıcı onayı aceleye getirir (A1) | Varsayılan düğme ve Enter/Esc = **Reddet** (`ConsentForm.cs:156`), Kabul 1,5 sn sonra etkin (`:161`), 30 sn'de otomatik ret, kapatma = ret, sabit uyarı metni (`:12`), "Doğrulanmamış kişi" etiketi, güvenlik kodu | Orta (sosyal mühendislik teknik olarak tamamen engellenemez) |
-| E | Gizli oturum (Kural 1) | Her zaman üstte, kapatılamaz bant (`SessionBanner.cs`), saniyede bir yeniden gösterilir; bildirim alanı balonu | Orta: bant yalnızca **birincil** monitörde (bulgu W-4); kontrol izni olan viewer başka bir "en üstte" pencereyle üstünü örtebilir |
-| E | Kontrol izni varsayılan açık (Kural 11) | — | Düşük–Orta (bulgu W-3) |
+| E | Gizli oturum (Kural 1) | Her zaman üstte, kapatılamaz bant (`SessionBanner.cs`), saniyede bir yeniden gösterilir; bildirim alanı balonu | Düşük–Orta: bant her monitörde (W-4 kapatıldı, 242cc8c); kontrol izni olan viewer başka bir "en üstte" pencereyle üstünü örtebilir |
+| E | Kontrol izni varsayılan açık (Kural 11) | Onayda "Kontrol edebilir" varsayılan kapalı (W-3 kapatıldı, 242cc8c) | Düşük |
 | S | Cihaz anahtarının çalınması (A6) | CNG, dışa aktarılamaz (`CngDeviceIdentity.cs:65`), kullanıcı kapsamı (DPAPI) | Orta: aynı kullanıcıyla çalışan zararlı anahtarı **kullanabilir** (çalamaz) |
 | T | `known_hosts.json` / `settings.json` (pin) değiştirme (A6) | `%AppData%` kullanıcı ACL'si | Orta (yerel yönetici/aynı kullanıcı zararlısı her şeyi değiştirebilir — kapsam dışı) |
-| R | Denetim logunun silinmesi/değiştirilmesi (A6, ayrıca kontrol izni olan viewer) | JSON Lines, ekleme modu | **Orta:** `%ProgramData%` dosyası ilk açan kullanıcıya ait; başka yerel kullanıcı önceden oluşturup sahiplenebilir; kontrol izni olan uzak kişi silebilir (Faz 8 kurulum ACL'leri, merkezi log Faz 6) |
+| R | Denetim logunun silinmesi/değiştirilmesi (A6, ayrıca kontrol izni olan viewer) | JSON Lines, ekleme modu | **Orta:** W-7 ara çözümüyle log `%LocalAppData%` altında (başka yerel kullanıcı önceden oluşturamaz, 242cc8c); kontrol izni olan uzak kişi silebilir (Faz 8 kurulum ACL'leri, merkezi log Faz 6) |
 | I | Log dosyalarında içerik | `CoreLog` yalnızca istisna türü; `AppLog` olay + istisna mesajı; denetim logu yalnızca meta veri | Düşük |
 
 ## 5. Açık bulgular (S1-4)
 
 | ID | Önem | Bulgu | Durum |
 |---|---|---|---|
-| **B-1** | **Yüksek (tasarım)** | **Güvenlik kodu, ilk bağlantıda kötü niyetli relay'e karşı yeterli değil.** Kod 6 hane (~20 bit) ve taahhütsüz (commitment yok). Relay (A2), viewer'a kendi anahtarı K1 ile host gibi görünür (viewer bu host'u ilk kez görüyorsa TOFU kabul eder), viewer'ın kodunu `kod(V,K1)` öğrenir; sonra host'a viewer gibi bağlanırken host sertifikasını gördükten **sonra** istemci sertifikasını seçer: önceden üretilmiş ~1 milyon P-256 anahtarlık bir havuzdan `kod(K2,H) = kod(V,K1)` olan K2'yi bulur (yalnızca ~1 M SHA-256, saniyenin altında). Havuz bir kez üretilir (~1 dk) ve her kurbanda tekrar kullanılır. İki ekrandaki kodlar aynı görünür. Bilinen cihazlarda TOFU korur; risk **ilk bağlantıdadır** — QuickSupport senaryosunda ise neredeyse her bağlantı ilk bağlantıdır. | Açık — protokol kararı gerekli (Kural 3 gereği kendi taahhüt protokolümüzü yazmıyoruz). Öneriler: (1) Faz 6'da kontrol düzlemi imzalı teknisyen sertifikası (asıl çözüm); (2) o zamana kadar kodu uzatmak (≥ 12 hane ≈ 40 bit, havuz maliyeti ~10¹² anahtar) veya tam parmak izi karşılaştırması seçeneği; (3) host tarafında da bilinen teknisyen TOFU'su. Kanal bağlama (tls-exporter) tek başına yetmez: MITM sunucu rolündeyken kendi rastgele değerlerini öğütebilir. |
-| W-1 | Orta | Viewer panosu, host izin verdiği anda otomatik ve sürekli paylaşılıyor (`ViewerForm.cs:261,295-314`): kötü niyetli host teknisyenin panosunu (parolalar) okur ve ona metin itebilir. | Windows geliştiricisine (öneri: viewer tarafında ayrı, varsayılan kapalı "Panoyu paylaş" anahtarı veya yalnızca açık eylemle gönderim) |
+| **B-1** | **Yüksek (tasarım)** | **Güvenlik kodu, ilk bağlantıda kötü niyetli relay'e karşı yeterli değil.** Kod 6 hane (~20 bit) ve taahhütsüz (commitment yok). Relay (A2), viewer'a kendi anahtarı K1 ile host gibi görünür (viewer bu host'u ilk kez görüyorsa TOFU kabul eder), viewer'ın kodunu `kod(V,K1)` öğrenir; sonra host'a viewer gibi bağlanırken host sertifikasını gördükten **sonra** istemci sertifikasını seçer: önceden üretilmiş ~1 milyon P-256 anahtarlık bir havuzdan `kod(K2,H) = kod(V,K1)` olan K2'yi bulur (yalnızca ~1 M SHA-256, saniyenin altında). Havuz bir kez üretilir (~1 dk) ve her kurbanda tekrar kullanılır. İki ekrandaki kodlar aynı görünür. Bilinen cihazlarda TOFU korur; risk **ilk bağlantıdadır** — QuickSupport senaryosunda ise neredeyse her bağlantı ilk bağlantıdır. | Açık — protokol kararı gerekli (Kural 3 gereği kendi taahhüt protokolümüzü yazmıyoruz). Öneriler: (1) Faz 6'da kontrol düzlemi imzalı teknisyen sertifikası (asıl çözüm); (2) o zamana kadar kodu uzatmak (≥ 12 hane ≈ 40 bit, havuz maliyeti ~10¹² anahtar) veya tam parmak izi karşılaştırması seçeneği; (3) host tarafında da bilinen teknisyen TOFU'su. Kanal bağlama (tls-exporter) tek başına yetmez: MITM sunucu rolündeyken kendi rastgele değerlerini öğütebilir. **Ürün sahibi kararı 2026-12-01: v0.1'de kabul edildi; müşteriye çıkmadan önce zorunlu (Faz 6 teknisyen sertifikası).** |
+| W-1 | Orta | Viewer panosu, host izin verdiği anda otomatik ve sürekli paylaşılıyor (`ViewerForm.cs:261,295-314`): kötü niyetli host teknisyenin panosunu (parolalar) okur ve ona metin itebilir. | ✅ **Kapatıldı** (242cc8c): viewer'da her oturumda kapalı başlayan "Panoyu paylaş" anahtarı; kapalıyken pano okunmaz/yazılmaz. Doğrulama: `security-checklist.md` W-1 satırı, `TESTING.md` 9.0–9.0e |
 | W-2 | Düşük | `RemoteView` GDI+ ile saldırgan verisini çözüyor (`RemoteView.cs:150`). Core artık boyutu doğruluyor; kod çözücü yüzeyi kalıyor. | Bilgi; Windows güncel tutulmalı |
-| W-3 | Düşük–Orta | Onay penceresinde "Kontrol edebilir" varsayılan işaretli (`ConsentForm.cs:111`) — Kural 11 (en az yetki). | Windows geliştiricisine (öneri: varsayılan kapalı veya ayrı onay) |
-| W-4 | Düşük–Orta | Oturum bandı yalnızca birincil monitörde (`SessionBanner.cs:114`); viewer ikinci monitörü izlerken o ekrandaki kullanıcı bandı görmeyebilir (Kural 1). | Windows geliştiricisine (öneri: her monitörde veya yakalanan monitörde bant) |
-| W-5 | Düşük | Karşı tarafın adını gösteren `Label`'larda `UseMnemonic` açık (`ConsentForm.cs:55-62`, `SessionBanner.cs:46`): adda `&` karakterleri gizlenir/kısayol olur. | Windows geliştiricisine (`UseMnemonic = false`) |
-| W-6 | Düşük–Orta | Host, onaydan **önce** HELLO ile adını gönderiyor (`HostSession.cs:87`); varsayılan ad Windows kullanıcı adı (`AppSettings.cs:30`). ID'yi bilen herkes kullanıcı adını öğrenir (KVKK). | PM kararı (öneri: varsayılan ad bilgisayar adı yerine nötr metin veya adı CONSENT sonrasına taşımak — protokol değişikliği) |
-| W-7 | Düşük | Denetim logu `%ProgramData%`'da ilk oluşturan kullanıcıya ait (`AppPaths.cs:31`); başka yerel kullanıcı dosyayı önceden oluşturup sahiplenebilir. | Bilinen (NEXT.md); Faz 8 kurulum ACL'leri |
+| W-3 | Düşük–Orta | Onay penceresinde "Kontrol edebilir" varsayılan işaretli (`ConsentForm.cs:111`) — Kural 11 (en az yetki). | ✅ **Kapatıldı** (242cc8c): "Kontrol edebilir" varsayılan kapalı. Doğrulama: `TESTING.md` 2.2b, 2.8b |
+| W-4 | Düşük–Orta | Oturum bandı yalnızca birincil monitörde (`SessionBanner.cs:114`); viewer ikinci monitörü izlerken o ekrandaki kullanıcı bandı görmeyebilir (Kural 1). | ✅ **Kapatıldı** (242cc8c): `SessionBanners` her monitörde bant, ekran düzeni değişince yeniden oluşturulur. Doğrulama: `TESTING.md` 3.7–3.9 |
+| W-5 | Düşük | Karşı tarafın adını gösteren `Label`'larda `UseMnemonic` açık (`ConsentForm.cs:55-62`, `SessionBanner.cs:46`): adda `&` karakterleri gizlenir/kısayol olur. | ✅ **Kapatıldı** (242cc8c): etiketlerde `UseMnemonic = false`, durum metninde `Ui.EscapeMnemonic`. Doğrulama: `TESTING.md` 2.14 |
+| W-6 | Düşük–Orta | Host, onaydan **önce** HELLO ile adını gönderiyor (`HostSession.cs:87`); varsayılan ad Windows kullanıcı adı (`AppSettings.cs:30`). ID'yi bilen herkes kullanıcı adını öğrenir (KVKK). | ✅ **Kapatıldı** (242cc8c, bce0088): varsayılan görünen ad boş (eski ayarda Windows kullanıcı adıyla aynıysa bir kez temizlenir); ad yoksa viewer ID gösterir. Doğrulama: `TESTING.md` 1.7, 2.15, 2.16 |
+| W-7 | Düşük | Denetim logu `%ProgramData%`'da ilk oluşturan kullanıcıya ait (`AppPaths.cs:31`); başka yerel kullanıcı dosyayı önceden oluşturup sahiplenebilir. | ✅ **Kapatıldı (ara çözüm)** (242cc8c): denetim logu `%LocalAppData%\<Ürün>\audit.log` (kullanıcıya özel). Doğrulama: `TESTING.md` 10.3. Makine geneli log + ACL Faz 8 |
 | W-8 | Bilgi | CI eylemleri SHA ile değil etiketle sabitlenmiş (`.github/workflows/ci.yml`). | DevOps'a (tedarik zinciri sertleştirmesi) |
 
 S1-4'te **düzeltilenler**: AIA ile ağ isteği (iç TLS iki yön + dış TLS), P-256 eğri denetimi, el sıkışması sonrası sertifika yeniden doğrulaması, renegotiation/resumption kapatma, JPEG bombası, ad temizleme sertleştirmesi, relay yeni-ID hız sınırları, relay toplam bağlantı tavanı. Ayrıntı ve testler: `CHANGELOG.md`, `security-checklist.md`.

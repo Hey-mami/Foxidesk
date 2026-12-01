@@ -14,6 +14,9 @@ namespace FoxiDesk.Tests;
 public sealed class SecurityTests
 {
     // ── İç TLS: karşı tarafın sertifikası dışarıya istek yaptıramaz ─────────
+    // Saldırgan tarafı Go süreci (EvilPeer) oynar: Windows'ta .NET/SChannel saldırganı kendi zincirini
+    // göndermek için AIA'yı kendisi indirir (lsass) ve ölçümü kirletir. Go yoksa ve Windows değilse saldırgan
+    // .NET SslStream ile oynanır (OpenSSL de AIA indirmez); Windows'ta Go zorunludur (CI'da kurulu).
     [Fact]
     public async Task Peer_certificate_aia_url_is_never_fetched_by_host()
     {
@@ -21,10 +24,25 @@ public sealed class SecurityTests
         using var host = SoftwareDeviceIdentity.CreateEphemeral();
         using var evilViewer = CertIdentity.WithAia(aia.Url);
 
-        // Saldırgan kendi zincirini çevrimdışı kurar: ölçülen tek şey host'un davranışı.
-        var (hostChannel, evil) = await HostVersusRawClientAsync(host, evilViewer);
-        await hostChannel.Stream.DisposeAsync();
-        await evil.DisposeAsync();
+        string? bin = await EvilBinaryAsync();
+        if (bin is null)
+        {
+            var (hostChannel, evil) = await HostVersusRawClientAsync(host, evilViewer);
+            await hostChannel.Stream.DisposeAsync();
+            await evil.DisposeAsync();
+        }
+        else
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            await using var evil = await EvilPeer.StartClientAsync(bin, evilViewer.Certificate.ExportCertificatePem(), evilViewer.ExportPrivateKeyPem(), ((IPEndPoint)listener.LocalEndpoint).Port);
+            using var tcp = await listener.AcceptTcpClientAsync();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var ch = await SecureChannel.AuthenticateAsHostAsync(tcp.GetStream(), host, SecureChannel.CreateServerContext(host), cts.Token);
+            Assert.Equal(evilViewer.SpkiSha256, ch.PeerSpkiSha256); // el sıkışması gerçekten tamamlandı
+            Assert.Equal("handshake ok", await evil.NextLineAsync());
+            await ch.Stream.DisposeAsync();
+        }
 
         await Task.Delay(500);
         Assert.Equal(0, aia.Connections);
@@ -37,12 +55,36 @@ public sealed class SecurityTests
         using var evilHost = CertIdentity.WithAia(aia.Url);
         using var viewer = SoftwareDeviceIdentity.CreateEphemeral();
 
-        var (h, v) = await HandshakeAsync(evilHost, viewer, new MemoryKnownHosts());
-        await h.Stream.DisposeAsync();
-        await v.Stream.DisposeAsync();
+        string? bin = await EvilBinaryAsync();
+        if (bin is null)
+        {
+            var (h, v) = await HandshakeAsync(evilHost, viewer, new MemoryKnownHosts());
+            await h.Stream.DisposeAsync();
+            await v.Stream.DisposeAsync();
+        }
+        else
+        {
+            await using var evil = await EvilPeer.StartServerAsync(bin, evilHost.Certificate.ExportCertificatePem(), evilHost.ExportPrivateKeyPem());
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(evil.EndPoint);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var ch = await SecureChannel.AuthenticateAsViewerAsync(tcp.GetStream(), viewer, "482913075", new MemoryKnownHosts(), cts.Token);
+            Assert.Equal(evilHost.SpkiSha256, ch.PeerSpkiSha256);
+            Assert.Equal("handshake ok", await evil.NextLineAsync());
+            await ch.Stream.DisposeAsync();
+        }
 
         await Task.Delay(500);
         Assert.Equal(0, aia.Connections);
+    }
+
+    /// <summary>Go saldırgan ikilisi; Go yoksa null (yalnızca Windows dışında kabul edilir, bkz. EvilPeer).</summary>
+    private static async Task<string?> EvilBinaryAsync()
+    {
+        string? bin = await EvilPeer.BuildAsync();
+        if (bin is null && OperatingSystem.IsWindows())
+            Assert.Fail("Windows'ta AIA testleri Go (evilpeer) gerektirir: .NET saldırgan ölçümü kirletir.");
+        return bin;
     }
 
     [Theory]
@@ -68,21 +110,32 @@ public sealed class SecurityTests
     {
         await using var aia = new ConnectionProbe();
         using var evilRelay = CertIdentity.WithAia(aia.Url);
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var server = Task.Run(async () =>
+        string? bin = await EvilBinaryAsync();
+        if (bin is null)
         {
-            using var c = await listener.AcceptTcpClientAsync();
-            await using var ssl = new System.Net.Security.SslStream(c.GetStream(), false);
-            await ssl.AuthenticateAsServerAsync(new System.Net.Security.SslServerAuthenticationOptions
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var server = Task.Run(async () =>
             {
-                ServerCertificateContext = System.Net.Security.SslStreamCertificateContext.Create(evilRelay.Certificate, null, offline: true),
+                using var c = await listener.AcceptTcpClientAsync();
+                await using var ssl = new System.Net.Security.SslStream(c.GetStream(), false);
+                await ssl.AuthenticateAsServerAsync(new System.Net.Security.SslServerAuthenticationOptions
+                {
+                    ServerCertificateContext = System.Net.Security.SslStreamCertificateContext.Create(evilRelay.Certificate, null, offline: true),
+                });
+                _ = await ssl.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false); // istemci kapatana kadar
             });
-            _ = await ssl.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false); // istemci kapatana kadar
-        });
-        var ep = new RelayEndpoint("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, Hex.Lower(evilRelay.SpkiSha256));
-        await using (var conn = await RelayConnection.OpenAsync(ep, CancellationToken.None)) { }
-        try { await server.WaitAsync(TimeSpan.FromSeconds(5)); } catch (IOException) { }
+            var ep = new RelayEndpoint("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, Hex.Lower(evilRelay.SpkiSha256));
+            await using (var conn = await RelayConnection.OpenAsync(ep, CancellationToken.None)) { }
+            try { await server.WaitAsync(TimeSpan.FromSeconds(5)); } catch (IOException) { }
+        }
+        else
+        {
+            await using var evil = await EvilPeer.StartServerAsync(bin, evilRelay.Certificate.ExportCertificatePem(), evilRelay.ExportPrivateKeyPem());
+            var ep = new RelayEndpoint("127.0.0.1", evil.Port, Hex.Lower(evilRelay.SpkiSha256));
+            await using (var conn = await RelayConnection.OpenAsync(ep, CancellationToken.None)) { }
+            Assert.Equal("handshake ok", await evil.NextLineAsync());
+        }
 
         await Task.Delay(500);
         Assert.Equal(0, aia.Connections);
@@ -213,6 +266,12 @@ public sealed class SecurityTests
         Assert.NotNull(ex);
     }
 
+    // TLS 1.3'te istemci kendi el sıkışmasını sunucu istemci sertifikasını denetlemeden ÖNCE bitirir; bu yüzden
+    // sertifikasız bir istemcinin AuthenticateAsClientAsync'i başarılı dönebilir (Windows/SChannel'de böyle).
+    // Ölçülen şey host'tur: kanal kurulmaz, bağlantı kapanır, istemci tek bayt bile okuyamaz.
+    // AllowTlsResume=false şart: aksi halde SChannel istemcisi aynı TargetHost için bu süreçte daha önce
+    // kullanılmış bir istemci sertifikasını KENDİLİĞİNDEN yeniden gönderir (bkz.
+    // Host_sees_only_identities_proven_in_the_handshake) ve "sertifikasız" istemci aslında sertifikalı olur.
     [Fact]
     public async Task Host_requires_a_client_certificate()
     {
@@ -221,15 +280,113 @@ public sealed class SecurityTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var ht = SecureChannel.AuthenticateAsHostAsync(hs, host, SecureChannel.CreateServerContext(host), cts.Token);
         await using var anon = new System.Net.Security.SslStream(vs, false);
-        var ct = anon.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions
-        {
-            TargetHost = SecureChannel.TargetHost,
-            RemoteCertificateValidationCallback = (_, cert, _, _) => cert is not null, // saldırgan rolü
-        }, cts.Token);
-        var ex = await Record.ExceptionAsync(() => ht);
-        var rex = Assert.IsType<RelayException>(ex);
+        var ct = anon.AuthenticateAsClientAsync(AnonymousClientOptions(SecureChannel.TargetHost, allowResume: false), cts.Token);
+
+        var rex = Assert.IsType<RelayException>(await Record.ExceptionAsync(() => ht));
         Assert.Equal("tls", rex.Code);
-        try { await ct; } catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException) { }
+        await AssertPeerUnusableAsync(anon, ct, cts.Token);
+    }
+
+    // Uçtan uca: sertifikasız viewer HostAgent'a kadar gelir ama HELLO işlenmez, onay sorulmaz, oturum açılmaz.
+    [Fact]
+    public async Task Viewer_without_certificate_never_reaches_consent()
+    {
+        var consent = new FakeConsent((_, _) => Task.FromResult(new ConsentResult(true, new Permissions(true, true, true))));
+        await using var h = await Harness.StartAsync(consent);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var stream = await RelayClient.ConnectAsync(h.Relay.Endpoint, h.HostId, TestTimings.Fast, cts.Token);
+        await using var anon = new System.Net.Security.SslStream(stream, false);
+        var ct = anon.AuthenticateAsClientAsync(AnonymousClientOptions(SecureChannel.TargetHost, allowResume: false), cts.Token);
+
+        await AssertPeerUnusableAsync(anon, ct, cts.Token);
+        await Wait.UntilAsync(() => h.Audit.Events.Any(e => e.Event == "error" && e.Detail == "connect:tls"), "host TLS reddi");
+        await Task.Delay(300);
+        Assert.Empty(consent.Requests);
+        Assert.Empty(h.Sessions);
+        Assert.Empty(h.Started);
+    }
+
+    // Windows/SChannel İSTEMCİSİ, AllowTlsResume=true iken (.NET varsayılanı) aynı TargetHost için daha önce
+    // kullandığı istemci sertifikasını, uygulama hiç sertifika vermese de kendiliğinden yeniden gönderir.
+    // CI teşhisi (2026-12-01, vekil ile bayt sayımı): ClientHello'da PSK yok (378 B, devam DEĞİL), sunucu tam
+    // sertifika uçuşu gönderir, istemcinin ikinci uçuşu Certificate+CertificateVerify+Finished = 505 B;
+    // AllowTlsResume=false iken aynı uçuş 88 B (boş Certificate) ve host reddeder.
+    // Yani host'un gördüğü kimlik BU el sıkışmasında özel anahtarla kanıtlanmıştır (sunucu tarafı oturum
+    // devamı yok; host'un AllowTlsResume=false ayarı geçerli). Bu bir istemci tarafı davranışıdır; FoxiDesk
+    // viewer'ı zaten AllowTlsResume=false ve açık sertifika kullanır. Kesin özellik (her platformda): host ya
+    // reddeder ya da yalnızca bu bağlantıda kanıtlanan kimliği görür. OpenSSL (Linux) istemcisi sertifikayı
+    // yeniden göndermez: orada beklenti kesin rettir.
+    [Fact]
+    public async Task Host_sees_only_identities_proven_in_the_handshake()
+    {
+        using var hostA = SoftwareDeviceIdentity.CreateEphemeral();
+        using var hostB = SoftwareDeviceIdentity.CreateEphemeral();
+        using var x = SoftwareDeviceIdentity.CreateEphemeral();
+        string target = "reuse-" + Guid.NewGuid().ToString("N"); // başka testlerin SChannel önbelleğinden yalıtılmış
+
+        // 1) Saldırgan X anahtarıyla bağlanır.
+        {
+            var (hs, vs) = await TcpPair.CreateAsync();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var ht = SecureChannel.AuthenticateAsHostAsync(hs, hostA, SecureChannel.CreateServerContext(hostA), cts.Token);
+            await using var evil = new System.Net.Security.SslStream(vs, false);
+            var opts = AnonymousClientOptions(target, allowResume: true);
+            opts.ClientCertificateContext = System.Net.Security.SslStreamCertificateContext.Create(x.Certificate, null, offline: true);
+            await evil.AuthenticateAsClientAsync(opts, cts.Token);
+            var ch = await ht;
+            Assert.Equal(x.SpkiSha256, ch.PeerSpkiSha256);
+            await evil.WriteAsync(new byte[] { 1 }, cts.Token);
+            Assert.Equal(1, await ch.Stream.ReadAsync(new byte[1], cts.Token));
+            await ch.Stream.WriteAsync(new byte[] { 2 }, cts.Token);
+            Assert.Equal(1, await evil.ReadAsync(new byte[1], cts.Token)); // varsa NewSessionTicket da işlenir
+            await ch.Stream.DisposeAsync();
+        }
+
+        // 2) Aynı süreç, uygulama düzeyinde sertifika VERMEDEN, aynı TargetHost ile başka bir host'a bağlanır.
+        {
+            var (hs, vs) = await TcpPair.CreateAsync();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var ht = SecureChannel.AuthenticateAsHostAsync(hs, hostB, SecureChannel.CreateServerContext(hostB), cts.Token);
+            await using var anon = new System.Net.Security.SslStream(vs, false);
+            var ct = anon.AuthenticateAsClientAsync(AnonymousClientOptions(target, allowResume: true), cts.Token);
+            var ex = await Record.ExceptionAsync(() => ht);
+            if (ex is null)
+            {
+                // Yalnızca Windows'ta beklenen (yukarıda açıklanan) SChannel istemci davranışı.
+                Assert.True(OperatingSystem.IsWindows(), "Bu platformda sertifikasız istemci kabul edilmemeli.");
+                var ch = await ht;
+                Assert.Equal(x.SpkiSha256, ch.PeerSpkiSha256);
+                await ch.Stream.DisposeAsync();
+                try { await ct; } catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException) { }
+            }
+            else
+            {
+                Assert.Equal("tls", Assert.IsType<RelayException>(ex).Code);
+                await AssertPeerUnusableAsync(anon, ct, cts.Token);
+            }
+        }
+    }
+
+    private static System.Net.Security.SslClientAuthenticationOptions AnonymousClientOptions(string target, bool allowResume) => new()
+    {
+        TargetHost = target,
+        AllowTlsResume = allowResume,
+        RemoteCertificateValidationCallback = (_, cert, _, _) => cert is not null, // saldırgan rolü
+    };
+
+    /// <summary>Reddedilen istemci: el sıkışması ya başarısız olur ya da ilk okuma hata/EOF döner (TLS 1.3).</summary>
+    private static async Task AssertPeerUnusableAsync(System.Net.Security.SslStream peer, Task handshake, CancellationToken ct)
+    {
+        try { await handshake; }
+        catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException) { return; }
+        int n;
+        try
+        {
+            await peer.WriteAsync(new byte[] { 0, 0, 0, 1 }, ct);
+            n = await peer.ReadAsync(new byte[16], ct);
+        }
+        catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException) { return; }
+        Assert.Equal(0, n);
     }
 
     [Fact]
@@ -368,6 +525,8 @@ internal sealed class CertIdentity : IDeviceIdentity, IDisposable
     public byte[] SpkiSha256 { get; }
     public byte[] Sign(ReadOnlySpan<byte> data) =>
         _key.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+
+    public string ExportPrivateKeyPem() => _key.ExportPkcs8PrivateKeyPem();
 
     public void Dispose()
     {
