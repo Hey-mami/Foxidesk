@@ -1,0 +1,17 @@
+<!-- Vurgu: Turkuaz (docs/ui/design.md v2 §3.3). Ham renkler temadan bağımsız; ThemeManager Light/Dark alt kümesini
+     Brush.Accent* anahtarlarına yazar. Danger/uyarı/güvenlik kutusu renkleri vurgudan ETKİLENMEZ (§8 kural 16). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Color x:Key="Accent.Light.Fill">#0A7570</Color>
+  <Color x:Key="Accent.Light.FillHover">#08635F</Color>
+  <Color x:Key="Accent.Light.Text">#0A7570</Color>
+  <Color x:Key="Accent.Light.Subtle">#E3F4F2</Color>
+  <Color x:Key="Accent.Light.SubtleText">#075753</Color>
+  <Color x:Key="Accent.Light.Mark">#0F9C94</Color>
+  <Color x:Key="Accent.Dark.Fill">#0B7A74</Color>
+  <Color x:Key="Accent.Dark.FillHover">#096B66</Color>
+  <Color x:Key="Accent.Dark.Text">#4FD1C5</Color>
+  <Color x:Key="Accent.Dark.Subtle">#123A37</Color>
+  <Color x:Key="Accent.Dark.SubtleText">#7FE3D9</Color>
+  <Color x:Key="Accent.Dark.Mark">#40C8BD</Color>
+</ResourceDictionary>

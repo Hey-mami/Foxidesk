@@ -1,13 +1,17 @@
 <Application x:Class="FoxiDesk.Desktop.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             ShutdownMode="OnMainWindowClose">
+             ShutdownMode="OnExplicitShutdown">
   <Application.Resources>
     <ResourceDictionary>
+      <!-- Yuvalar (ThemeManager): [0] renk belirteçleri (Tokens.Light/Dark/yüksek karşıtlık), [1] vurgu fırçaları, [2] denetimler.
+           Stil anahtarları: Button.Primary, Button.Secondary, Button.Strong, Button.Danger, Button.Ghost, Button.Toolbar,
+           TextBox.Default, Card (+ Themes/Controls.xaml başındaki liste). Renkler yalnızca {DynamicResource Brush.*}. -->
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Themes/Tokens.Light.xaml"/>
+        <ResourceDictionary/>
+        <ResourceDictionary Source="Themes/Controls.xaml"/>
       </ResourceDictionary.MergedDictionaries>
-      <!-- Ajan A: Tokens.Dark, Accents/*, Controls.xaml ve ThemeManager ekler. Stil anahtarları: Button.Primary, Button.Secondary, Button.Strong, Button.Danger, Button.Ghost, Button.Toolbar, TextBox.Default, Card. -->
     </ResourceDictionary>
   </Application.Resources>
 </Application>

@@ -1,0 +1,62 @@
+<!-- Koyu tema: Tokens.Light.xaml ile AYNI anahtarlar (docs/ui/design.md v2 §3.4 koyu). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <SolidColorBrush x:Key="Brush.Bg" Color="#1E1E20"/>
+  <SolidColorBrush x:Key="Brush.Surface" Color="#2A2A2D"/>
+  <SolidColorBrush x:Key="Brush.Surface2" Color="#333337"/>
+  <SolidColorBrush x:Key="Brush.Border" Color="#3D3D42"/>
+  <SolidColorBrush x:Key="Brush.BorderStrong" Color="#8E8E93"/>
+  <SolidColorBrush x:Key="Brush.Text" Color="#F5F5F7"/>
+  <SolidColorBrush x:Key="Brush.Text2" Color="#AEAEB4"/>
+  <SolidColorBrush x:Key="Brush.Text3" Color="#9C9CA3"/>
+  <SolidColorBrush x:Key="Brush.Accent" Color="#7D7AFF"/>
+  <SolidColorBrush x:Key="Brush.AccentFill" Color="#5B54E0"/>
+  <SolidColorBrush x:Key="Brush.OnAccent" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.AccentSubtle" Color="#2A2850"/>
+  <SolidColorBrush x:Key="Brush.Danger" Color="#C93C37"/>
+  <SolidColorBrush x:Key="Brush.OnDanger" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.DangerBg" Color="#3D2020"/>
+  <SolidColorBrush x:Key="Brush.Success" Color="#5BD27A"/>
+  <SolidColorBrush x:Key="Brush.SuccessBg" Color="#1D3324"/>
+  <SolidColorBrush x:Key="Brush.Warning" Color="#FFC155"/>
+  <SolidColorBrush x:Key="Brush.WarningBg" Color="#3A2F1A"/>
+  <SolidColorBrush x:Key="Brush.Info" Color="#79B8FF"/>
+  <SolidColorBrush x:Key="Brush.InfoBg" Color="#172C44"/>
+  <CornerRadius x:Key="Radius.Control">8</CornerRadius>
+  <CornerRadius x:Key="Radius.Card">10</CornerRadius>
+  <FontFamily x:Key="Font.Ui">Segoe UI Variable Text, Segoe UI</FontFamily>
+  <sys:Double x:Key="Font.Body">14</sys:Double>
+
+  <SolidColorBrush x:Key="Brush.Sidebar" Color="#28282B"/>
+  <SolidColorBrush x:Key="Brush.SidebarMaterial" Color="#942C2C30"/>
+  <SolidColorBrush x:Key="Brush.Pane" Color="#1F1F21"/>
+  <SolidColorBrush x:Key="Brush.Separator" Color="#3D3D42"/>
+  <SolidColorBrush x:Key="Brush.ButtonBg" Color="#48484D"/>
+  <SolidColorBrush x:Key="Brush.ButtonEdge" Color="#56565C"/>
+  <SolidColorBrush x:Key="Brush.ButtonShade" Color="#48000000"/>
+  <SolidColorBrush x:Key="Brush.Hover" Color="#14FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.Pressed" Color="#22FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.SegBg" Color="#1C1C1E"/>
+  <SolidColorBrush x:Key="Brush.SegOn" Color="#5A5A5F"/>
+  <SolidColorBrush x:Key="Brush.Field" Color="#1C1C1E"/>
+  <SolidColorBrush x:Key="Brush.WarningText" Color="#FFC155"/>
+  <SolidColorBrush x:Key="Brush.DangerText" Color="#FF7B72"/>
+  <SolidColorBrush x:Key="Brush.DangerBgText" Color="#FF7B72"/>
+  <SolidColorBrush x:Key="Brush.DangerHover" Color="#B3332F"/>
+  <SolidColorBrush x:Key="Brush.NoticeBg" Color="#3A2F1A"/>
+  <SolidColorBrush x:Key="Brush.NoticeEdge" Color="#5A4826"/>
+  <SolidColorBrush x:Key="Brush.NoticeIcon" Color="#E0A23B"/>
+  <SolidColorBrush x:Key="Brush.NoticeText" Color="#F5F5F7"/>
+  <SolidColorBrush x:Key="Brush.HudBg" Color="#1C1C1E"/>
+  <SolidColorBrush x:Key="Brush.HudText" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Brush.HudText2" Color="#EBEBF0"/>
+  <SolidColorBrush x:Key="Brush.Scrim" Color="#66000000"/>
+  <Color x:Key="Color.Shadow">#000000</Color>
+  <sys:Double x:Key="Shadow.Opacity">0.48</sys:Double>
+  <SolidColorBrush x:Key="Brush.AccentFillHover" Color="#4E47CF"/>
+  <SolidColorBrush x:Key="Brush.AccentText" Color="#A5A1FF"/>
+  <SolidColorBrush x:Key="Brush.AccentSubtleText" Color="#BEBBFF"/>
+  <SolidColorBrush x:Key="Brush.Focus" Color="#A5A1FF"/>
+  <SolidColorBrush x:Key="Brush.AccentGlow" Color="#4D7D7AFF"/>
+</ResourceDictionary>

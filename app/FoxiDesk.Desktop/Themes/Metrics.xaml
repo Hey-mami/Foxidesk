@@ -1,0 +1,26 @@
+<!-- Temadan bağımsız belirteçler (design.md v2 §3.5–3.7): aralık, köşe, yazı tipi aileleri. Renk YOK. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <CornerRadius x:Key="Radius.Control">8</CornerRadius>
+  <CornerRadius x:Key="Radius.Card">10</CornerRadius>
+  <CornerRadius x:Key="Radius.Group">10</CornerRadius>
+  <CornerRadius x:Key="Radius.Sheet">12</CornerRadius>
+  <CornerRadius x:Key="Radius.SheetBottom">0,0,12,12</CornerRadius>
+  <CornerRadius x:Key="Radius.Chip">6</CornerRadius>
+  <CornerRadius x:Key="Radius.Pill">999</CornerRadius>
+  <FontFamily x:Key="Font.Ui">Segoe UI Variable Text, Segoe UI</FontFamily>
+  <FontFamily x:Key="Font.Display">Segoe UI Variable Display, Segoe UI</FontFamily>
+  <FontFamily x:Key="Font.Small">Segoe UI Variable Small, Segoe UI</FontFamily>
+  <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas</FontFamily>
+  <sys:Double x:Key="Font.Body">14</sys:Double>
+  <sys:Double x:Key="Space.1">4</sys:Double>
+  <sys:Double x:Key="Space.2">8</sys:Double>
+  <sys:Double x:Key="Space.3">12</sys:Double>
+  <sys:Double x:Key="Space.4">16</sys:Double>
+  <sys:Double x:Key="Space.5">20</sys:Double>
+  <sys:Double x:Key="Space.6">24</sys:Double>
+  <sys:Double x:Key="Space.8">32</sys:Double>
+  <Thickness x:Key="Pad.Page">24,8,24,24</Thickness>
+  <Thickness x:Key="Pad.Group">18,16,18,16</Thickness>
+</ResourceDictionary>
