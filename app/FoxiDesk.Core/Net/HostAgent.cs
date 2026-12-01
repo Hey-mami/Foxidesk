@@ -29,6 +29,9 @@ public sealed class HostAgent : IAsyncDisposable
     private string? _id;
     private HostAgentStatus _status = HostAgentStatus.Stopped;
     private bool _registered, _everRegistered, _running, _inSession;
+    private RelayError? _lastError;
+    private string? _lastRaisedCode;
+    private long _lastRaisedTicks;
 
     public HostAgent(RelayEndpoint relay, IDeviceIdentity identity, IHostPlatform platform, IAuditLog audit)
     {
@@ -57,6 +60,22 @@ public sealed class HostAgent : IAsyncDisposable
     {
         get { lock (_lock) return _status; }
     }
+
+    /// <summary>
+    /// Son başarısız relay kayıt denemesi; başarılı kayıtta null olur. Ajan arka planda yeniden denemeyi sürdürür.
+    /// </summary>
+    public RelayError? LastError
+    {
+        get { lock (_lock) return _lastError; }
+    }
+
+    /// <summary>
+    /// Relay'e kayıt denemesi başarısız oldu (yanlış pin, relay'e ulaşılamıyor, zaman aşımı, sürüm, hız sınırı…).
+    /// Geri çekilme döngüsünü yansıtmamak için seyreltilir: kod değişince veya aynı kod en az 60 sn sonra tekrarlanınca
+    /// tetiklenir. Başarılı kayıttan sonraki ilk hata her zaman tetiklenir. Kayıtlı bağlantının sonradan kopması
+    /// bu olayı tetiklemez (<see cref="StatusChanged"/> → Reconnecting); ardından gelen başarısız denemeler tetikler.
+    /// </summary>
+    public event Action<RelayError>? ConnectionError;
 
     public event Action<string>? IdAssigned;
     public event Action<HostAgentStatus>? StatusChanged;
@@ -130,11 +149,15 @@ public sealed class HostAgent : IAsyncDisposable
                 }
                 catch (RelayException ex)
                 {
-                    CoreLog.Warn("relay control connection ended: " + ex.Code, ex);
+                    if (control is null)
+                        ReportRegisterError(ex.Code, ex.Message);
+                    CoreLog.Warn((control is null ? "relay register failed: " : "relay control connection ended: ") + ex.Code, ex);
                 }
                 catch (Exception ex)
                 {
-                    CoreLog.Warn("relay control connection failed", ex);
+                    if (control is null)
+                        ReportRegisterError(RelayErrorCodes.Error, ex.GetType().Name);
+                    CoreLog.Warn(control is null ? "relay register failed" : "relay control connection failed", ex);
                 }
                 finally
                 {
@@ -282,6 +305,28 @@ public sealed class HostAgent : IAsyncDisposable
         }
     }
 
+    private void ReportRegisterError(string code, string message)
+    {
+        var error = new RelayError(code, message, DateTimeOffset.UtcNow);
+        bool raise;
+        lock (_lock)
+        {
+            if (_disposeCts.IsCancellationRequested)
+                return;
+            _lastError = error;
+            long now = Environment.TickCount64;
+            raise = _lastRaisedCode != code
+                    || now - _lastRaisedTicks >= (long)Timings.ConnectionErrorRepeat.TotalMilliseconds;
+            if (raise)
+            {
+                _lastRaisedCode = code;
+                _lastRaisedTicks = now;
+            }
+        }
+        if (raise)
+            CoreLog.Raise(ConnectionError, error, nameof(ConnectionError));
+    }
+
     private void SetRegistered(string id)
     {
         bool changed;
@@ -291,6 +336,8 @@ public sealed class HostAgent : IAsyncDisposable
             _id = id;
             _registered = true;
             _everRegistered = true;
+            _lastError = null;
+            _lastRaisedCode = null;
         }
         if (changed)
             CoreLog.Raise(IdAssigned, id, nameof(IdAssigned));

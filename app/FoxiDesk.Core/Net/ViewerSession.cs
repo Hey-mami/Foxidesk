@@ -24,6 +24,8 @@ public sealed class ViewerSession : IAsyncDisposable
     private Task? _runTask;
     private volatile Permissions? _permissions;
     private volatile bool _closing;
+    /// <summary>Host'un bildirdiği kapanma nedeni (CLOSE veya reddedilen CONSENT).</summary>
+    private volatile string? _peerReason;
     private bool _consentReceived;
     private int _closedRaised;
     private int _disposed;
@@ -96,7 +98,9 @@ public sealed class ViewerSession : IAsyncDisposable
             }
             bool peerClosed = reader is { IsCompleted: true };
             await _conn.CloseAsync(peerClosed ? null : WireReason(reason), reader).ConfigureAwait(false);
-            RaiseClosed(reason);
+            // CloseAsync okuyucunun bitmesini bekledi: host bir neden bildirdiyse (CLOSE), aynı anda yaşanan bir
+            // G/Ç hatası (ör. kapanan bağlantıya PING yazılamadı) bu nedeni ezmemeli.
+            RaiseClosed(CloseReasons.PreferPeer(reason, _peerReason));
         }
     }
 
@@ -125,7 +129,7 @@ public sealed class ViewerSession : IAsyncDisposable
             switch (f.Type)
             {
                 case MessageType.Close:
-                    return Messages.DecodeClose(p);
+                    return _peerReason = Messages.DecodeClose(p);
                 case MessageType.Consent:
                     if (_consentReceived)
                         throw new ProtocolException("İkinci CONSENT.");
@@ -135,7 +139,7 @@ public sealed class ViewerSession : IAsyncDisposable
                         _permissions = c.Permissions;
                     CoreLog.Raise(ConsentReceived, new ConsentResult(c.Accepted, c.Permissions), nameof(ConsentReceived));
                     if (!c.Accepted)
-                        return c.Reason ?? CloseReasons.Rejected;
+                        return _peerReason = c.Reason ?? CloseReasons.Rejected;
                     break;
                 case MessageType.ScreenInfo:
                     RequireAccepted();

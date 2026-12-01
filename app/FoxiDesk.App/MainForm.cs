@@ -82,7 +82,8 @@ internal sealed class MainForm : Form
         idRow.Controls.Add(copy);
         body.Controls.Add(idRow);
 
-        _status = new Label { Text = "Başlatılıyor…", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(3, 0, 3, 12) };
+        // MaximumSize: uzun hata metinleri (relay hataları) pencere genişliğinde alt satıra kaysın.
+        _status = new Label { Text = "Başlatılıyor…", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(3, 0, 3, 12), MaximumSize = new Size(420, 0) };
         body.Controls.Add(_status);
 
         body.Controls.Add(new Label { Text = "Uzak cihaza bağlan", AutoSize = true, Font = Ui.Font(11, FontStyle.Bold) });
@@ -180,6 +181,15 @@ internal sealed class MainForm : Form
             var agent = new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
             agent.IdAssigned += id => Ui.Post(this, () => SetId(id));
             agent.StatusChanged += s => Ui.Post(this, () => SetStatus(s));
+            // Core olayı seyreltir (kod değişince veya aynı kod ≥60 sn sonra): log taşmaz.
+            agent.ConnectionError += e =>
+            {
+                AppLog.Info($"Relay bağlantı hatası: kod={e.Code}, {e.Message}");
+                Ui.Post(this, () =>
+                {
+                    if (_host?.Agent == agent) SetStatus(agent.Status);
+                });
+            };
             agent.SessionStarted += info => Ui.Post(this, () => OnSessionStarted(info));
             agent.SessionEnded += (info, reason) => Ui.Post(this, () => OnSessionEnded(reason));
 
@@ -282,6 +292,13 @@ internal sealed class MainForm : Form
 
     private void SetStatus(HostAgentStatus s)
     {
+        // Bağlanamıyorsa (yanlış pin, relay kapalı…) "bağlanıyor…" yerine nedeni göster; ajan arka planda denemeyi sürdürür.
+        if (s is HostAgentStatus.Connecting or HostAgentStatus.Reconnecting && _host?.Agent.LastError is { } error)
+        {
+            _status.Text = Ui.RelayMessage(error.Code, hostSide: true) + Environment.NewLine + "Arka planda yeniden deneniyor…";
+            _status.ForeColor = Ui.Danger;
+            return;
+        }
         var text = s switch
         {
             HostAgentStatus.Connecting => "Relay sunucusuna bağlanıyor…",

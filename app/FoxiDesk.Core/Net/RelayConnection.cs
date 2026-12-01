@@ -57,7 +57,13 @@ internal sealed class RelayConnection : IAsyncDisposable
             }
             catch (SocketException ex)
             {
-                throw new RelayException("io", "Relay'e bağlanılamadı: " + ex.SocketErrorCode);
+                // Bağlantı reddedildi, ağ/sunucu erişilemez, DNS çözülemedi, işletim sistemi zaman aşımı…
+                throw new RelayException(RelayErrorCodes.Unreachable, "Relay'e ulaşılamadı: " + ex.SocketErrorCode);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Çağıranın zaman aşımı TCP kurulmadan doldu: bu "timeout" değil "unreachable" sayılır.
+                throw new RelayConnectCanceledException(ct);
             }
 
             ssl = new SslStream(new NetworkStream(socket, ownsSocket: true), leaveInnerStreamOpen: false);
@@ -193,3 +199,7 @@ internal sealed class RelayConnection : IAsyncDisposable
         await _ssl.DisposeAsync().ConfigureAwait(false);
     }
 }
+
+/// <summary>TCP bağlantısı kurulmadan iptal edildi (iptal türü korunur; zaman aşımında "unreachable" olur).</summary>
+internal sealed class RelayConnectCanceledException(CancellationToken ct)
+    : OperationCanceledException("Relay'e TCP bağlantısı kurulmadan iptal edildi.", ct);

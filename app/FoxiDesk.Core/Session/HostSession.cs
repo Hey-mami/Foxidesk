@@ -32,6 +32,8 @@ internal sealed class HostSession
     private volatile Permissions? _perms;
     private volatile MonitorInfo? _monitor;
     private volatile bool _closing;
+    /// <summary>Viewer'ın CLOSE ile bildirdiği neden.</summary>
+    private volatile string? _peerReason;
     private int _pendingMonitor = -1;
     private int _refresh;
     private uint _lastSent, _lastAcked;
@@ -116,9 +118,10 @@ internal sealed class HostSession
             if (consent is null)
             {
                 reason = reject ?? CloseReasons.Rejected;
+                // Önce denetim kaydı: viewer reddi gördüğünde kayıt yazılmış olur (sıra belirli).
+                Audit("reject", detail: reason);
                 await _conn.SendAsync(MessageType.Consent,
                     Messages.EncodeConsent(new ConsentMessage(false, Permissions.None, reason)), ct).ConfigureAwait(false);
-                Audit("reject", detail: reason);
                 return;
             }
 
@@ -178,6 +181,7 @@ internal sealed class HostSession
 
             bool peerClosed = reader is { IsCompleted: true };
             await _conn.CloseAsync(peerClosed ? null : reason, reader).ConfigureAwait(false);
+            reason = CloseReasons.PreferPeer(reason, _peerReason); // okuyucu bitti: viewer CLOSE ile neden bildirdiyse o geçerli
 
             if (_perms?.Control == true)
             {
@@ -271,7 +275,7 @@ internal sealed class HostSession
             if (await _conn.HandleKeepAliveAsync(f).ConfigureAwait(false))
                 continue;
             if (f.Type == MessageType.Close)
-                return Messages.DecodeClose(f.Payload);
+                return _peerReason = Messages.DecodeClose(f.Payload);
             Dispatch(f);
         }
     }

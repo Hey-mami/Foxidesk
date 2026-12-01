@@ -94,7 +94,10 @@ internal static class RelayClient
         return bytes.Length == expectedLength;
     }
 
-    /// <summary>İşlemi zaman aşımıyla çalıştırır; zaman aşımı RelayException("timeout") olur, G/Ç hataları "io".</summary>
+    /// <summary>
+    /// İşlemi zaman aşımıyla çalıştırır. Zaman aşımı TCP bağlantısı kurulmadan dolarsa RelayException("unreachable"),
+    /// kurulduktan sonra (relay yanıt vermedi) "timeout" olur; G/Ç hataları "io".
+    /// </summary>
     private static async Task<T> WithTimeoutAsync<T>(TimeSpan timeout, Func<CancellationToken, Task<T>> op, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -103,9 +106,13 @@ internal static class RelayClient
         {
             return await op(cts.Token).ConfigureAwait(false);
         }
+        catch (RelayConnectCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new RelayException(RelayErrorCodes.Unreachable, "Relay'e ulaşılamadı (TCP bağlantısı kurulamadı).");
+        }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new RelayException("timeout", "Relay yanıt vermedi.");
+            throw new RelayException(RelayErrorCodes.Timeout, "Relay yanıt vermedi.");
         }
         catch (IOException)
         {

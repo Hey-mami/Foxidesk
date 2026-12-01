@@ -287,6 +287,9 @@ public sealed class EndToEndTests
         var rec = new ViewerRecorder(v).Start();
         await rec.Consent.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Wait.UntilAsync(() => !h.Started.IsEmpty, "started");
+        // Yakalayıcı, SessionStarted'dan sonra ayrı iş parçacığında oluşturulur; kesmeden önce gerçekten
+        // çalıştığından emin ol (aksi halde hiç oluşturulmamış bir yakalayıcının kapatılmasını beklerdik).
+        await Wait.UntilAsync(() => !rec.Tiles.IsEmpty, "first tiles");
 
         h.Agent.DisconnectActiveSession();
         Assert.Equal("user", await rec.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -295,7 +298,9 @@ public sealed class EndToEndTests
         Assert.Equal("user", ended.Reason);
         Assert.Contains("releaseAll", h.Platform.RecordingInput.Events);
         Assert.Contains("end", h.Audit.Names);
-        await Wait.UntilAsync(() => h.Platform.CapturerDisposed, "capturer disposed");
+        // SessionEnded, yakalama döngüsü bittikten (ve yakalayıcı kapatıldıktan) sonra tetiklenir: beklemeye gerek yok.
+        Assert.Equal(1, h.Platform.CapturersCreated);
+        Assert.Equal(1, h.Platform.CapturersDisposed);
         await Wait.UntilAsync(() => h.Agent.Status == HostAgentStatus.Online, "back online");
 
         // Yeni oturum kabul edilebilir.

@@ -26,6 +26,7 @@ internal static class Program
         };
 
         AppLog.Info("Uygulama başladı.");
+        FoxiDesk.Core.Diagnostics.CoreDiagnostics.Warning += CoreWarningLog.Write;
         var settings = AppSettings.Load();
         var cliError = settings.ApplyCommandLine(args);
         if (cliError != null)
@@ -64,5 +65,36 @@ internal static class Program
             "Beklenmeyen bir hata oluştu. İşleminize devam edebilirsiniz; sorun sürerse uygulamayı yeniden başlatın.\n\n" +
             $"Ayrıntılar şu dosyaya yazıldı:\n{AppPaths.LogFile}",
             Ui.Product, MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+}
+
+/// <summary>
+/// Core uyarılarını app.log'a yazar (yalnızca meta veri: olay, kod, istisna türü/mesajı). Geri çekilme döngüleri logu
+/// doldurmasın diye aynı uyarı (ilk " | " öncesi kısım) 5 dakikada en fazla bir kez yazılır; atlananların sayısı eklenir.
+/// </summary>
+internal static class CoreWarningLog
+{
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
+    private static readonly Dictionary<string, (long Ticks, int Suppressed)> Seen = new(StringComparer.Ordinal);
+    private static readonly object Gate = new();
+
+    public static void Write(string line)
+    {
+        var sep = line.IndexOf(" | ", StringComparison.Ordinal);
+        var key = sep < 0 ? line : line[..sep];
+        int suppressed;
+        lock (Gate)
+        {
+            var now = Environment.TickCount64;
+            if (Seen.TryGetValue(key, out var e) && now - e.Ticks < (long)Window.TotalMilliseconds)
+            {
+                Seen[key] = (e.Ticks, e.Suppressed + 1);
+                return;
+            }
+            if (Seen.Count > 256) Seen.Clear();
+            suppressed = e.Suppressed;
+            Seen[key] = (now, 0);
+        }
+        AppLog.Info(suppressed > 0 ? $"Core: {line} (önceki 5 dk'da {suppressed} kez daha)" : $"Core: {line}");
     }
 }
