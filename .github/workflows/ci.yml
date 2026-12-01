@@ -48,7 +48,7 @@ jobs:
         # Geliştirme aracıdır, relay bağımlılığı değildir (go.mod'a girmez).
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Fuzz duman testi (FuzzHandshakeLine, 30 sn)
-        run: go test -run '^$' -fuzz '^FuzzHandshakeLine$' -fuzztime 30s ./internal/proto
+        run: go test -run '^$' -fuzz '^FuzzHandshakeLine$' -fuzztime 1000000x ./internal/proto
       - name: Fuzz hatası girdisini sakla
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -83,7 +83,7 @@ jobs:
         # Geliştirme aracıdır, sunucu bağımlılığı değildir (go.mod'a girmez).
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Fuzz duman testi (FuzzParseEnrollRequest, 30 sn)
-        run: go test -run '^$' -fuzz '^FuzzParseEnrollRequest$' -fuzztime 30s ./internal/web
+        run: go test -run '^$' -fuzz '^FuzzParseEnrollRequest$' -fuzztime 200000x ./internal/web
       - name: Fuzz hatası girdisini sakla
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
