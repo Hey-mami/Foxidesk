@@ -1,20 +1,19 @@
 # Nerede kaldık?
 
-**Dal:** `faz/2-uygulama` (Faz 1 relay + Core + Windows/arayüz). `main`'e henüz birleştirilmedi.
+**Dal:** `faz/2-uygulama` — Sprint 1 bitti. `main`'e henüz birleştirilmedi (v0.1.0 kullanıcı VM testinden sonra).
 
 ## Durum
-- Faz 0 ✅ · Faz 1 (relay) ✅ testler + 5 dk fuzz temiz
-- Core ✅ 61 birim/uçtan uca test (Linux)
-- **Gerçek Go relay + C# host/viewer entegrasyon testi ✅** (`GoRelayIntegrationTests`)
-- Windows katmanı + WinForms arayüzü: **derleniyor, Windows'ta henüz çalıştırılmadı.**
+- Relay (Go), Core, Windows katmanı ve WinForms arayüzü tamam; tüm CI işleri (Linux + Windows) yeşil.
+- Her push'ta indirilebilir `FoxiDesk-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
+- Güvenlik: `docs/threat-model.md`, `docs/security-checklist.md` (tek açık ❌: B-1, ürün sahibi kararıyla v0.1'de kabul).
 
-## Sıradaki 3 adım
-1. Kullanıcı iki Windows VM'de `app/FoxiDesk.App/TESTING.md` adımlarını uygular (önce riskli noktalar: DXGI yakalama, AltGr, sol monitör koordinatları, pano, CNG anahtar + SslStream, bant).
-2. Bulunan hatalar düzeltilir → Faz 2–4 kapanır → `main`'e birleştirilir, `v0.1.0` etiketi.
-3. Windows CI'da iç TLS + CNG kimlik testi eklenir; govulncheck CI'da çalıştırılır (bu ortamda vuln.go.dev engelli).
+## Sıradaki adımlar
+1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `app/FoxiDesk.App/TESTING.md` adımları iki VM'de.
+2. Bulunan hatalar → Windows geliştirici (S2-2).
+3. `main`'e birleştirme + `v0.1.0` etiketi (S2-3).
 
-## Bilinen eksikler
-- Yönetici olarak çalışan pencerelere girdi gitmez (Faz 5'te çözülecek).
-- Win / Alt+Tab viewer makinesinde kalır (düşük seviye kanca yok).
-- Denetim logu dosya izinleri kurulum paketinde (Faz 8) ayarlanacak.
-- **Güvenlik (S1-4):** açık bulgular `docs/threat-model.md` §5'te. En önemlisi **B-1**: 6 haneli güvenlik kodu, ilk bağlantıda kötü niyetli relay'e karşı yetersiz (protokol kararı gerekiyor). Viewer panosu otomatik paylaşılıyor (W-1, Windows geliştiricisi).
+## Bilinen sınırlamalar
+- Yönetici pencerelerine girdi ve Ctrl+Alt+Del → Faz 5 (servis modu).
+- Win / Alt+Tab viewer makinesinde kalır.
+- B-1: ilk bağlantıda ele geçirilmiş relay'e karşı 6 haneli kod yetersiz → müşteriye çıkmadan önce Faz 6.
+- Exe imzasız (SmartScreen uyarısı) → Faz 8.

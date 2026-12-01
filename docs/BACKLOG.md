@@ -16,17 +16,20 @@ Amaç: Kullanıcı Windows VM'lerinde test etmeden önce, otomatik olarak yakala
 | S1-5 | Dokümantasyon/UX | `docs/KURULUM.md`: CI artifact'lerinden indirip çalıştırma (SDK kurmadan), relay'i evde başlatma, port yönlendirme, pin. Arayüz metinlerinin Türkçe/tutarlılık incelemesi. | Yeni başlayan biri yalnızca bu dosyayla test ortamını kurabiliyor | S1-1 | bitti (docs/KURULUM.md; bulduğu 5 hatadan 3'ü App'te düzeltildi, 2'si S1-8) |
 | S1-6 | Core geliştirici | Windows CI kırmızı: Windows'ta AIA adresi yine çekiliyor (3 güvenlik testi) ve TLS 1.3'te istemci sertifikası testi. `faz/ci-windows-tls` dalında Windows CI ile yinelemeli çözüm | Windows işi yeşil veya kanıtlı/belgeli platform sınırı | — | bitti (üründe açık yok; testler yanlış süreci ölçüyordu — Go saldırgan + SChannel istemci sertifikası önbelleği; Windows CI yeşil) |
 | S1-7 | Windows geliştirici | Güvenlik bulguları W-1 (viewer panosu varsayılan kapalı), W-3 (kontrol izni varsayılan kapalı), W-4 (bant her monitörde), W-5 (`&` adlar), W-6 (host adı varsayılan boş), W-7 (denetim logu kullanıcıya özel) | Derleme/test yeşil, TESTING.md güncel | — | bitti (W-1, W-3…W-7 + hata mesajları, log, port 8443) |
-| S1-8 | Core geliştirici | Host relay'e bağlanamazsa (yanlış pin, ulaşılamayan relay) arayüz sonsuza dek "Bağlanıyor…" gösteriyor ve log yok: Core'dan herkese açık bir tanılama olayı / `HostAgent.LastError` + App'te gösterim ve app.log. Relay'e ulaşılamayınca `timeout` yerine `io`/`unreachable` kodu. | Yanlış pin ve kapalı relay senaryolarında ana pencere anlaşılır hata gösteriyor; testler | S1-6 | atandı (+ kararsız DisconnectActiveSession testi) |
+| S1-8 | Core geliştirici | Host relay'e bağlanamazsa (yanlış pin, ulaşılamayan relay) arayüz sonsuza dek "Bağlanıyor…" gösteriyor ve log yok: Core'dan herkese açık bir tanılama olayı / `HostAgent.LastError` + App'te gösterim ve app.log. Relay'e ulaşılamayınca `timeout` yerine `io`/`unreachable` kodu. | Yanlış pin ve kapalı relay senaryolarında ana pencere anlaşılır hata gösteriyor; testler | S1-6 | bitti (host relay hataları görünür; kararsız kapanış testinin 3 nedeni düzeltildi; Windows CI yeşil) |
 | ~~S1-x~~ | PM | Relay Windows'ta ID atayamıyordu (klasör fsync "Access is denied") — Windows CI sayesinde bulundu, PM düzeltti (`95c99fa`) | — | — | bitti |
 
 ## Kararlar
 - **B-1 (2026-12-01, ürün sahibi):** İlk bağlantıda ele geçirilmiş relay'in 6 haneli güvenlik kodunu taklit edebilmesi (MITM) şimdilik kabul edildi; v0.1 yalnızca kendi test ortamımızda kullanılır. **Müşteriye çıkmadan önce zorunlu çözüm:** Faz 6 teknisyen sertifikaları (veya daha uzun kod). Bkz. `docs/threat-model.md`.
 - **W-6 (2026-12-01, PM):** Host'un görünen adı varsayılan olarak boş (onaydan önce Windows kullanıcı adı sızmasın).
 
+**Sprint 1 sonucu (2026-12-01):** 8 görev bitti. Windows CI dahil tüm CI yeşil, indirilebilir exe ve relay üretiliyor. Linux'ta 103, Windows'ta 103 + 18 otomatik test. Bulunan gerçek hatalar: relay Windows'ta ID atayamıyordu; kapanışta CLOSE gönderilemiyordu; UAC'de yakalama kalıcı GDI'ya düşüyordu; host relay hatalarını gösteremiyordu.
+
 ## Sprint 2 — v0.1 sürümü (kullanıcı testlerine göre)
 | ID | Rol | Görev | Durum |
 |---|---|---|---|
 | S2-1 | Kullanıcı | `TESTING.md` adımlarını iki VM'de uygular, hataları bildirir | bekliyor |
+| S2-4 | QA | Stres altında bir kez görülen test host çökmesini ve `Viewer_dispose_sends_close_and_host_ends_session` zaman aşımını araştır (`--blame`, döküm) | bekliyor |
 | S2-2 | Windows geliştirici | Kullanıcı bulgularının düzeltilmesi | bekliyor |
 | S2-3 | PM | `main`'e birleştirme, `v0.1.0` etiketi, sürüm notları | bekliyor |
 
