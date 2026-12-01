@@ -394,10 +394,21 @@ public sealed class MainViewModel : ObservableObject
     public string DevicesHeader => $"Bu ağdaki cihazlar · {Devices.Count}";
     public bool HasDevices => Devices.Count > 0;
 
+    private LanDeviceItem? _selectedDevice;
+
+    /// <summary>Seçili cihaz; liste her saniye yenilenirken ID ile korunur.</summary>
+    public LanDeviceItem? SelectedDevice
+    {
+        get => _selectedDevice;
+        set => Set(ref _selectedDevice, value);
+    }
+
     public void SetDevices(IEnumerable<LanDeviceItem> items)
     {
+        var keep = SelectedDevice?.Id;
         Devices.Clear();
         foreach (var d in items) Devices.Add(d);
+        SelectedDevice = keep == null ? null : Devices.FirstOrDefault(d => d.Id == keep);
         OnPropertyChanged(nameof(DevicesHeader));
         OnPropertyChanged(nameof(HasDevices));
     }

@@ -1,0 +1,346 @@
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Update;
+using FoxiDesk.Desktop.Services;
+using FoxiDesk.Desktop.Views;
+
+namespace FoxiDesk.Desktop.Screenshots;
+
+/// <summary>
+/// Ekran görüntüsü modu (S3-5, design.md §9): <c>FoxiDesk.exe --screenshots &lt;klasör&gt; [--theme light|dark]
+/// [--accent blue|indigo|teal|graphite|orange]</c>. Her pencere/durumu örnek görünüm modelleriyle (ağ yok, ayar/log yazılmaz)
+/// ekran dışında çizer ve 1× ile 2× PNG kaydeder: <c>&lt;nn&gt;-&lt;ekran&gt;-&lt;durum&gt;-&lt;tema&gt;-&lt;vurgu&gt;[@2x].png</c>.
+/// Mica çizilemez: görüntüler düz yedek renklerle alınır (CI'da esas alınan, §9).
+/// </summary>
+public static class ScreenshotRunner
+{
+    private const string Fp1 = "32f7ff1c9a0b4e5d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a39281706f5e4d3b051";
+    private const string Fp2 = "32f7ff1c9a0b4e5d1111aaaa4e3d2c1b0a9f8e7d6c5b4a39281706f5e4d3c9e2";
+
+    private static StreamWriter? _log;
+
+    public static int Run(string[] args)
+    {
+        if (args.Length < 2)
+            return 2;
+        var dir = Path.GetFullPath(args[1]);
+        var theme = ThemeChoice.Light;
+        var accent = AppSettings.DefaultAccent;
+        for (var i = 2; i + 1 < args.Length; i += 2)
+        {
+            switch (args[i])
+            {
+                case "--theme":
+                    theme = args[i + 1].Equals("dark", StringComparison.OrdinalIgnoreCase) ? ThemeChoice.Dark : ThemeChoice.Light;
+                    break;
+                case "--accent":
+                    if (!Enum.TryParse(args[i + 1], ignoreCase: true, out accent)) return 2;
+                    break;
+                default:
+                    return 2;
+            }
+        }
+        Directory.CreateDirectory(dir);
+        AppLog.Enabled = false;
+        AppSettings.Persist = false;
+
+        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.InitializeComponent();
+        app.InstallBrandResources();
+        ThemeManager.Initialize(app, theme, accent, watchSystem: false);
+
+        var suffix = $"{theme.ToString().ToLowerInvariant()}-{accent.ToString().ToLowerInvariant()}";
+        var failures = 0;
+        using (_log = new StreamWriter(Path.Combine(dir, $"screenshots-{suffix}.log"), append: false, Encoding.UTF8))
+        {
+            foreach (var (name, make) in Scenarios())
+            {
+                try
+                {
+                    var w = make();
+                    Render(w, dir, $"{name}-{suffix}");
+                    _log.WriteLine($"OK   {name}");
+                }
+                catch (Exception e)
+                {
+                    failures++;
+                    _log.WriteLine($"FAIL {name}: {e}");
+                }
+            }
+            _log.WriteLine(failures == 0 ? "Tamam." : $"{failures} hata.");
+        }
+        app.Shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    // ───────────────────────────── Senaryolar ─────────────────────────────
+
+    private static IEnumerable<(string Name, Func<Window> Make)> Scenarios()
+    {
+        FirstRunWindow FirstRun(FirstRunStep step, Action<FirstRunViewModel>? edit = null)
+        {
+            var vm = new FirstRunViewModel { MyId = "482913075" };
+            edit?.Invoke(vm);
+            vm.Step = step;
+            return new FirstRunWindow(vm);
+        }
+        yield return ("01-firstrun-mode", () => FirstRun(FirstRunStep.Mode));
+        yield return ("02-firstrun-firewall", () => FirstRun(FirstRunStep.Firewall));
+        yield return ("03-firstrun-server-error", () => FirstRun(FirstRunStep.Server, vm =>
+        {
+            vm.Mode = ConnectionMode.Relay;
+            vm.RelayHost = "192.168.1.10";
+            vm.RelayPin = "32f7ff1c";
+            vm.RelayPinError = "Sunucu kimliği tam olarak 64 onaltılık karakter (0-9, a-f) olmalı.";
+        }));
+        yield return ("04-firstrun-name", () => FirstRun(FirstRunStep.Name));
+        yield return ("05-firstrun-ready", () => FirstRun(FirstRunStep.Ready));
+
+        yield return ("10-main-host-ready-lan", () => Main(vm => vm.ShowFirewallHint = false));
+        yield return ("11-main-host-firewallhint", () => Main(vm => vm.ShowFirewallHint = true));
+        yield return ("12-main-host-starting", () => Main(vm =>
+        {
+            vm.MyId = null;
+            vm.HostState = HostState.Starting;
+        }));
+        yield return ("13-main-host-error-relay", () => Main(vm =>
+        {
+            Relay(vm);
+            vm.HostError = UiText.Error("unreachable", hostSide: true);
+            vm.HostErrorCode = "unreachable";
+            vm.HostState = HostState.Error;
+        }));
+        yield return ("14-main-host-consentpending", () => Main(vm => vm.HostState = HostState.ConsentPending));
+        yield return ("15-main-host-session", () => Main(vm =>
+        {
+            vm.Session = new SessionViewModel(SampleSession(control: true));
+            vm.HostState = HostState.InSession;
+        }));
+        yield return ("16-main-host-cooldown", () => Main(vm =>
+        {
+            vm.CooldownMinutes = 8;
+            vm.HostState = HostState.Cooldown;
+        }));
+        yield return ("17-main-host-update", () => Main(vm =>
+        {
+            vm.UpdateVersion = "FoxiDesk 0.4.0";
+            vm.UpdateVisible = true;
+        }));
+        yield return ("18-main-host-notice", () => Main(vm => vm.Notice = "Bağlantı isteği geri çekildi."));
+
+        yield return ("20-main-connect-devices", () => Main(vm =>
+        {
+            vm.Page = MainPage.Connect;
+            vm.SetDevices(SampleDevices());
+            vm.SelectedDevice = vm.Devices[0];
+        }));
+        yield return ("21-main-connect-empty", () => Main(vm => vm.Page = MainPage.Connect));
+        yield return ("22-main-connect-inlineerror", () => Main(vm =>
+        {
+            vm.Page = MainPage.Connect;
+            vm.SetDevices(SampleDevices().Take(2));
+            vm.TargetText = "482 913 0";
+            vm.TargetError = "9 haneli bir ID veya geçerli bir IP adresi girin.";
+        }));
+        yield return ("23-main-connect-relay", () => Main(vm =>
+        {
+            Relay(vm);
+            vm.Page = MainPage.Connect;
+            vm.SetRecent(SampleRecent());
+        }));
+        yield return ("24-main-connect-session", () => Main(vm =>
+        {
+            vm.Page = MainPage.Connect;
+            vm.SetDevices(SampleDevices());
+            vm.Session = new SessionViewModel(SampleSession(control: false));
+            vm.HostState = HostState.InSession;
+        }));
+
+        yield return ("30-main-devices-list", () => Main(vm =>
+        {
+            vm.Page = MainPage.Devices;
+            vm.SetRecent(SampleRecent());
+        }));
+        yield return ("31-main-devices-empty", () => Main(vm => vm.Page = MainPage.Devices));
+
+        yield return ("40-main-settings-general", () => Main(vm => Settings(vm, SettingsSection.General)));
+        yield return ("41-main-settings-connection-lan", () => Main(vm => Settings(vm, SettingsSection.Connection)));
+        yield return ("42-main-settings-connection-relay-error", () => Main(vm =>
+        {
+            Settings(vm, SettingsSection.Connection);
+            var s = vm.Settings!;
+            s.Mode = ConnectionMode.Relay;
+            s.RelayHost = "relay.firma.com.tr";
+            s.RelayPin = "32f7 ff1c";
+            s.TryApply(new AppSettings());
+            s.Section = SettingsSection.Connection;
+        }));
+        yield return ("43-main-settings-security", () => Main(vm => Settings(vm, SettingsSection.Security)));
+        yield return ("44-main-settings-updates", () => Main(vm => Settings(vm, SettingsSection.Updates)));
+        yield return ("45-main-settings-about", () => Main(vm => Settings(vm, SettingsSection.About)));
+
+        yield return ("50-sheet-close", () => Main(vm =>
+        {
+            vm.Session = new SessionViewModel(SampleSession(control: true));
+            vm.HostState = HostState.InSession;
+            vm.Sheet = AppHost.CloseSheet("Ali Yılmaz'ın", () => { }, () => { });
+        }));
+        yield return ("51-sheet-update", () => Main(vm =>
+        {
+            vm.UpdateVersion = "FoxiDesk 0.4.0";
+            vm.UpdateVisible = true;
+            vm.Sheet = AppHost.UpdateSheet(new UpdateManifest("FoxiDesk", "stable", SemVer.Parse("0.4.0"), null,
+                new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero),
+                "• Yeni WPF arayüzü\n• Yerel ağda cihaz bulma iyileştirildi\n• Dosya gönderiminde ilerleme göstergesi", []), () => { });
+        }));
+        yield return ("52-sheet-keychanged", () => Main(vm =>
+        {
+            vm.Page = MainPage.Connect;
+            vm.Sheet = new KeyChangedViewModel("482913075", Fp1, Fp2, _ => { });
+        }));
+
+        yield return ("60-consent-open", () => Consent(SampleRequest("Ali Yılmaz — X Bilişim"), 0.6, null));
+        yield return ("61-consent-final", () => Consent(SampleRequest("Ali Yılmaz — X Bilişim"), 23, vm => vm.AllowControl = true));
+        yield return ("62-consent-anonymous-details", () => Consent(SampleRequest(""), 5, vm =>
+        {
+            vm.AllowFiles = true;
+            vm.ShowDetails = true;
+        }));
+
+        yield return ("70-banner-control", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: true)), null, default, live: false));
+        yield return ("71-banner-view", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: false)), null, default, live: false));
+        yield return ("72-banner-file", () =>
+        {
+            var s = new SessionViewModel(SampleSession(control: true)) { IncomingFile = "Dosya alındı: rapor.xlsx" };
+            return new SessionBannerWindow(s, null, default, live: false);
+        });
+    }
+
+    private static MainWindow Main(Action<MainViewModel> edit)
+    {
+        var vm = new MainViewModel
+        {
+            IsLanMode = true,
+            ModeBadgeText = "Yerel ağ · 192.168.1.23",
+            MyId = "482913075",
+            HostState = HostState.Ready,
+        };
+        edit(vm);
+        return new MainWindow(vm);
+    }
+
+    private static void Relay(MainViewModel vm)
+    {
+        vm.IsLanMode = false;
+        vm.ModeBadgeText = "Sunucu";
+        vm.ModeBadgeTip = "Sunucu: 192.168.1.10:8443";
+    }
+
+    private static void Settings(MainViewModel vm, SettingsSection section)
+    {
+        var s = new AppSettings
+        {
+            ConnectionMode = ConnectionMode.Lan,
+            DisplayName = "Ayşe Demir — Muhasebe",
+            UpdateBaseUrl = "https://guncelleme.firma.com.tr",
+            BlockedFingerprints = [Fp1, Fp2],
+        };
+        s.BlockedAt[Fp1] = new DateTimeOffset(2026, 11, 27, 10, 0, 0, TimeSpan.Zero);
+        vm.Page = MainPage.Settings;
+        vm.Settings = new SettingsViewModel(s, "192.168.1.23") { Section = section, Theme = ThemeManager.Theme, Accent = ThemeManager.Accent };
+        if (section == SettingsSection.General) vm.Settings.DisplayName = "Ayşe Demir — Muhasebe ";
+    }
+
+    private static ConsentWindow Consent(ConsentRequest req, double secondsSinceOpen, Action<ConsentViewModel>? edit)
+    {
+        var opened = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+        var vm = new ConsentViewModel(req, opened);
+        edit?.Invoke(vm);
+        vm.Tick(opened.AddSeconds(secondsSinceOpen));
+        return new ConsentWindow(vm, live: false);
+    }
+
+    private static ConsentRequest SampleRequest(string name) => new(name, Fp1, "482 913", false, null);
+
+    private static SessionInfo SampleSession(bool control) =>
+        new("s1", "Ali Yılmaz — X Bilişim", Fp1, "482 913",
+            new Permissions(View: true, Control: control, Clipboard: false, FileTransfer: control),
+            DateTimeOffset.Now.AddMinutes(-12).AddSeconds(-4));
+
+    private static IEnumerable<LanDeviceItem> SampleDevices() =>
+    [
+        new("482913075", new IPEndPoint(IPAddress.Parse("192.168.1.23"), 45000), "şimdi", false),
+        new("907112563", new IPEndPoint(IPAddress.Parse("192.168.1.41"), 45000), "şimdi", false),
+        new("221498307", new IPEndPoint(IPAddress.Parse("192.168.1.57"), 45001), "4 sn önce", false),
+        new("613052884", new IPEndPoint(IPAddress.Parse("192.168.1.62"), 45000), "18 sn önce", true),
+    ];
+
+    private static IEnumerable<RecentItem> SampleRecent()
+    {
+        var now = DateTimeOffset.Now;
+        return
+        [
+            new(new RecentDevice { Id = "482913075", Name = "Ayşe Demir — Muhasebe", Lan = true, LastUsed = now.AddHours(-1) }, now),
+            new(new RecentDevice { Id = "907112563", Name = "Mehmet Kaya", LastUsed = now.AddDays(-1) }, now),
+            new(new RecentDevice { Id = "221498307", Name = "", LastUsed = now.AddDays(-5) }, now),
+        ];
+    }
+
+    // ───────────────────────────── Çizim ─────────────────────────────
+
+    private static void Render(Window w, string dir, string name)
+    {
+        w.ShowActivated = false;
+        w.ShowInTaskbar = false;
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        w.Left = -30000;
+        w.Top = -30000;
+        w.Show();
+        try
+        {
+            Pump();
+            if (w.Content is not FrameworkElement root) throw new InvalidOperationException("Pencere içeriği yok.");
+            root.UpdateLayout();
+            Pump();
+            var width = root.ActualWidth;
+            var height = root.ActualHeight;
+            if (width < 1 || height < 1) throw new InvalidOperationException($"Boyut 0 ({width}×{height}).");
+            foreach (var scale in new[] { 1, 2 })
+            {
+                var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(height * scale),
+                    96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                var bg = new DrawingVisual();
+                using (var dc = bg.RenderOpen())
+                {
+                    var brush = w.Background is SolidColorBrush { Color.A: > 0 } b ? b : (Brush)Application.Current.Resources["Brush.Bg"];
+                    dc.DrawRectangle(brush, null, new Rect(0, 0, width, height));
+                }
+                rtb.Render(bg);
+                rtb.Render(root);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(rtb));
+                using var f = File.Create(Path.Combine(dir, scale == 1 ? $"{name}.png" : $"{name}@2x.png"));
+                enc.Save(f);
+            }
+        }
+        finally
+        {
+            if (w is SessionBannerWindow banner) banner.CloseBanner();
+            else w.Close();
+            Pump();
+        }
+    }
+
+    private static void Pump()
+    {
+        for (var i = 0; i < 3; i++)
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+    }
+}

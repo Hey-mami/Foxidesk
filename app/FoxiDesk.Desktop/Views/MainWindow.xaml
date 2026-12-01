@@ -36,7 +36,7 @@
           </StackPanel>
 
           <StackPanel DockPanel.Dock="Top" KeyboardNavigation.DirectionalNavigation="Cycle" AutomationProperties.Name="Bölümler">
-            <RadioButton x:Name="NavHost" Style="{StaticResource RadioButton.Sidebar}" Content="Bu bilgisayar" Tag="{StaticResource Icon.laptop}" GroupName="nav"
+            <RadioButton x:Name="NavHost" Content="Bu bilgisayar" Tag="{StaticResource Icon.laptop}" GroupName="nav"
                          IsChecked="{Binding Page, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Host}">
               <RadioButton.Style>
                 <Style TargetType="RadioButton" BasedOn="{StaticResource RadioButton.Sidebar}">
@@ -136,7 +136,7 @@
                 <c:Icon Data="{StaticResource Icon.x}" Width="14" Height="14"/>
               </Button>
               <Button DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" Content="Ayrıntılar" MinHeight="28" Command="{Binding UpdateDetailsCommand}"/>
-              <TextBlock VerticalAlignment="Center" Style="{StaticResource Text.Callout}">
+              <TextBlock VerticalAlignment="Center">
                 <TextBlock.Style>
                   <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Callout}">
                     <Setter Property="Text" Value="{Binding UpdateVersion, StringFormat='Yeni sürüm {0} hazır.'}"/>

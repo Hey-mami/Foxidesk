@@ -1,0 +1,187 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using FoxiDesk.Desktop.Services;
+using Microsoft.Win32;
+
+namespace FoxiDesk.Desktop.Views;
+
+/// <summary>
+/// Bir monitörün üst ortasında HER ZAMAN görünen oturum bandı (PLAN §5 kural 1, §8 kural 7) — WinForms SessionBanner ile aynı:
+/// TopMost, görev çubuğunda yok (WS_EX_TOOLWINDOW), odak çalmaz (WS_EX_NOACTIVATE, WM_MOUSEACTIVATE → MA_NOACTIVATE),
+/// taşınamaz/küçültülemez/kapatılamaz (SC_* engeli), her saniye öne getirilir ve gizlenmişse geri getirilir.
+/// Yalnızca <see cref="CloseBanner"/> kapatır.
+/// </summary>
+public partial class SessionBannerWindow : Window
+{
+    private readonly string? _deviceName;
+    private System.Drawing.Rectangle _screenBounds;
+    private readonly DispatcherTimer? _timer;
+    private bool _allowClose;
+
+    public event Action? DisconnectRequested;
+
+    /// <param name="live">false: ekran görüntüsü modu (konumlandırma ve zamanlayıcı yok).</param>
+    public SessionBannerWindow(SessionViewModel vm, string? deviceName, System.Drawing.Rectangle screenBounds, bool live = true)
+    {
+        InitializeComponent();
+        DataContext = vm;
+        _deviceName = deviceName;
+        _screenBounds = screenBounds;
+        Title = $"{UiText.Product} bağlantısı";
+        DisconnectButton.Click += (_, _) => DisconnectRequested?.Invoke();
+        if (!live) return;
+        Left = -32000; // ilk konum SetWindowPos ile piksel cinsinden verilir
+        Top = -32000;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _timer.Tick += (_, _) => Reassert();
+        SourceInitialized += (_, _) => OnSourceInitialized();
+        ContentRendered += (_, _) =>
+        {
+            Reposition();
+            _timer.Start();
+        };
+        SizeChanged += (_, _) => Reposition();
+        DpiChanged += (_, _) => Reposition();
+    }
+
+    private void OnSourceInitialized()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var ex = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE);
+        ex |= NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOPMOST;
+        ex &= ~(nint)NativeMethods.WS_EX_APPWINDOW;
+        NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE, ex);
+        // Bant asla malzeme kullanmaz (opak); köşeler yuvarlanmaz (§9).
+        if (Environment.OSVersion.Version.Build >= 22000)
+            NativeMethods.SetDwm(hwnd, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, NativeMethods.DWMWCP_DONOTROUND);
+        HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+    }
+
+    private static nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        switch (msg)
+        {
+            case NativeMethods.WM_MOUSEACTIVATE:
+                handled = true;
+                return NativeMethods.MA_NOACTIVATE;
+            case NativeMethods.WM_SYSCOMMAND:
+                var cmd = (int)wParam & 0xFFF0;
+                if (cmd is NativeMethods.SC_MOVE or NativeMethods.SC_CLOSE or NativeMethods.SC_MINIMIZE
+                    or NativeMethods.SC_SIZE or NativeMethods.SC_MAXIMIZE)
+                {
+                    handled = true;
+                    return 0;
+                }
+                break;
+        }
+        return 0;
+    }
+
+    private void Reassert()
+    {
+        if (DataContext is SessionViewModel vm) vm.Tick(DateTimeOffset.Now);
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        if (!IsVisible) Show();
+        Reposition();
+    }
+
+    private void Reposition()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == 0 || _allowClose) return;
+        if (_deviceName != null)
+        {
+            var current = Array.Find(System.Windows.Forms.Screen.AllScreens, s => s.DeviceName == _deviceName);
+            if (current != null) _screenBounds = current.Bounds;
+        }
+        var source = PresentationSource.FromVisual(this);
+        var scale = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        var widthPx = (int)Math.Round(ActualWidth * scale);
+        var x = _screenBounds.Left + (_screenBounds.Width - widthPx) / 2;
+        var y = _screenBounds.Top;
+        NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, x, y, 0, 0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+    }
+
+    /// <summary>Oturum bittiğinde bandı kapatmanın tek yolu.</summary>
+    public void CloseBanner()
+    {
+        _allowClose = true;
+        _timer?.Stop();
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        // Kullanıcı (Alt+F4 vb.) kapatamaz; yalnızca oturum bitince veya Windows kapanırken.
+        if (!_allowClose && !Dispatcher.HasShutdownStarted)
+        {
+            e.Cancel = true;
+            return;
+        }
+        base.OnClosing(e);
+    }
+}
+
+/// <summary>
+/// Oturum bantlarının yöneticisi: HER monitörde bir bant (W-4). Ekran düzeni değişince yeniden oluşturulur
+/// (önce yeniler gösterilir, sonra eskiler kapanır: bantsız an olmaz). UI iş parçacığında kullanılır.
+/// </summary>
+public sealed class SessionBanners
+{
+    private readonly SessionViewModel _session;
+    private readonly Dispatcher _ui;
+    private readonly List<SessionBannerWindow> _banners = [];
+    private bool _shown;
+    private bool _closed;
+
+    public event Action? DisconnectRequested;
+
+    public SessionBanners(SessionViewModel session)
+    {
+        _session = session;
+        _ui = Dispatcher.CurrentDispatcher;
+    }
+
+    public void Show()
+    {
+        if (_closed || _shown) return;
+        _shown = true;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        Rebuild();
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => _ui.BeginInvoke(Rebuild);
+
+    private void Rebuild()
+    {
+        if (_closed) return;
+        var old = _banners.ToArray();
+        _banners.Clear();
+        foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+            Add(new SessionBannerWindow(_session, screen.DeviceName, screen.Bounds));
+        if (_banners.Count == 0)
+            Add(new SessionBannerWindow(_session, null,
+                System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1024, 768)));
+        foreach (var b in old) b.CloseBanner();
+    }
+
+    private void Add(SessionBannerWindow b)
+    {
+        b.DisconnectRequested += () => DisconnectRequested?.Invoke();
+        _banners.Add(b);
+        b.Show();
+    }
+
+    /// <summary>Oturum bittiğinde tüm bantları kapatmanın tek yolu.</summary>
+    public void CloseAll()
+    {
+        if (_closed) return;
+        _closed = true;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; // statik olay: abonelik kalırsa sızar
+        foreach (var b in _banners) b.CloseBanner();
+        _banners.Clear();
+    }
+}

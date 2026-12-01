@@ -1,0 +1,850 @@
+using System.Diagnostics;
+using System.Net;
+using System.Windows;
+using System.Windows.Threading;
+using FoxiDesk.Core.Identity;
+using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Update;
+using FoxiDesk.Desktop.Mvvm;
+using FoxiDesk.Desktop.Viewer;
+using FoxiDesk.Desktop.Views;
+using FoxiDesk.Windows;
+using FoxiDesk.Windows.Clipboard;
+using FoxiDesk.Windows.Identity;
+
+namespace FoxiDesk.Desktop.Services;
+
+/// <summary>
+/// Bileşim kökü ve ana pencere denetleyicisi — WinForms MainForm(+Lan) davranışının WPF karşılığı:
+/// açılışta <see cref="HostAgent"/> (yerel ağ veya relay) + <see cref="LanDiscovery"/>, durum metinleri, oturum bantları ve
+/// bildirim alanı, viewer açma (<see cref="ViewerRequest"/>), ayarlar, güncelleme bildirimi, kapatma.
+/// </summary>
+public sealed class AppHost : IMainActions, IDisposable
+{
+    private sealed record HostRuntime(HostAgent Agent, WindowsHostPlatform Platform, CancellationTokenSource Cts, Task Run, LanDiscovery? Discovery);
+
+    private readonly Application _app;
+    private readonly AppSettings _settings;
+    private readonly CngDeviceIdentity _identity;
+    private readonly Dispatcher _ui;
+    private readonly MainViewModel _vm = new();
+    private readonly ConsentPromptAdapter _consent;
+    private readonly UpdateNotifier _updates;
+    private readonly DispatcherTimer _timer;
+    private MainWindow? _window;
+    private HostRuntime? _host;
+    private SessionBanners? _banners;
+    private TrayIcon? _tray;
+    private IKnownHosts? _knownHosts;
+    private string? _discoveryError;
+    private UpdateManifest? _update;
+    private bool _shuttingDown;
+    private bool _closeAfterShutdown;
+    private int _copyToken;
+    private int _noticeToken;
+
+    public AppHost(Application app, AppSettings settings, CngDeviceIdentity identity)
+    {
+        _app = app;
+        _settings = settings;
+        _identity = identity;
+        _ui = app.Dispatcher;
+        _consent = new ConsentPromptAdapter(_ui, settings);
+        _consent.PendingChanged += _ => UpdateHostState();
+        _consent.CooldownStarted += UpdateHostState;
+        _consent.Withdrawn += () => ShowNotice("Bağlantı isteği geri çekildi.");
+        _updates = new UpdateNotifier(a => _ui.BeginInvoke(a));
+        _updates.UpdateAvailable += OnUpdateAvailable;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _timer.Tick += (_, _) => OnSecond();
+        _vm.Actions = this;
+        _vm.LeavingDirtySettings = OnLeavingDirtySettings;
+        _vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.Page) && _vm.Page == MainPage.Settings && _vm.Settings is not { IsDirty: true })
+                _vm.Settings = NewSettingsVm();
+        };
+        app.SessionEnding += (_, _) => OnWindowsShutdown();
+    }
+
+    public MainViewModel ViewModel => _vm;
+
+    /// <summary>İlk kurulum (gerekirse) + ana pencere + host. false: kullanıcı sihirbazı kapattı (uygulama çıkar).</summary>
+    public bool Start(bool commandLineMode)
+    {
+        if (_settings.NeedsFirstRun && !commandLineMode)
+        {
+            var fr = new FirstRunViewModel { MyId = LanId.For(_identity) };
+            var wiz = new FirstRunWindow(fr) { Icon = AppIcons.Window };
+            fr.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(FirstRunViewModel.Mode))
+                    fr.MyId = fr.Mode == ConnectionMode.Lan ? LanId.For(_identity) : null;
+            };
+            wiz.ShowDialog();
+            if (!wiz.Completed) return false;
+            fr.ApplyTo(_settings);
+            _settings.Save();
+        }
+
+        _window = new MainWindow(_vm) { Icon = AppIcons.Window, CanClose = CanClose };
+        RefreshRecent();
+        ApplyModeUi();
+        _window.Show();
+        _timer.Start();
+        _updates.Start(_settings);
+        if (!_settings.IsLanMode && !_settings.IsRelayConfigured)
+        {
+            _vm.HostState = HostState.NeedsSetup;
+            return true;
+        }
+        StartHost();
+        return true;
+    }
+
+    // ───────────────────────────── Host ─────────────────────────────
+
+    private void StartHost()
+    {
+        if (_host != null || _shuttingDown) return;
+        var lan = _settings.IsLanMode;
+        if (!lan && !_settings.IsRelayConfigured)
+        {
+            _vm.HostState = HostState.NeedsSetup;
+            return;
+        }
+
+        WindowsHostPlatform? platform = null;
+        LanDiscovery? discovery = null;
+        try
+        {
+            platform = new WindowsHostPlatform(_consent, _settings.DisplayName);
+            // Gelen dosya (S3-2): ad alıcıda temizlenmiş son dosya adıdır; içerik loglanmaz, dosya asla otomatik açılmaz.
+            platform.Downloads.FileSaved += (name, _) => _ui.BeginInvoke(() => OnFileSaved(name));
+            var audit = new JsonLinesAuditLog(AppPaths.AuditFile());
+            var agent = lan
+                ? new HostAgent(new LanHostOptions(), _identity, platform, audit)
+                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
+            agent.IdAssigned += id => _ui.BeginInvoke(() =>
+            {
+                if (_host?.Agent == agent) _vm.MyId = id;
+            });
+            agent.StatusChanged += _ => _ui.BeginInvoke(() =>
+            {
+                if (_host?.Agent == agent) UpdateHostState();
+            });
+            agent.ConnectionError += e =>
+            {
+                AppLog.Info($"{(lan ? "Yerel ağ dinleyici" : "Relay bağlantı")} hatası: kod={e.Code}, {e.Message}");
+                _ui.BeginInvoke(() =>
+                {
+                    if (_host?.Agent == agent) UpdateHostState();
+                });
+            };
+            agent.SessionStarted += info => _ui.BeginInvoke(() => OnSessionStarted(info));
+            agent.SessionEnded += (_, reason) => _ui.BeginInvoke(() => OnSessionEnded(reason));
+
+            var cts = new CancellationTokenSource();
+            var run = Task.Run(() => agent.RunAsync(cts.Token));
+            _ = run.ContinueWith(t =>
+            {
+                if (!t.IsFaulted) return;
+                AppLog.Error("Host döngüsü hata ile bitti", t.Exception?.GetBaseException());
+                _ui.BeginInvoke(() =>
+                {
+                    if (_host?.Agent != agent) return;
+                    _vm.HostError = new ErrorText("Bağlantı kabul edilemiyor", "Bağlantı kabul etme başlatılamadı. Ayrıntı app.log dosyasında.");
+                    _vm.HostErrorCode = "error";
+                    _vm.HostState = HostState.Error;
+                });
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+            if (lan)
+            {
+                discovery = new LanDiscovery(LanId.For(_identity));
+                var d = discovery;
+                d.DevicesChanged += _ => _ui.BeginInvoke(() =>
+                {
+                    if (_host?.Discovery == d) RefreshDevices();
+                });
+                d.Error += code =>
+                {
+                    AppLog.Info($"Yerel ağ keşif hatası: kod={code}");
+                    _ui.BeginInvoke(() =>
+                    {
+                        if (_host?.Discovery != d) return;
+                        _discoveryError = code;
+                        RefreshDevices();
+                    });
+                };
+            }
+
+            _host = new HostRuntime(agent, platform, cts, run, discovery);
+            platform = null;
+            _discoveryError = null;
+            discovery?.Start();
+            discovery = null;
+            _vm.MyId = agent.Id;
+            UpdateHostState();
+            RefreshDevices();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Host başlatılamadı", ex);
+            _vm.HostError = new ErrorText("Bağlantı kabul edilemiyor", "Bağlantı kabul etme başlatılamadı. Ayrıntı app.log dosyasında.");
+            _vm.HostErrorCode = "error";
+            _vm.HostState = HostState.Error;
+        }
+        finally
+        {
+            platform?.Dispose();
+            if (discovery != null) _ = discovery.DisposeAsync().AsTask();
+        }
+    }
+
+    private async Task StopHostAsync()
+    {
+        var h = _host;
+        _host = null;
+        CloseSessionUi();
+        if (h == null) return;
+        if (h.Discovery != null)
+        {
+            try
+            {
+                await h.Discovery.DisposeAsync();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Yerel ağ keşfi kapatılamadı", ex);
+            }
+            RefreshDevices();
+        }
+        await h.Cts.CancelAsync();
+        try
+        {
+            await h.Run.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception)
+        {
+            // İptal/zaman aşımı beklenir; hata ContinueWith'te loglandı.
+        }
+        try
+        {
+            await h.Agent.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("HostAgent kapatılamadı", ex);
+        }
+        h.Platform.Dispose();
+        h.Cts.Dispose();
+        _vm.MyId = null;
+    }
+
+    /// <summary>Windows kapanışı: kapanışı ENGELLEMEDEN, en fazla 2 sn eşzamanlı durdurma (WinForms ile aynı).</summary>
+    private void OnWindowsShutdown()
+    {
+        _shuttingDown = true;
+        _closeAfterShutdown = true;
+        var h = _host;
+        _host = null;
+        try
+        {
+            CloseSessionUi();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Kapatma sırasında hata", ex);
+        }
+        if (h == null) return;
+        try
+        {
+            h.Cts.Cancel();
+            var stop = Task.Run(async () =>
+            {
+                if (h.Discovery != null) await h.Discovery.DisposeAsync().ConfigureAwait(false);
+                try { await h.Run.ConfigureAwait(false); }
+                catch (Exception) { /* iptal beklenir */ }
+                await h.Agent.DisposeAsync().ConfigureAwait(false);
+                h.Platform.Dispose();
+            });
+            if (!stop.Wait(TimeSpan.FromSeconds(2)))
+                AppLog.Info("Windows kapanışı: host zamanında durmadı, beklenmeden çıkılıyor.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Kapatma sırasında hata", ex);
+        }
+    }
+
+    /// <summary>Host durumu + onay/bekleme/oturum → "Bu bilgisayar" kartı.</summary>
+    private void UpdateHostState()
+    {
+        var agent = _host?.Agent;
+        var cooldownLeft = _consent.CooldownUntilUtc - DateTime.UtcNow;
+        _vm.CooldownMinutes = (int)Math.Ceiling(Math.Max(0, cooldownLeft.TotalMinutes));
+        if (agent == null)
+        {
+            if (_vm.HostState is not (HostState.Error or HostState.NeedsSetup)) _vm.HostState = HostState.Starting;
+            return;
+        }
+        var lan = agent.IsLanMode;
+        var s = agent.Status;
+        if (s is HostAgentStatus.Connecting or HostAgentStatus.Reconnecting && agent.LastError is { } error)
+        {
+            // Bağlanamıyorsa "bağlanıyor…" yerine nedeni göster; ajan arka planda denemeyi sürdürür.
+            _vm.HostError = UiText.Error(error.Code, hostSide: true, lan: lan);
+            _vm.HostErrorCode = error.Code;
+            _vm.HostState = HostState.Error;
+            if (lan) _host?.Discovery?.SetAnnounce(null);
+            return;
+        }
+        if (lan) _host?.Discovery?.SetAnnounce(s is HostAgentStatus.Online or HostAgentStatus.InSession ? agent.LanPort : null);
+        _vm.HostState = s switch
+        {
+            HostAgentStatus.InSession => HostState.InSession,
+            HostAgentStatus.Online when _consent.IsPending => HostState.ConsentPending,
+            HostAgentStatus.Online when cooldownLeft > TimeSpan.Zero => HostState.Cooldown,
+            HostAgentStatus.Online => HostState.Ready,
+            HostAgentStatus.Reconnecting => HostState.Reconnecting,
+            _ => HostState.Starting,
+        };
+        if (_vm.InSession && _vm.HostState != HostState.InSession) _vm.HostState = HostState.InSession;
+    }
+
+    private void ApplyModeUi()
+    {
+        var lan = _settings.IsLanMode;
+        _vm.IsLanMode = lan;
+        if (lan)
+        {
+            var ip = UiText.LocalIPv4();
+            _vm.ModeBadgeText = ip == null ? "Yerel ağ" : $"Yerel ağ · {ip}";
+            _vm.ModeBadgeTip = "Sunucusuz: yalnızca bu ağdaki bilgisayarlar";
+        }
+        else
+        {
+            _vm.ModeBadgeText = "Sunucu";
+            _vm.ModeBadgeTip = _settings.IsRelayConfigured ? $"Sunucu: {_settings.RelayHost}:{_settings.RelayPort}" : "Sunucu ayarlanmamış";
+        }
+        _vm.ShowFirewallHint = lan && !_settings.LanFirewallHintDismissed;
+        _vm.TargetError = null;
+        RefreshDevices();
+    }
+
+    private void OnSecond()
+    {
+        _vm.Session?.Tick(DateTimeOffset.Now);
+        if (_settings.IsLanMode) RefreshDevices(); // "x sn önce"
+        if (_vm.HostState == HostState.Cooldown || _consent.CooldownUntilUtc > DateTime.UtcNow) UpdateHostState();
+    }
+
+    // ───────────────────────────── Oturum (host) ─────────────────────────────
+
+    private void OnSessionStarted(SessionInfo info)
+    {
+        CloseSessionUi();
+        var session = new SessionViewModel(info);
+        _vm.Session = session;
+        _banners = new SessionBanners(session); // her monitörde bir bant (W-4)
+        _banners.DisconnectRequested += Disconnect;
+        _banners.Show();
+        var peer = session.PeerName;
+        _tray = new TrayIcon($"{UiText.Product}: {peer} bağlı", Disconnect, ShowMain);
+        _tray.Balloon($"{peer} bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz.", warning: true);
+        UpdateHostState();
+    }
+
+    private void OnSessionEnded(string reason)
+    {
+        CloseSessionUi();
+        AppLog.Info($"Host oturumu bitti ({reason}).");
+        UpdateHostState();
+    }
+
+    private void CloseSessionUi()
+    {
+        _banners?.CloseAll();
+        _banners = null;
+        _tray?.Dispose();
+        _tray = null;
+        _vm.Session = null;
+    }
+
+    private void OnFileSaved(string name)
+    {
+        var text = $"Dosya alındı: {name} (İndirilenler\\{UiText.Product})";
+        _tray?.Balloon(text, warning: false);
+        ShowNotice(text);
+        if (_vm.Session is { } s)
+        {
+            s.IncomingFile = $"Dosya alındı: {name}";
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            t.Tick += (_, _) =>
+            {
+                t.Stop();
+                if (s.IncomingFile == $"Dosya alındı: {name}") s.IncomingFile = null;
+            };
+            t.Start();
+        }
+    }
+
+    public void Disconnect()
+    {
+        try
+        {
+            _host?.Agent.DisconnectActiveSession();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Oturum kesilemedi", ex);
+        }
+    }
+
+    public void ShowMain()
+    {
+        if (_window == null) return;
+        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Show();
+        _window.Activate();
+    }
+
+    private void ShowNotice(string text)
+    {
+        _vm.Notice = text;
+        var token = ++_noticeToken;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            if (token == _noticeToken) _vm.Notice = null;
+        };
+        t.Start();
+    }
+
+    // ───────────────────────────── IMainActions ─────────────────────────────
+
+    public void CopyId()
+    {
+        if (string.IsNullOrEmpty(_vm.MyId)) return;
+        if (!TrySetClipboard(UiText.FormatId(_vm.MyId))) return;
+        _vm.CopyLabel = "✓ Kopyalandı";
+        var token = ++_copyToken;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            if (token == _copyToken) _vm.CopyLabel = "Kopyala";
+        };
+        t.Start();
+    }
+
+    private static bool TrySetClipboard(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            return true;
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            return false; // Pano meşgul; kullanıcı tekrar deneyebilir.
+        }
+    }
+
+    public void ShowConsent() => _consent.BringToFront();
+
+    public void RetryHost() => _ = RestartHostAsync();
+
+    private async Task RestartHostAsync()
+    {
+        await StopHostAsync();
+        _vm.HostError = null;
+        _vm.HostState = HostState.Starting;
+        ApplyModeUi();
+        StartHost();
+    }
+
+    public void RefreshDevices()
+    {
+        var discovery = _host?.Discovery;
+        var list = discovery?.Devices ?? [];
+        var now = DateTimeOffset.UtcNow;
+        _vm.SetDevices(list
+            .OrderBy(d => d.Id, StringComparer.Ordinal)
+            .Select(d =>
+            {
+                var age = now - d.LastSeen;
+                return new LanDeviceItem(d.Id, d.Endpoint, UiText.Ago(age), age > TimeSpan.FromSeconds(8));
+            }));
+        _vm.IsScanning = discovery != null && _discoveryError == null;
+        _vm.DiscoveryError = _discoveryError != null ? UiText.Error(_discoveryError, lan: true) : null;
+    }
+
+    void IMainActions.RefreshDevices()
+    {
+        _host?.Discovery?.Refresh();
+        RefreshDevices();
+    }
+
+    public void DismissFirewallHint()
+    {
+        _settings.LanFirewallHintDismissed = true;
+        _settings.Save();
+        _vm.ShowFirewallHint = false;
+    }
+
+    public void Connect(string input)
+    {
+        _vm.ConnectError = null;
+        if (_settings.IsLanMode)
+        {
+            ConnectLan(input);
+            return;
+        }
+        var id = UiText.ParseId(input);
+        if (id == null)
+        {
+            var n = UiText.DigitCount(input);
+            _vm.TargetError = n == 0 ? "9 haneli bir ID girin (ör. 482 913 075)." : $"9 haneli bir ID girin (şu an {n} hane).";
+            return;
+        }
+        if (id == _vm.MyId)
+        {
+            _vm.TargetError = "Bu sizin kendi ID'niz. Bağlanmak istediğiniz bilgisayarın ID'sini girin.";
+            return;
+        }
+        if (!_settings.IsRelayConfigured)
+        {
+            _vm.TargetError = "Önce Ayarlar > Bağlantı'dan sunucuyu ayarlayın.";
+            return;
+        }
+        var known = OpenKnownHosts();
+        if (known == null) return;
+        var relay = _settings.ToEndpoint();
+        var identity = _identity;
+        var name = _settings.DisplayName;
+        OpenViewer(UiText.FormatId(id), known, async ct =>
+        {
+            var s = await ViewerConnector.ConnectAsync(relay, identity, id, name, known, ct).ConfigureAwait(false);
+            RememberOnAccept(s, lan: false, address: "");
+            return s;
+        });
+    }
+
+    /// <summary>Yerel ağ: girdi 9 haneli ID (listeden adres bulunur) veya IPv4 adresi[:port] olabilir (WinForms ConnectLan).</summary>
+    private void ConnectLan(string input)
+    {
+        var text = input.Trim();
+        var devices = _host?.Discovery?.Devices ?? [];
+        var id = UiText.ParseId(text);
+        if (id != null)
+        {
+            if (id == _vm.MyId)
+            {
+                _vm.TargetError = "Bu sizin kendi ID'niz. Bağlanmak istediğiniz bilgisayarın ID'sini girin.";
+                return;
+            }
+            var dev = devices.FirstOrDefault(d => d.Id == id);
+            if (dev == null)
+            {
+                _vm.TargetError = $"Bu ID ağda bulunamadı. Diğer bilgisayarda {UiText.Product}'in açık olduğundan emin olun ya da IP adresini yazın (ör. 192.168.1.20).";
+                return;
+            }
+            StartLanViewer(dev.Endpoint, id, UiText.FormatId(id));
+            return;
+        }
+        if (!UiText.TryParseLanEndpoint(text, out var ep, out var portGiven))
+        {
+            _vm.TargetError = "9 haneli bir ID veya geçerli bir IP adresi girin.";
+            return;
+        }
+        // Duyurudan bilinen ID varsa onu da doğrula; yoksa koruma güvenlik kodu + TOFU (türetilen ID bağlanınca gösterilir).
+        var known = devices.FirstOrDefault(d => d.Endpoint.Address.Equals(ep.Address) && (!portGiven || d.Endpoint.Port == ep.Port));
+        if (known != null && !portGiven) ep = known.Endpoint;
+        StartLanViewer(ep, known?.Id, ep.ToString());
+    }
+
+    public void ConnectDevice(LanDeviceItem device) => StartLanViewer(device.Endpoint, device.Id, device.IdText);
+
+    public void ConnectRecent(RecentItem item)
+    {
+        var d = item.Device;
+        if (d.Lan != _settings.IsLanMode)
+        {
+            _vm.Page = MainPage.Connect;
+            _vm.TargetError = d.Lan
+                ? "Bu cihaz yerel ağ kaydı. Bağlanmak için Ayarlar > Bağlantı'dan yerel ağ moduna geçin."
+                : "Bu cihaz sunucu kaydı. Bağlanmak için Ayarlar > Bağlantı'dan sunucu moduna geçin.";
+            return;
+        }
+        if (!d.Lan)
+        {
+            Connect(d.Id);
+            return;
+        }
+        var dev = (_host?.Discovery?.Devices ?? []).FirstOrDefault(x => x.Id == d.Id);
+        if (dev != null)
+        {
+            StartLanViewer(dev.Endpoint, d.Id, UiText.FormatId(d.Id));
+            return;
+        }
+        if (UiText.TryParseLanEndpoint(d.Address, out var ep, out _))
+        {
+            StartLanViewer(ep, d.Id, UiText.FormatId(d.Id)); // ID TLS'te doğrulanır (LanIdMismatch)
+            return;
+        }
+        _vm.Page = MainPage.Connect;
+        _vm.TargetError = "Bu cihaz şu anda ağda görünmüyor. Diğer bilgisayarda uygulamanın açık olduğundan emin olun.";
+    }
+
+    private void StartLanViewer(IPEndPoint endpoint, string? expectedId, string label)
+    {
+        var known = OpenKnownHosts();
+        if (known == null) return;
+        var identity = _identity;
+        var name = _settings.DisplayName;
+        OpenViewer(label, known, async ct =>
+        {
+            var s = await ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known, ct).ConfigureAwait(false);
+            RememberOnAccept(s, lan: true, address: endpoint.ToString());
+            return s;
+        });
+    }
+
+    private void OpenViewer(string label, IKnownHosts known, Func<CancellationToken, Task<ViewerSession>> connect)
+    {
+        _vm.TargetError = null;
+        var request = new ViewerRequest(
+            label,
+            connect,
+            (targetId, spki) => known.Trust(targetId, spki),
+            () => new WinClipboard());
+        try
+        {
+            var w = new ViewerWindow(request);
+            w.Show();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Viewer penceresi açılamadı", ex);
+            _vm.ConnectError = new ErrorText("Bağlantı penceresi açılamadı", "Ayrıntı app.log dosyasında.");
+        }
+    }
+
+    /// <summary>Onay alınınca cihaz "Cihazlar" listesine yazılır (WinForms ViewerForm.Connected ile aynı an).</summary>
+    private void RememberOnAccept(ViewerSession s, bool lan, string address)
+    {
+        s.ConsentReceived += r =>
+        {
+            if (!r.Accepted) return;
+            var peer = UiText.PeerNameOrNull(s.PeerName) ?? "";
+            _ui.BeginInvoke(() =>
+            {
+                _settings.TouchRecent(s.TargetId, peer, lan, address);
+                _settings.Save();
+                RefreshRecent();
+            });
+        };
+    }
+
+    private IKnownHosts? OpenKnownHosts()
+    {
+        try
+        {
+            return _knownHosts ??= new FileKnownHosts(AppPaths.KnownHostsFile);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Bilinen cihazlar dosyası açılamadı", ex);
+            _vm.Page = MainPage.Connect;
+            _vm.ConnectError = new ErrorText("Bilinen cihazlar dosyası açılamadı", "Ayrıntı app.log dosyasında.");
+            return null;
+        }
+    }
+
+    private void RefreshRecent()
+    {
+        var now = DateTimeOffset.Now;
+        _vm.SetRecent(_settings.RecentDevices.Select(d => new RecentItem(d, now)));
+    }
+
+    public void RemoveRecent(RecentItem item)
+    {
+        _settings.RecentDevices.Remove(item.Device);
+        _settings.Save();
+        RefreshRecent();
+    }
+
+    public void CopyRecentId(RecentItem item) => TrySetClipboard(UiText.FormatId(item.Device.Id));
+
+    // ───────────────────────────── Ayarlar ─────────────────────────────
+
+    private SettingsViewModel NewSettingsVm() =>
+        new(_settings, _settings.IsLanMode ? UiText.LocalIPv4() : null) { Actions = this };
+
+    public void PreviewAppearance(ThemeChoice theme, AccentChoice accent) => ThemeManager.Apply(theme, accent);
+
+    public void SaveSettings(SettingsViewModel settings) => TrySaveSettings(settings);
+
+    private bool TrySaveSettings(SettingsViewModel s)
+    {
+        var before = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName, _settings.Mode);
+        var updateBefore = (_settings.UpdateBaseUrl, _settings.UpdateChannel);
+        if (!s.TryApply(_settings)) return false;
+        _settings.Save();
+        ThemeManager.Apply(_settings.Theme, _settings.EffectiveAccent);
+        if (updateBefore != (_settings.UpdateBaseUrl, _settings.UpdateChannel)) _updates.Start(_settings);
+        var after = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName, _settings.Mode);
+        _vm.Settings = NewSettingsVm();
+        if (before != after || _host == null) _ = RestartHostAsync();
+        else ApplyModeUi();
+        return true;
+    }
+
+    private void OnLeavingDirtySettings(MainPage target)
+    {
+        var s = _vm.Settings;
+        if (s == null)
+        {
+            _vm.ForcePage(target);
+            return;
+        }
+        _vm.Sheet = new MessageSheetViewModel
+        {
+            Title = "Değişiklikler kaydedilmedi",
+            Body = "Ayarlarda yaptığınız değişiklikleri kaydetmek istiyor musunuz?",
+            Icon = SheetIcon.Info,
+            PrimaryText = "Kaydet",
+            SecondaryText = "Kaydetme",
+            Primary = new RelayCommand(() =>
+            {
+                _vm.Sheet = null;
+                if (TrySaveSettings(s)) _vm.ForcePage(target);
+            }),
+            Secondary = new RelayCommand(() =>
+            {
+                _vm.Sheet = null;
+                s.Revert();
+                _vm.ForcePage(target);
+            }),
+            Cancel = new RelayCommand(() => _vm.Sheet = null),
+        };
+    }
+
+    public void OpenLogFolder() => Launch(AppPaths.DataDir);
+
+    public void OpenNetworkSettings() => Launch("ms-settings:network");
+
+    private static void Launch(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            AppLog.Error("Açılamadı", e);
+        }
+    }
+
+    // ───────────────────────────── Güncelleme ─────────────────────────────
+
+    private void OnUpdateAvailable(UpdateManifest m, bool mandatory)
+    {
+        _update = m;
+        _vm.UpdateVersion = $"{UiText.Product} {m.Version}";
+        _vm.UpdateMandatory = mandatory;
+        _vm.UpdateVisible = true;
+    }
+
+    public void ShowUpdateDetails()
+    {
+        if (_update is not { } m) return;
+        _vm.Sheet = UpdateSheet(m, () => _vm.Sheet = null);
+    }
+
+    /// <summary>Güncelleme ayrıntıları sheet'i (ekran görüntüsü modu da kullanır).</summary>
+    public static MessageSheetViewModel UpdateSheet(UpdateManifest m, Action close)
+    {
+        var cmd = new RelayCommand(close);
+        return new MessageSheetViewModel
+        {
+            Title = $"{UiText.Product} {m.Version}",
+            Body = $"Yayın tarihi: {m.Released.LocalDateTime:d MMMM yyyy}",
+            Notes = m.Notes.Length == 0 ? "(Sürüm notu yok.)" : m.Notes,
+            Footnote = "Güncelleme otomatik kurulmaz. Yeni sürümü BT yöneticinizden veya resmi indirme sayfasından alın.",
+            Icon = SheetIcon.Update,
+            PrimaryText = "Tamam",
+            Primary = cmd,
+            Cancel = cmd,
+        };
+    }
+
+    // ───────────────────────────── Kapatma ─────────────────────────────
+
+    /// <summary>× / Alt+F4: oturum açıksa sheet (U-15); değilse host'u durdurup çıkar.</summary>
+    private bool CanClose()
+    {
+        if (_closeAfterShutdown) return true;
+        if (_shuttingDown) return false;
+        if (_vm.Session is { } s)
+        {
+            _vm.Sheet = CloseSheet(s.PeerNameInSentence, () =>
+            {
+                _vm.Sheet = null;
+                _ = ShutdownAsync();
+            }, () => _vm.Sheet = null);
+            return false;
+        }
+        _ = ShutdownAsync();
+        return false;
+    }
+
+    /// <summary>Kapatma onayı sheet'i (§5.2 3l): Vazgeç renkli ve varsayılan.</summary>
+    public static MessageSheetViewModel CloseSheet(string peerInSentence, Action closeAnyway, Action cancel)
+    {
+        var c = new RelayCommand(cancel);
+        return new MessageSheetViewModel
+        {
+            Title = "Bağlantı açık",
+            Body = $"Kapatırsanız {peerInSentence} bağlantısı kesilir ve {UiText.Product} kapanır.",
+            Icon = SheetIcon.Warning,
+            PrimaryText = "Vazgeç",
+            SecondaryText = "Bağlantıyı kes ve kapat",
+            Primary = c,
+            Secondary = new RelayCommand(closeAnyway),
+            Cancel = c,
+        };
+    }
+
+    private async Task ShutdownAsync()
+    {
+        if (_shuttingDown) return;
+        _shuttingDown = true;
+        _updates.Stop();
+        _timer.Stop();
+        _window?.Hide();
+        foreach (var w in _app.Windows.OfType<ViewerWindow>().ToList()) w.Close();
+        try
+        {
+            await StopHostAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Kapatma sırasında hata", ex);
+        }
+        _closeAfterShutdown = true;
+        _window?.Close();
+        _app.Shutdown(0);
+    }
+
+    public void Dispose()
+    {
+        _timer.Stop();
+        _updates.Dispose();
+        _tray?.Dispose();
+        _tray = null;
+    }
+}

@@ -1,0 +1,148 @@
+<UserControl x:Class="FoxiDesk.Desktop.Views.ConnectPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:FoxiDesk.Desktop.Views.Controls">
+  <!-- Sayfa B — "Bağlan" (§5.2): ID/IP alanı + Bağlan; yerel ağda "Bu ağdaki cihazlar" (yalnızca ID + IP + son görülme). -->
+  <DockPanel Margin="{StaticResource Pad.Page}">
+    <StackPanel DockPanel.Dock="Top">
+      <c:Callout Kind="Danger" Margin="0,0,0,12" Visibility="{Binding ConnectError, Converter={x:Static c:VisibleIf.Instance}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" Content="Log klasörünü aç" MinHeight="28" Command="{Binding OpenLogFolderCommand}"/>
+          <StackPanel>
+            <TextBlock Text="{Binding ConnectError.Title}" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding ConnectError.Body}"/>
+          </StackPanel>
+        </DockPanel>
+      </c:Callout>
+
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <TextBox x:Name="Target" Style="{StaticResource TextBox.Id}" Text="{Binding TargetText, UpdateSourceTrigger=PropertyChanged}"
+                 c:Field.Placeholder="{Binding TargetPlaceholder}" c:IdInput.AllowIp="{Binding IsLanMode}"
+                 c:Field.HasError="{Binding TargetError, Converter={x:Static c:NullToBool.Instance}}"
+                 AutomationProperties.Name="Uzak cihazın ID'si, 9 hane">
+          <TextBox.InputBindings>
+            <KeyBinding Key="Return" Command="{Binding ConnectCommand}"/>
+          </TextBox.InputBindings>
+        </TextBox>
+        <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Bağlan" MinHeight="44" MinWidth="104" Margin="10,0,0,0"
+                Command="{Binding ConnectCommand}"/>
+      </Grid>
+      <StackPanel Orientation="Horizontal" Margin="2,6,0,0" Visibility="{Binding TargetError, Converter={x:Static c:VisibleIf.Instance}}">
+        <c:Icon Data="{StaticResource Icon.alert}" Width="15" Height="15" Foreground="{DynamicResource Brush.DangerText}" Margin="0,0,6,0" VerticalAlignment="Top"/>
+        <TextBlock Text="{Binding TargetError}" Foreground="{DynamicResource Brush.DangerText}" FontSize="13" TextWrapping="Wrap"/>
+      </StackPanel>
+    </StackPanel>
+
+    <!-- ── Yerel ağ: ağdaki cihazlar ── -->
+    <DockPanel Margin="0,20,0,0" Visibility="{Binding IsLanMode, Converter={x:Static c:VisibleIf.Instance}}">
+      <DockPanel DockPanel.Dock="Top" Margin="4,0,0,6">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" Width="28" Height="28" Command="{Binding RefreshDevicesCommand}"
+                ToolTip="Ağdaki cihazları yeniden ara" AutomationProperties.Name="Yenile">
+          <c:Icon Data="{StaticResource Icon.refresh}" Width="15" Height="15"/>
+        </Button>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,6,0" VerticalAlignment="Center"
+                    Visibility="{Binding IsScanning, Converter={x:Static c:VisibleIf.Instance}}">
+          <c:Spinner Width="11" Height="11" Margin="0,0,6,0"/>
+          <TextBlock Text="Ağ taranıyor…" Style="{StaticResource Text.Hint}"/>
+        </StackPanel>
+        <TextBlock Text="{Binding DevicesHeader}" Style="{StaticResource Text.GroupLabel}" Margin="0" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Text.Hint}" Margin="4,8,4,0"
+                 Text="Listede yalnızca ID ve adres görünür; adlar paylaşılmaz. Doğru cihaz olduğundan emin olmak için ID'yi karşı taraftan teyit edin."/>
+      <c:Callout DockPanel.Dock="Top" Kind="Warning" Margin="0,0,0,8" Visibility="{Binding DiscoveryError, Converter={x:Static c:VisibleIf.Instance}}">
+        <TextBlock Text="{Binding DiscoveryError.Body}"/>
+      </c:Callout>
+
+      <Grid>
+        <!-- Liste -->
+        <Border Style="{StaticResource Group}" VerticalAlignment="Top" Visibility="{Binding HasDevices, Converter={x:Static c:VisibleIf.Instance}}">
+          <ListBox x:Name="DeviceList" Style="{StaticResource ListBox.Plain}" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" AutomationProperties.Name="Bu ağdaki cihazlar">
+            <ListBox.InputBindings>
+              <KeyBinding Key="Return" Command="{Binding ConnectDeviceCommand}" CommandParameter="{Binding SelectedItem, ElementName=DeviceList}"/>
+            </ListBox.InputBindings>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid Background="Transparent">
+                  <Grid.InputBindings>
+                    <MouseBinding Gesture="LeftDoubleClick" Command="{Binding DataContext.ConnectDeviceCommand, ElementName=DeviceList}" CommandParameter="{Binding}"/>
+                  </Grid.InputBindings>
+                  <Grid.Style>
+                    <Style TargetType="Grid">
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Stale}" Value="True">
+                          <Setter Property="Opacity" Value="0.55"/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Grid.Style>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <Border Style="{StaticResource Avatar}" Background="{DynamicResource Brush.Surface2}" Margin="0,0,12,0">
+                    <c:Icon Data="{StaticResource Icon.monitor}" Foreground="{DynamicResource Brush.Text2}" Width="17" Height="17"/>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding IdText}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock Text="{Binding Address}" Style="{StaticResource Text.Caption}"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding Ago}" Style="{StaticResource Text.Hint}" VerticalAlignment="Center" Margin="8,0"/>
+                  <Button Grid.Column="3" Style="{StaticResource Button.Secondary}" Content="Bağlan" MinHeight="28" Padding="12,0" FontSize="13"
+                          Command="{Binding DataContext.ConnectDeviceCommand, ElementName=DeviceList}" CommandParameter="{Binding}"
+                          Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={x:Static c:VisibleIf.Instance}}"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+
+        <!-- Boş durum (3c) -->
+        <Border Style="{StaticResource Card}" VerticalAlignment="Top" Padding="20,22"
+                Visibility="{Binding HasDevices, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
+          <StackPanel HorizontalAlignment="Center" MaxWidth="400">
+            <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource Brush.Surface2}" HorizontalAlignment="Center">
+              <c:Icon Data="{StaticResource Icon.net}" Width="22" Height="22" Foreground="{DynamicResource Brush.Text2}"/>
+            </Border>
+            <TextBlock HorizontalAlignment="Center" Style="{StaticResource Text.Headline}" Margin="0,10,0,8"
+                       Text="{Binding ProductName, StringFormat='Bu ağda başka {0} bulunamadı'}"/>
+            <TextBlock Style="{StaticResource Text.Callout}" Foreground="{DynamicResource Brush.Text2}">
+              <Run Text="•  Diğer bilgisayarda"/> <Run Text="{Binding ProductName, Mode=OneWay}"/> <Run Text="açık mı?"/>
+              <LineBreak/><Run Text="•  İki bilgisayar aynı Wi-Fi'da mı? Misafir ağı cihazları birbirinden ayırır."/>
+              <LineBreak/><Run Text="•  Güvenlik duvarı izninde &quot;Özel ağlar&quot; seçildi mi?"/>
+            </TextBlock>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+              <Button Style="{StaticResource Button.Secondary}" Command="{Binding RefreshDevicesCommand}">
+                <StackPanel Orientation="Horizontal">
+                  <c:Icon Data="{StaticResource Icon.refresh}" Width="15" Height="15" Margin="0,0,6,0"/>
+                  <TextBlock Text="Yeniden tara"/>
+                </StackPanel>
+              </Button>
+              <Button Style="{StaticResource Button.Plain}" Content="IP adresiyle bağlanın" Margin="6,0,0,0" Click="FocusTarget"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </DockPanel>
+
+    <!-- ── Sunucu modu: son cihazlar (ilk 3) ── -->
+    <DockPanel Margin="0,20,0,0" Visibility="{Binding IsLanMode, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
+      <DockPanel DockPanel.Dock="Top" Margin="4,0,0,6">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" Content="Tümü ›" MinHeight="26" Command="{Binding AllDevicesCommand}"/>
+        <TextBlock Text="Son cihazlar" Style="{StaticResource Text.GroupLabel}" Margin="0" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Grid>
+        <Border Style="{StaticResource Group}" VerticalAlignment="Top" Visibility="{Binding HasRecent, Converter={x:Static c:VisibleIf.Instance}}">
+          <ListBox Style="{StaticResource ListBox.Plain}" ItemsSource="{Binding RecentTop}" ItemTemplate="{StaticResource Tpl.RecentRow}"/>
+        </Border>
+        <TextBlock Style="{StaticResource Text.Hint}" Margin="4,0" Visibility="{Binding HasRecent, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}"
+                   Text="Henüz bir cihaza bağlanmadınız."/>
+      </Grid>
+    </DockPanel>
+  </DockPanel>
+</UserControl>

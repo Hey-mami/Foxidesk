@@ -54,6 +54,7 @@ public sealed class EqualsTo : IValueConverter
     {
         if (value is not true || parameter == null) return Binding.DoNothing;
         var t = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (t == typeof(bool)) return bool.Parse(parameter.ToString()!);
         return t.IsEnum ? Enum.Parse(t, parameter.ToString()!) : parameter;
     }
 }
@@ -71,6 +72,28 @@ public sealed class VisibleIfEquals : IValueConverter
         var eq = value != null && p.Split('|').Contains(value.ToString(), StringComparer.Ordinal);
         return eq != neg ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>Tüm değerler true ise Visible.</summary>
+public sealed class AllTrueVisible : IMultiValueConverter
+{
+    public static readonly AllTrueVisible Instance = new();
+
+    public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture) =>
+        values.All(v => v is true) ? Visibility.Visible : Visibility.Collapsed;
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) => [];
+}
+
+/// <summary>Metnin ilk harfi (logo).</summary>
+public sealed class FirstLetter : IValueConverter
+{
+    public static readonly FirstLetter Instance = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is string { Length: > 0 } s ? s[..1] : "";
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

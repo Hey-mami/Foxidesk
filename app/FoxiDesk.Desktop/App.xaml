@@ -11,6 +11,7 @@
         <ResourceDictionary Source="Themes/Tokens.Light.xaml"/>
         <ResourceDictionary/>
         <ResourceDictionary Source="Themes/Controls.xaml"/>
+        <ResourceDictionary Source="Views/Templates.xaml"/>
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>

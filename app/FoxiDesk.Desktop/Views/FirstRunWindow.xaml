@@ -1,0 +1,156 @@
+<Window x:Class="FoxiDesk.Desktop.Views.FirstRunWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:FoxiDesk.Desktop.Views.Controls"
+        Width="480" Height="580" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        Title="{Binding ProductName}">
+  <!-- İlk kurulum sihirbazı (§5.1): her adımda büyük başlık, tek soru, sağ altta tek renkli düğme, solda Geri + adım sayacı. -->
+  <Grid x:Name="Root">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="40"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <c:CaptionButtons ShowMinMax="False"/>
+
+    <Grid Grid.Row="1" Margin="32,4,32,0">
+      <!-- 1. Mod seçimi -->
+      <StackPanel Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Mode}">
+        <Border Width="56" Height="56" CornerRadius="14" Background="{DynamicResource Brush.Logo}" HorizontalAlignment="Left">
+          <TextBlock Text="{Binding ProductName, Converter={x:Static c:FirstLetter.Instance}}" Foreground="White" FontWeight="Bold" FontSize="28"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <TextBlock Text="{Binding WelcomeTitle}" Style="{StaticResource Text.LargeTitle}" Margin="0,18,0,4"/>
+        <TextBlock Text="Bu bilgisayarı nasıl kullanacaksınız?" Style="{StaticResource Text.BodyLarge}" Margin="0,0,0,18"/>
+        <RadioButton Style="{StaticResource RadioButton.Card}" GroupName="m" Margin="0,0,0,10"
+                     IsChecked="{Binding Mode, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Lan}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="Bu ağda (sunucusuz)" FontWeight="SemiBold"/>
+              <Border CornerRadius="9" Background="{DynamicResource Brush.AccentSubtle}" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="Önerilen" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.AccentSubtleText}"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,3,0,0"
+                       Text="Aynı Wi-Fi veya ağdaki bilgisayarlar birbirini otomatik bulur. Ev ve küçük ofis için; hiçbir ayar gerekmez."/>
+          </StackPanel>
+        </RadioButton>
+        <RadioButton Style="{StaticResource RadioButton.Card}" GroupName="m"
+                     IsChecked="{Binding Mode, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Relay}">
+          <StackPanel>
+            <TextBlock Text="Firma sunucusu ile" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,3,0,0"
+                       Text="BT yöneticiniz size sunucu bilgileri verdiyse. İnternet üzerinden de çalışır."/>
+          </StackPanel>
+        </RadioButton>
+        <TextBlock Style="{StaticResource Text.Hint}" Margin="2,14,0,0" Text="Bu seçimi daha sonra Ayarlar > Bağlantı'dan değiştirebilirsiniz."/>
+      </StackPanel>
+
+      <!-- 2a. Güvenlik duvarı ön bilgisi -->
+      <StackPanel Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Firewall}">
+        <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource Brush.AccentSubtle}" HorizontalAlignment="Left">
+          <c:Icon Data="{StaticResource Icon.shield}" Width="24" Height="24" Foreground="{DynamicResource Brush.AccentSubtleText}"/>
+        </Border>
+        <TextBlock Text="Windows bir izin isteyecek" Style="{StaticResource Text.LargeTitle}" Margin="0,16,0,6"/>
+        <TextBlock Style="{StaticResource Text.BodyLarge}" Margin="0,0,0,16"
+                   Text="Windows Güvenlik Duvarı penceresi açılınca şunları seçip &quot;İzin ver&quot;e tıklayın:"/>
+        <Border Style="{StaticResource Group}">
+          <StackPanel>
+            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="True" IsHitTestVisible="False" Focusable="False" Margin="16,12">
+              <StackPanel>
+                <TextBlock Text="Özel ağlar" FontWeight="SemiBold"/>
+                <TextBlock Text="Ev veya iş ağı" Style="{StaticResource Text.Hint}"/>
+              </StackPanel>
+            </CheckBox>
+            <Border Style="{StaticResource Separator.Line}"/>
+            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="False" IsHitTestVisible="False" Focusable="False" Margin="16,12">
+              <StackPanel>
+                <TextBlock Text="Ortak ağlar" FontWeight="SemiBold"/>
+                <TextBlock Text="Kafe, otel, havaalanı — işaretlemeyin" Style="{StaticResource Text.Hint}"/>
+              </StackPanel>
+            </CheckBox>
+          </StackPanel>
+        </Border>
+        <c:Callout Margin="0,14,0,0">
+          <TextBlock>
+            <Run Text="Ağdaki diğer bilgisayarlar yalnızca ID'nizi görür."/> <Run Text="Onayınız olmadan kimse bağlanamaz;" FontWeight="SemiBold"/> <Run Text="her istekte size sorulur."/>
+          </TextBlock>
+        </c:Callout>
+      </StackPanel>
+
+      <!-- 2b. Sunucu bilgileri (bağlantı kodu S3-6 ile gelecek) -->
+      <StackPanel Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Server}">
+        <TextBlock Text="Sunucu bilgileri" Style="{StaticResource Text.LargeTitle}" Margin="0,8,0,6"/>
+        <TextBlock Style="{StaticResource Text.BodyLarge}" Margin="0,0,0,16" Text="BT yöneticinizin verdiği sunucu adresini, portu ve sunucu kimliğini girin."/>
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="12"/>
+            <ColumnDefinition Width="100"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel>
+            <TextBlock Text="Sunucu adresi" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+            <TextBox Style="{StaticResource TextBox.Default}" Text="{Binding RelayHost, UpdateSourceTrigger=PropertyChanged}" c:Field.Placeholder="relay.firma.com.tr"
+                     c:Field.HasError="{Binding RelayHostError, Converter={x:Static c:NullToBool.Instance}}" AutomationProperties.Name="Sunucu adresi"/>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="Port" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+            <TextBox Style="{StaticResource TextBox.Default}" Text="{Binding RelayPort, UpdateSourceTrigger=PropertyChanged}" MaxLength="5"
+                     c:Field.HasError="{Binding RelayPortError, Converter={x:Static c:NullToBool.Instance}}" AutomationProperties.Name="Port"/>
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{Binding RelayHostError}" Foreground="{DynamicResource Brush.DangerText}" FontSize="12" Margin="2,4,0,0" TextWrapping="Wrap"
+                   Visibility="{Binding RelayHostError, Converter={x:Static c:VisibleIf.Instance}}"/>
+        <TextBlock Text="{Binding RelayPortError}" Foreground="{DynamicResource Brush.DangerText}" FontSize="12" Margin="2,4,0,0" TextWrapping="Wrap"
+                   Visibility="{Binding RelayPortError, Converter={x:Static c:VisibleIf.Instance}}"/>
+        <TextBlock Text="Sunucu kimliği" FontSize="13" FontWeight="SemiBold" Margin="0,14,0,6"/>
+        <TextBox Style="{StaticResource TextBox.Mono}" Text="{Binding RelayPin, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                 c:Field.Placeholder="64 karakter (0-9, a-f)" c:Field.HasError="{Binding RelayPinError, Converter={x:Static c:NullToBool.Instance}}"
+                 AutomationProperties.Name="Sunucu kimliği"/>
+        <TextBlock Text="{Binding RelayPinError}" Foreground="{DynamicResource Brush.DangerText}" FontSize="12" Margin="2,4,0,0" TextWrapping="Wrap"
+                   Visibility="{Binding RelayPinError, Converter={x:Static c:VisibleIf.Instance}}"/>
+        <TextBlock Style="{StaticResource Text.Hint}" Margin="2,10,0,0"
+                   Text="Bu bilgileri yalnızca BT yöneticinizden alın. Başkasının verdiği bilgiler, bilgisayarınızı onun sunucusuna bağlar."/>
+      </StackPanel>
+
+      <!-- 3. Görünen ad (W-6: boş başlar) -->
+      <StackPanel Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Name}">
+        <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource Brush.AccentSubtle}" HorizontalAlignment="Left">
+          <c:Icon Data="{StaticResource Icon.user}" Width="24" Height="24" Foreground="{DynamicResource Brush.AccentSubtleText}"/>
+        </Border>
+        <TextBlock Text="Sizi hangi adla görsünler?" Style="{StaticResource Text.LargeTitle}" Margin="0,16,0,6"/>
+        <TextBlock Style="{StaticResource Text.BodyLarge}" Margin="0,0,0,16"
+                   Text="Ad, yalnızca bağlantı isteğinde karşı tarafa gösterilir. Ağdaki listede görünmez."/>
+        <TextBox Style="{StaticResource TextBox.Default}" MaxLength="64" Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}"
+                 c:Field.Placeholder="Örn. Ayşe — Muhasebe" AutomationProperties.Name="Görünen ad"/>
+        <TextBlock Style="{StaticResource Text.Hint}" Margin="2,8,0,0" Text="Boş bırakabilirsiniz; o zaman yalnızca ID'niz görünür."/>
+      </StackPanel>
+
+      <!-- 4. Hazır -->
+      <StackPanel Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Ready}" Margin="0,24,0,0">
+        <Border Width="56" Height="56" CornerRadius="28" Background="{DynamicResource Brush.SuccessBg}" HorizontalAlignment="Center">
+          <c:Icon Data="{StaticResource Icon.check}" Width="28" Height="28" StrokeThickness="2.2" Foreground="{DynamicResource Brush.Success}"/>
+        </Border>
+        <TextBlock Text="Hazırsınız" Style="{StaticResource Text.LargeTitle}" HorizontalAlignment="Center" Margin="0,16,0,14"/>
+        <Border Style="{StaticResource Card}" HorizontalAlignment="Center" Padding="28,14">
+          <StackPanel>
+            <TextBlock Text="ID'niz" Style="{StaticResource Text.Caption}" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock Text="{Binding MyIdText}" Style="{StaticResource Text.Display}" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Border>
+        <TextBlock Style="{StaticResource Text.BodyLarge}" TextAlignment="Center" Margin="12,14,12,0"
+                   Text="Destek almak için bu numarayı destek veren kişiye söyleyin."/>
+      </StackPanel>
+    </Grid>
+
+    <DockPanel Grid.Row="2" Margin="24,12,24,22">
+      <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="{Binding PrimaryText}" MinHeight="44" MinWidth="120"
+              IsDefault="True" Command="{Binding NextCommand}"/>
+      <Button DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" Content="Atla" Margin="0,0,8,0" Command="{Binding SkipCommand}"
+              Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Name}"/>
+      <Button Style="{StaticResource Button.Plain}" Content="Geri" Command="{Binding BackCommand}"
+              Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=!Mode|Ready}"/>
+      <TextBlock Text="{Binding StepLabel}" Style="{StaticResource Text.Hint}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+    </DockPanel>
+  </Grid>
+</Window>

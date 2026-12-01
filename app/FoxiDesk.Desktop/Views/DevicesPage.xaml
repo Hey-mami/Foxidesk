@@ -1,0 +1,34 @@
+<UserControl x:Class="FoxiDesk.Desktop.Views.DevicesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:FoxiDesk.Desktop.Views.Controls">
+  <!-- Sayfa C — "Cihazlar" (§5.2): daha önce bağlanılanlar. Adlar yalnızca burada; karşı tarafın bildirdiği (doğrulanmamış). -->
+  <DockPanel Margin="{StaticResource Pad.Page}">
+    <TextBox DockPanel.Dock="Top" Style="{StaticResource TextBox.Default}" MinHeight="30" Margin="0,0,0,12" HorizontalAlignment="Left" Width="240"
+             Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" c:Field.Placeholder="Ara (ad veya ID)" AutomationProperties.Name="Cihaz ara"
+             Visibility="{Binding ShowSearch, Converter={x:Static c:VisibleIf.Instance}}"/>
+    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Text.Hint}" Margin="4,8,4,0" Text="Adlar bağlantı sırasında karşı tarafın bildirdiği addır."
+               Visibility="{Binding HasRecent, Converter={x:Static c:VisibleIf.Instance}}"/>
+    <Grid>
+      <Border Style="{StaticResource Group}" VerticalAlignment="Top" Visibility="{Binding HasRecent, Converter={x:Static c:VisibleIf.Instance}}">
+        <ListBox x:Name="List" Style="{StaticResource ListBox.Plain}" ItemsSource="{Binding Recent}" ItemTemplate="{StaticResource Tpl.RecentRow}"
+                 AutomationProperties.Name="Kayıtlı cihazlar">
+          <ListBox.InputBindings>
+            <KeyBinding Key="Return" Command="{Binding ConnectRecentCommand}" CommandParameter="{Binding SelectedItem, ElementName=List}"/>
+            <KeyBinding Key="Delete" Command="{Binding RemoveRecentCommand}" CommandParameter="{Binding SelectedItem, ElementName=List}"/>
+          </ListBox.InputBindings>
+        </ListBox>
+      </Border>
+      <Border Style="{StaticResource Card}" VerticalAlignment="Top" Padding="20,26"
+              Visibility="{Binding HasRecent, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
+        <StackPanel HorizontalAlignment="Center" MaxWidth="360">
+          <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource Brush.Surface2}" HorizontalAlignment="Center">
+            <c:Icon Data="{StaticResource Icon.devices}" Width="22" Height="22" Foreground="{DynamicResource Brush.Text2}"/>
+          </Border>
+          <TextBlock Style="{StaticResource Text.Callout}" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" Margin="0,12,0,0"
+                     Text="Henüz bir cihaza bağlanmadınız. Bağlandığınız cihazlar burada adlarıyla listelenir."/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

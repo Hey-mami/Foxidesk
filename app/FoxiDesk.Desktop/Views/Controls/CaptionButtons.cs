@@ -51,7 +51,7 @@ public sealed class CaptionButtons : StackPanel
         WindowChrome.SetIsHitTestVisibleInChrome(b, true);
         var ic = new Icon { Width = 14, Height = 14, StrokeThickness = 1.4 };
         ic.SetResourceReference(Icon.DataProperty, icon);
-        ic.SetBinding(ForegroundProperty, new Binding(nameof(Foreground)) { Source = b });
+        ic.SetBinding(Control.ForegroundProperty, new Binding(nameof(Control.Foreground)) { Source = b });
         b.Content = ic;
         b.Click += (_, _) =>
         {
