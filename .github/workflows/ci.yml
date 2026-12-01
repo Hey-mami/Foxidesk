@@ -179,12 +179,18 @@ jobs:
           $fail = 0
           foreach ($theme in 'light', 'dark') {
             foreach ($accent in 'indigo', 'blue', 'orange') {
-              $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', 'ui-screenshots', '--theme', $theme, '--accent', $accent -Wait -PassThru
-              Write-Host "$theme/$accent -> çıkış kodu $($p.ExitCode)"
-              if ($p.ExitCode -ne 0) { $fail++ }
+              $out = "ui-screenshots/stdout-$theme-$accent.txt"
+              $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', 'ui-screenshots', '--theme', $theme, '--accent', $accent `
+                -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+              Write-Host "::group::$theme/$accent -> çıkış kodu $($p.ExitCode)"
+              if (Test-Path "ui-screenshots/screenshots-$theme-$accent.log") { Get-Content "ui-screenshots/screenshots-$theme-$accent.log" -Tail 20 }
+              if (Test-Path $out) { Get-Content $out -Tail 20 }
+              if (Test-Path "$out.err") { Get-Content "$out.err" -Tail 20 }
+              Write-Host '::endgroup::'
+              if ($p.ExitCode -ne 0) { $fail++; Write-Host "::error::Ekran görüntüsü $theme/$accent başarısız (çıkış $($p.ExitCode))" }
             }
           }
-          Get-ChildItem ui-screenshots -Filter *.log | ForEach-Object { Get-Content $_.FullName | Select-String 'FAIL' }
+          Get-ChildItem ui-screenshots -Filter *.log | ForEach-Object { Get-Content $_.FullName | Select-String 'FAIL|CRASH|DISPATCHER|FATAL' }
           $n = (Get-ChildItem ui-screenshots -Filter *.png).Count
           Write-Host "$n PNG"
           if ($fail -ne 0 -or $n -eq 0) { exit 1 }

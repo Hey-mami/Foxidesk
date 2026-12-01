@@ -38,6 +38,27 @@ public sealed class Icon : Control
 /// <summary>Belirsiz ilerleme: dönen halka (§4.8). Şablon: Themes/Controls.xaml.</summary>
 public sealed class Spinner : Control
 {
+    /// <summary>
+    /// Dönme kodla başlatılır (şablondaki ad kapsamına bağlı Storyboard yerine): Loaded sırasında pencere geri çağrısı
+    /// içinde istisna fırlatamaz. Windows "Animasyon efektleri" kapalıysa dönmez (§3.6).
+    /// </summary>
+    public override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        if (GetTemplateChild("PART_Rotor") is not UIElement rotor) return;
+        var rotate = new RotateTransform();
+        rotor.RenderTransform = rotate;
+        if (!SystemParameters.ClientAreaAnimation || Animate == false) return;
+        rotate.BeginAnimation(RotateTransform.AngleProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
+            {
+                RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever,
+            });
+    }
+
+    /// <summary>false: dönme yok (ekran görüntüsü modu, deterministik çizim).</summary>
+    public static bool? Animate { get; set; }
+
     static Spinner()
     {
         FocusableProperty.OverrideMetadata(typeof(Spinner), new FrameworkPropertyMetadata(false));

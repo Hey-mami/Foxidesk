@@ -39,14 +39,26 @@ public partial class SessionBannerWindow : Window
         SourceInitialized += (_, _) => OnSourceInitialized();
         ContentRendered += (_, _) =>
         {
-            Reposition();
+            Reassert();
             _timer.Start();
         };
-        SizeChanged += (_, _) => Reposition();
-        DpiChanged += (_, _) => Reposition();
+        SizeChanged += (_, _) => Reassert();
+        DpiChanged += (_, _) => Reassert();
     }
 
     private void OnSourceInitialized()
+    {
+        try
+        {
+            InstallStyles();
+        }
+        catch (Exception e)
+        {
+            AppLog.Error("Bant pencere stilleri uygulanamadı", e);
+        }
+    }
+
+    private void InstallStyles()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         var ex = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE);
@@ -61,6 +73,7 @@ public partial class SessionBannerWindow : Window
 
     private static nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
+        // Yalnızca sabit karşılaştırmalar: bu kanca istisna fırlatmaz (WndProc'tan kaçan istisna süreci düşürür).
         switch (msg)
         {
             case NativeMethods.WM_MOUSEACTIVATE:
@@ -80,6 +93,18 @@ public partial class SessionBannerWindow : Window
     }
 
     private void Reassert()
+    {
+        try
+        {
+            ReassertCore();
+        }
+        catch (Exception e)
+        {
+            AppLog.Error("Bant öne getirilemedi", e);
+        }
+    }
+
+    private void ReassertCore()
     {
         if (DataContext is SessionViewModel vm) vm.Tick(DateTimeOffset.Now);
         if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;

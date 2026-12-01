@@ -48,36 +48,75 @@ public static class ScreenshotRunner
             }
         }
         Directory.CreateDirectory(dir);
+        // Ekran görüntüsü modu: disk/ağ/sistem kancası yok; DWM (Mica) çağrısı yok, dönen halkalar durağan.
         AppLog.Enabled = false;
         AppSettings.Persist = false;
-
-        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        app.InitializeComponent();
-        app.InstallBrandResources();
-        ThemeManager.Initialize(app, theme, accent, watchSystem: false);
+        Backdrop.Enabled = false;
+        Views.Controls.Spinner.Animate = false;
 
         var suffix = $"{theme.ToString().ToLowerInvariant()}-{accent.ToString().ToLowerInvariant()}";
-        var failures = 0;
-        using (_log = new StreamWriter(Path.Combine(dir, $"screenshots-{suffix}.log"), append: false, Encoding.UTF8))
+        _log = new StreamWriter(Path.Combine(dir, $"screenshots-{suffix}.log"), append: false, Encoding.UTF8) { AutoFlush = true };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log($"CRASH (AppDomain): {e.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, e) =>
         {
+            Log($"UNOBSERVED: {e.Exception}");
+            e.SetObserved();
+        };
+
+        var failures = 0;
+        try
+        {
+            var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.DispatcherUnhandledException += (_, e) =>
+            {
+                Log($"DISPATCHER: {e.Exception}");
+                failures++;
+                e.Handled = true;
+            };
+            app.InitializeComponent();
+            app.InstallBrandResources();
+            ThemeManager.Initialize(app, theme, accent, watchSystem: false);
+
             foreach (var (name, make) in Scenarios())
             {
+                Log($"START {name}");
                 try
                 {
                     var w = make();
                     Render(w, dir, $"{name}-{suffix}");
-                    _log.WriteLine($"OK   {name}");
+                    Log($"OK    {name}");
                 }
                 catch (Exception e)
                 {
                     failures++;
-                    _log.WriteLine($"FAIL {name}: {e}");
+                    Log($"FAIL  {name}: {e}");
                 }
             }
-            _log.WriteLine(failures == 0 ? "Tamam." : $"{failures} hata.");
+            app.Shutdown();
         }
-        app.Shutdown();
+        catch (Exception e)
+        {
+            failures++;
+            Log($"FATAL: {e}");
+        }
+        Log(failures == 0 ? "Tamam." : $"{failures} hata.");
+        _log.Dispose();
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>Hem log dosyasına hem stdout'a, hemen boşaltarak (çökme olursa son satır görünsün).</summary>
+    private static void Log(string line)
+    {
+        try
+        {
+            _log?.WriteLine(line);
+            Console.Out.WriteLine(line);
+            Console.Out.Flush();
+        }
+        catch (Exception)
+        {
+            // Günlük yazılamazsa sürdür.
+        }
     }
 
     // ───────────────────────────── Senaryolar ─────────────────────────────
@@ -309,7 +348,9 @@ public static class ScreenshotRunner
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         w.Left = -30000;
         w.Top = -30000;
+        Log("      show");
         w.Show();
+        Log("      shown");
         try
         {
             Pump();
@@ -330,6 +371,7 @@ public static class ScreenshotRunner
                     dc.DrawRectangle(brush, null, new Rect(0, 0, width, height));
                 }
                 rtb.Render(bg);
+                Log($"      render {scale}x");
                 rtb.Render(root);
                 var enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(rtb));

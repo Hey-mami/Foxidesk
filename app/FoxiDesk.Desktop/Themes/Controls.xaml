@@ -140,23 +140,11 @@
       <Setter.Value>
         <ControlTemplate TargetType="c:Spinner">
           <Viewbox>
-            <Grid Width="24" Height="24" RenderTransformOrigin="0.5,0.5">
-              <Grid.RenderTransform>
-                <RotateTransform x:Name="Rot" Angle="0"/>
-              </Grid.RenderTransform>
+            <Grid x:Name="PART_Rotor" Width="24" Height="24" RenderTransformOrigin="0.5,0.5">
               <Ellipse Stroke="{DynamicResource Brush.Separator}" StrokeThickness="3" Margin="1.5"/>
               <Path Data="M12,1.5 A10.5,10.5 0 0 1 22.5,12" Stroke="{TemplateBinding Foreground}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
             </Grid>
           </Viewbox>
-          <ControlTemplate.Triggers>
-            <EventTrigger RoutedEvent="Loaded">
-              <BeginStoryboard>
-                <Storyboard>
-                  <DoubleAnimation Storyboard.TargetName="Rot" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.9" RepeatBehavior="Forever"/>
-                </Storyboard>
-              </BeginStoryboard>
-            </EventTrigger>
-          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -887,7 +875,7 @@
             <Grid VerticalAlignment="Top" HorizontalAlignment="Center" Margin="24,0,24,24">
               <Border CornerRadius="{StaticResource Radius.SheetBottom}" Background="{DynamicResource Brush.Surface}">
                 <Border.Effect>
-                  <DropShadowEffect BlurRadius="40" ShadowDepth="14" Direction="270" Color="{DynamicResource Color.Shadow}" Opacity="{DynamicResource Shadow.Opacity}"/>
+                  <DropShadowEffect BlurRadius="40" ShadowDepth="14" Direction="270" Color="Black" Opacity="0.24"/>
                 </Border.Effect>
               </Border>
               <Border CornerRadius="{StaticResource Radius.SheetBottom}" Background="{DynamicResource Brush.Surface}"

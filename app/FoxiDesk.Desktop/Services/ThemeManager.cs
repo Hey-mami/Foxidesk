@@ -190,8 +190,12 @@ public static class Backdrop
 
     /// <param name="mica">Bu pencere Mica isteyebilir mi (oturum bandı asla — §8 kural 7).</param>
     /// <param name="round">Pencere köşeleri yuvarlansın mı (bant: hayır, kendi alt köşeleri var).</param>
+    /// <summary>false: DWM/Mica çağrısı yapılmaz (ekran görüntüsü modu; düz yedek renkler).</summary>
+    public static bool Enabled { get; set; } = true;
+
     public static void Attach(Window w, bool mica = true, bool round = true)
     {
+        if (!Enabled) return;
         void Apply() => ApplyTo(w, mica, round);
         void OnChanged() => w.Dispatcher.BeginInvoke(Apply);
         w.SourceInitialized += (_, _) => Apply();
@@ -227,9 +231,11 @@ public static class Backdrop
             }
             SetIsMicaActive(w, mica);
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception e)
         {
-            SetIsMicaActive(w, false); // Eski sistem: düz yedek.
+            // Pencere geri çağrısından (SourceInitialized) istisna asla kaçmamalı: düz yedeğe dön.
+            AppLog.Error("Malzeme (Mica) uygulanamadı", e);
+            SetIsMicaActive(w, false);
         }
     }
 }
