@@ -20,6 +20,7 @@ Amaç: Kullanıcı Windows VM'lerinde test etmeden önce, otomatik olarak yakala
 | ~~S1-x~~ | PM | Relay Windows'ta ID atayamıyordu (klasör fsync "Access is denied") — Windows CI sayesinde bulundu, PM düzeltti (`95c99fa`) | — | — | bitti |
 
 ## Kararlar
+- **ADR-007 (2026-12-01, ürün sahibi):** Arayüz WPF ile yeniden yazılır (modern, ek bağımlılık yok).
 - **B-1 (2026-12-01, ürün sahibi):** İlk bağlantıda ele geçirilmiş relay'in 6 haneli güvenlik kodunu taklit edebilmesi (MITM) şimdilik kabul edildi; v0.1 yalnızca kendi test ortamımızda kullanılır. **Müşteriye çıkmadan önce zorunlu çözüm:** Faz 6 teknisyen sertifikaları (veya daha uzun kod). Bkz. `docs/threat-model.md`.
 - **W-6 (2026-12-01, PM):** Host'un görünen adı varsayılan olarak boş (onaydan önce Windows kullanıcı adı sızmasın).
 
@@ -40,7 +41,10 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 |---|---|---|---|---|
 | S3-1 | Backend geliştirici | **Faz 6 kontrol düzlemi v1** (`server/`, Go stdlib): firma/teknisyen hesapları, PBKDF2 + zorunlu TOTP, oturum/CSRF, firma doğrulama (elle), kısa ömürlü teknisyen sertifikası imzalama (B-1 çözümünün temeli), minimal web konsolu. Depolama stdlib JSON (SQLite ADR'si sonra). | `go test -race` yeşil, OWASP ASVS L2 seçili maddeleri, çok kiracılı yetki testleri, `docs/control-plane.md` | atandı |
 | S3-2 | Core + Windows geliştirici | **Faz 5 dosya transferi**: FILE_OFFER/ACCEPT/CHUNK/DONE/CANCEL, devam etme, SHA-256, yol güvenliği, Mark-of-the-Web, izin (onay penceresinde "Dosya aktarımı" kutusu), viewer'da sürükle-bırak + ilerleme | Linux uçtan uca testleri (yol saldırıları dahil), Windows derleme, TESTING.md | atandı |
-| S3-3 | DevOps + Core geliştirici | **Faz 8 imzalı güncelleme altyapısı**: `tools/foxidesk-sign` (Go, ECDSA P-256 manifest imzalama, anahtar dosyası repoda değil), Core'da manifest doğrulama + sürüm geri dönüş koruması + SHA-256, App'te "güncelleme var" bildirimi (otomatik kurulum yok, Authenticode Faz 8 sonunda) | Sahte/eksik imza, eski sürüm, bozuk dosya testleri | atandı |
+| S3-3 | DevOps + Core geliştirici | **Faz 8 imzalı güncelleme altyapısı**: `tools/foxidesk-sign` (Go, ECDSA P-256 manifest imzalama, anahtar dosyası repoda değil), Core'da manifest doğrulama + sürüm geri dönüş koruması + SHA-256, App'te "güncelleme var" bildirimi (otomatik kurulum yok, Authenticode Faz 8 sonunda) | Sahte/eksik imza, eski sürüm, bozuk dosya testleri | bitti (162 test; dev anahtarı repoda değil) |
+| S3-4 | UI/UX tasarımcı | Yeni arayüzün tasarım sistemi + tüm ekranların maketleri (ana pencere, onay, bant, viewer, ayarlar, ilk kurulum sihirbazı, hata durumları). Hedef: teknik olmayan kullanıcı ilk bakışta ne yapacağını anlasın. | `docs/ui/design.md` + HTML maketler, ürün sahibine gösterildi | atandı |
+| S3-5 | Windows/WPF geliştirici | ADR-007: WPF uygulaması (`FoxiDesk.Desktop`), tasarıma göre; WinForms'taki tüm güvenlik davranışları taşınır; `--screenshots` modu + CI'da otomatik ekran görüntüsü artifact'i | Tüm ekranlar CI ekran görüntülerinde; derleme/test yeşil | bekliyor (S3-4) |
+| S3-6 | DevOps | "Tek tık test paketi": relay açılınca tek satırlık **bağlantı kodu** yazar (`FOXI1:ip:port:pin`), uygulama ilk açılışta bu kodu yapıştırmayı ister; VM'siz iki bilgisayarla test rehberi | Kurulum 3 adıma iner | bekliyor |
 
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
