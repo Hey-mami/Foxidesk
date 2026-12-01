@@ -1,5 +1,8 @@
 # FoxiDesk arayüz tasarım sistemi (S3-4 v2)
 
+> **Ürün sahibi onayı (2026-12-01):** v2 tasarımı onaylandı — "olmuş bu". Tasarım ekibine teşekkür iletildi. Vurgu rengi kararı bekleniyor (varsayılan: İndigo).
+
+
 > **Durum:** İncelemede (v2) · 2026-12-01 · Rol: UI/UX tasarımcı
 > **Kapsam:** ADR-007'deki yeni WPF masaüstü uygulamasının (`FoxiDesk.Desktop`, S3-5) görsel dili, bileşenleri ve **tüm ekranları/durumları** (S3-2 dosya gönderme ve S3-0 yerel ağ modu dahil).
 > **Maketler:** `docs/ui/mockups.html` (tarayıcıda açın; sağ üstte **vurgu rengi** ve **tema** seçimi).
