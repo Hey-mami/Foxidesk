@@ -6,6 +6,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- WinClipboardTests ham Win32 pano belleğini (GlobalLock) okur. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
     <RootNamespace>FoxiDesk.Windows.Tests</RootNamespace>
     <!-- Diğer Windows projeleriyle aynı kilit dosyası (bkz. FoxiDesk.Windows.csproj). -->

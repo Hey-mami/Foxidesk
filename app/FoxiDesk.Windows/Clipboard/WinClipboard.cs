@@ -35,6 +35,7 @@ public sealed class WinClipboard : IClipboard, IDisposable
     private readonly ConcurrentQueue<string> _pendingWrites = new();
     private volatile ListenerWindow? _window;
     private volatile bool _disposed;
+    private volatile bool _threadEnded;  // pano iş parçacığı bitti (veya pencere oluşturulamadı)
     private uint _ownSequence;
     private string? _lastText;           // yalnızca pano iş parçacığında
     private bool _listening;             // yalnızca pano iş parçacığında
@@ -84,11 +85,12 @@ public sealed class WinClipboard : IClipboard, IDisposable
     public void SetText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (_disposed || System.Text.Encoding.UTF8.GetByteCount(text) > MaxBytes) return;
-        var w = _window;
-        if (w == null) return;
+        if (_disposed || _threadEnded || System.Text.Encoding.UTF8.GetByteCount(text) > MaxBytes) return;
+        // Önce kuyruğa al: pencere henüz oluşmadıysa (yapıcı 5 sn'de dönmüş, iş parçacığı yük altında
+        // geç kalmış olabilir) iş parçacığı açılışta kuyruğu kendisi işler; yazım sessizce kaybolmaz.
         _pendingWrites.Enqueue(text);
-        PInvoke.PostMessage((HWND)w.Handle, WmSetText, default, default);
+        var w = _window;
+        if (w != null) PInvoke.PostMessage((HWND)w.Handle, WmSetText, default, default);
     }
 
     private void ThreadMain()
@@ -100,6 +102,7 @@ public sealed class WinClipboard : IClipboard, IDisposable
             _fmtCloud = PInvoke.RegisterClipboardFormat("CanUploadToCloudClipboard");
             _window = new ListenerWindow(this);
             SyncListening();
+            ProcessWrites(); // pencere oluşmadan gelen SetText çağrıları (bkz. SetText)
             _ready.Set();
             Application.Run();
         }
@@ -119,6 +122,8 @@ public sealed class WinClipboard : IClipboard, IDisposable
             }
             _listening = false;
             _lastText = null;
+            _threadEnded = true;
+            _pendingWrites.Clear(); // işlenmeyecek metinler bellekte tutulmaz
         }
     }
 
