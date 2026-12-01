@@ -15,7 +15,8 @@ internal sealed class ViewerForm : Form
     private readonly AppSettings _settings;
     private readonly IDeviceIdentity _identity;
     private readonly IKnownHosts _knownHosts;
-    private readonly string _targetId;
+    /// <summary>Hedef ID; yerel ağda IP ile bağlanırken bağlantı kurulunca türetilen ID ile güncellenir.</summary>
+    private string _targetId;
     private readonly CancellationTokenSource _cts = new();
     private readonly Channel<Func<ViewerSession, ValueTask>> _outbox =
         Channel.CreateUnbounded<Func<ViewerSession, ValueTask>>(new UnboundedChannelOptions { SingleReader = true });
@@ -51,6 +52,16 @@ internal sealed class ViewerForm : Form
     private bool _fullscreen;
     private Rectangle _savedBounds;
     private FormWindowState _savedState;
+
+    /// <summary>
+    /// Yerel ağ modu: relay yerine bu bağlantı kurucu kullanılır (ör. <see cref="ViewerConnector.ConnectLanAsync(System.Net.IPEndPoint, string?, IDeviceIdentity, string, IKnownHosts, CancellationToken)"/>).
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Func<CancellationToken, Task<ViewerSession>>? Connector { get; init; }
+
+    /// <summary>"… cihazına bağlanılıyor" metninde ID yerine gösterilecek etiket (ör. IP adresi).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal string? TargetLabel { get; init; }
 
     /// <summary>Onay alınınca: (hedef ID, karşı tarafın adı).</summary>
     public event Action<string, string>? Connected;
@@ -193,13 +204,15 @@ internal sealed class ViewerForm : Form
     {
         while (!_closing)
         {
-            _view.Overlay = $"{Ui.FormatId(_targetId)} cihazına bağlanılıyor…";
+            _view.Overlay = $"{TargetLabel ?? Ui.FormatId(_targetId)} cihazına bağlanılıyor…";
             _statusLabel.Text = "Bağlanıyor…";
             ViewerSession session;
             try
             {
-                session = await ViewerConnector.ConnectAsync(
-                    _settings.ToEndpoint(), _identity, _targetId, _settings.DisplayName, _knownHosts, _cts.Token);
+                session = Connector != null
+                    ? await Connector(_cts.Token)
+                    : await ViewerConnector.ConnectAsync(
+                        _settings.ToEndpoint(), _identity, _targetId, _settings.DisplayName, _knownHosts, _cts.Token);
             }
             catch (HostKeyChangedException ex)
             {
@@ -224,11 +237,18 @@ internal sealed class ViewerForm : Form
                 Fail("Bağlantı iptal edildi: cihaz kimliği değişti.");
                 return;
             }
+            catch (LanIdMismatchException ex)
+            {
+                AppLog.Info($"Bağlantı durdu: yerel ağ ID uyuşmazlığı (aranan {ex.ExpectedId}, karşı cihaz {ex.ActualId}).");
+                Fail($"Güvenlik uyarısı: bu adresteki cihaz {Ui.FormatId(ex.ExpectedId)} değil ({Ui.FormatId(ex.ActualId)}). " +
+                     "Biri başka bir cihazın yerine geçmeye çalışıyor olabilir; bağlantı kesildi.");
+                return;
+            }
             catch (RelayException ex)
             {
                 // Kod (temizlenmiş, [a-z0-9_]) ve Core'un sabit mesajı; içerik yok.
                 AppLog.Info($"Bağlantı kurulamadı: kod={ex.Code}, {ex.Message}");
-                Fail(Ui.RelayMessage(ex.Code));
+                Fail(Connector != null ? Ui.LanMessage(ex.Code) : Ui.RelayMessage(ex.Code));
                 return;
             }
             catch (OperationCanceledException)
@@ -255,6 +275,7 @@ internal sealed class ViewerForm : Form
     private void Attach(ViewerSession s)
     {
         _session = s;
+        _targetId = s.TargetId; // yerel ağda IP ile bağlanıldıysa: anahtardan türetilen ID
         s.ConsentReceived += r => Ui.Post(this, () => OnConsent(r));
         s.ScreenInfoReceived += (mons, active) => Ui.Post(this, () => OnScreenInfo(mons, active));
         s.TilesReceived += OnTiles;                 // ağ iş parçacığında çözülür

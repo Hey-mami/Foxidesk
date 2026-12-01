@@ -165,3 +165,54 @@ public sealed record UpdateManifest(string Product, string Channel, SemVer Versi
 public sealed record UpdateFile(string Name, Uri Url, long Size, string Sha256);
 public sealed class UpdateException : Exception { public string Code { get; } }
 ```
+
+```csharp
+namespace FoxiDesk.Core.Identity;
+// Yerel ağ modu ID'si (docs/protocol.md §5.1): BE_u64(SHA-256(SPKI)[0..8]) % 9e8 + 1e8.
+public static class LanId
+{
+    public static string FromSpkiSha256(ReadOnlySpan<byte> spkiSha256);   // 32 bayt
+    public static string For(IDeviceIdentity identity);
+    public static bool IsValid(string? id);                                // 9 hane, ilk hane 1–9
+}
+```
+
+```csharp
+namespace FoxiDesk.Core.Net;
+// Yerel ağ modu (sunucusuz, docs/protocol.md §5). Relay API'si değişmedi.
+public sealed record LanHostOptions(int Port = 45000, int PortAttempts = 10, IPAddress? BindAddress = null);
+public sealed partial class HostAgent
+{
+    // LAN modu: TCP dinler (45000–45009), Id = LanId.For(identity), IdAssigned RunAsync başında hemen tetiklenir,
+    // dinlemeye başlayınca Status = Online. Port alınamazsa ConnectionError(Code = LanErrorCodes.PortInUse), geri çekilip yeniden dener.
+    // Oturum yolu (tek oturum, busy, onay, SessionStarted/Ended) relay moduyla aynı.
+    public HostAgent(LanHostOptions lan, IDeviceIdentity identity, IHostPlatform platform, IAuditLog audit);
+    public int? LanPort { get; }      // dinlenen port (dinlemiyorsa null)
+    public bool IsLanMode { get; }
+}
+public static class ViewerConnector
+{
+    // Doğrudan TCP + iç TLS + HELLO. expectedId verildiyse host sertifikasından türetilen ID ona eşit olmalı.
+    // Dönen oturumun TargetId'si türetilen ID; TOFU anahtarı "lan:<id>".
+    // LanIdMismatchException | HostKeyChangedException | RelayException("unreachable","timeout","io","tls","protocol","bad_request")
+    public static Task<ViewerSession> ConnectLanAsync(IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity,
+        string localName, IKnownHosts knownHosts, CancellationToken ct);
+}
+public sealed class LanIdMismatchException : Exception { public string ExpectedId { get; } public string ActualId { get; } }
+public static class LanErrorCodes { PortInUse = "lan_port_in_use", Listen = "lan_listen",
+    DiscoveryPortInUse = "lan_discovery_port_in_use", DiscoveryBlocked = "lan_discovery_blocked"; }
+public sealed record LanDevice(string Id, IPEndPoint Endpoint, DateTimeOffset LastSeen);
+// UDP 45100 keşfi: hem duyurur (SetAnnounce(port)) hem dinler. Olaylar arka plan iş parçacığından.
+public sealed class LanDiscovery : IAsyncDisposable
+{
+    public const int DefaultPort = 45100;
+    public LanDiscovery(string ownId);
+    public event Action<IReadOnlyList<LanDevice>>? DevicesChanged;   // ekleme/silme/adres değişimi
+    public event Action<string>? Error;                              // LanErrorCodes.Discovery*
+    public IReadOnlyList<LanDevice> Devices { get; }
+    public bool ReceivesBroadcast { get; }
+    public void Start();
+    public void SetAnnounce(int? tcpPort);   // null = duyurma
+    public void Refresh();                    // sorgu yayınla
+}
+```

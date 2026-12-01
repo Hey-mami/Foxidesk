@@ -7,6 +7,10 @@
 - Her push'ta indirilebilir `FoxiDesk-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
 - Güvenlik: `docs/threat-model.md`, `docs/security-checklist.md` (tek açık ❌: B-1, ürün sahibi kararıyla v0.1'de kabul).
 
+## Yerel ağ modu (faz/ci-lan)
+- Relay olmadan aynı Wi-Fi'da test: `docs/HIZLI-TEST.md`. Ürün sahibinin ilk testi bekleniyor.
+- Bilinen: ID ~30 bit (öğütülebilir, güvenlik kodu korur); misafir Wi-Fi / Ortak ağ profili keşfi engeller → IP ile bağlan.
+
 ## Sıradaki adımlar
 1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `app/FoxiDesk.App/TESTING.md` adımları iki VM'de.
 2. Bulunan hatalar → Windows geliştirici (S2-2).

@@ -146,6 +146,16 @@ arasına konan bir vekil ile TLS uçuşlarının bayt sayılarını ölçtü:
 - Kalan risk: yok (bu konularda). İzlenecek: Windows/.NET güncellemelerinde `DisableCertificateDownloads`
   eşlemesinin değişmesi — AIA testleri Windows CI'da her push'ta çalışır.
 
+### 4.3b Yerel ağ modu (sunucusuz, docs/protocol.md §5)
+
+| STRIDE | Tehdit | Önlem | Kalan risk |
+|---|---|---|---|
+| S | Ağdaki saldırgan başka cihazın ID'siyle duyuru yapar (A2) | ID host anahtarından türetilir; viewer TLS sonrası türetilen ID ≠ aranan ID ise keser (`ViewerConnector.ConnectLanAsync`, test `Lan_id_mismatch_aborts_before_hello_and_does_not_trust`) | Orta: ID ~30 bit, ~1e9 anahtar üretimiyle öğütülebilir → güvenlik kodu + TOFU (`lan:<id>`) korur. Prototip için kabul |
+| S | IP ile bağlanırken (ID bilinmiyor) MITM | Türetilen ID viewer'a gösterilir; güvenlik kodu iki ekranda karşılaştırılır; TOFU | Orta (ilk bağlantıda insana kalır, B-1 ile aynı sınıf) |
+| D | TCP 45000'e taşkın / yarım el sıkışması | IP başına dakikada 10 bağlantı, en fazla 4 eşzamanlı el sıkışması, 15 sn zaman aşımı, tek oturum (`HostAgent.Lan.cs`; testler `Lan_per_ip_rate_limit_closes_before_tls`, `Lan_pending_handshake_limit_and_timeout_free_slots`) | Düşük |
+| D/T | Sahte/bozuk UDP paketleri, liste doldurma | 512 B sınırı, katı JSON ayrıştırma, port 1024–65535, en fazla 64 kayıt, 8 sn ömür, saniyede 20 sorgu yanıtı (`LanPacket.cs`, `LanDiscovery.cs`) | Düşük (liste sahte girdilerle kirletilebilir; bağlanınca ID kontrolü düşer) |
+| I | Duyurudan bilgi sızması | Duyuruda yalnızca ID + port; ad/kullanıcı adı yok (W-6) | Düşük (ağdakiler FoxiDesk çalıştığını görür) |
+
 ### 4.4 Core — oturum ve ayrıştırma (host tarafı, A4'e karşı)
 
 | STRIDE | Tehdit | Önlem | Kalan risk |

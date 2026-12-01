@@ -10,6 +10,21 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 
 ---
 
+## Yerel ağ ile hızlı test (relay yok)
+
+Ayrıntılı, yeni başlayan dostu adımlar: `docs/HIZLI-TEST.md`. Kısa liste (iki bilgisayar aynı ağda, ayar yok veya `--lan`):
+
+| # | Adım | Beklenen |
+|---|---|---|
+| L.1 | İki bilgisayarda exe'yi aç | "YEREL AĞ MODU" etiketi; ID hemen görünür; durum yeşil "● Hazır … (port 45000)". Güvenlik duvarı sorarsa Özel ağlar → İzin ver (bir kez gösterilen sarı ipucu "Anladım" ile kapanır) |
+| L.2 | "Ağdaki cihazlar" | ≤ 5 sn içinde karşı tarafın ID'si, adresi ve "şimdi"; listede kendi ID'n yok |
+| L.3 | Karşı tarafı kapat | ~8 sn sonra listeden düşer |
+| L.4 | Çift tıkla → B'de onay | Normal onay penceresi; iki ekranda aynı güvenlik kodu; Kabul → görüntü, bant |
+| L.5 | Bağlan kutusuna B'nin IP'si (`192.168.x.y` veya `192.168.x.y:45000`) | Aynı akış; pencere başlığında B'nin ID'si |
+| L.6 | Bağlan kutusuna listede olmayan bir ID | "Bu ID ağda bulunamadı…" mesajı |
+| L.7 | Oturum sürerken üçüncü bilgisayar/ikinci viewer bağlanır | "Cihaz şu anda meşgul" |
+| L.8 | Ayarlar → "Relay sunucusu" seç, relay bilgilerini gir | Relay moduna geçer (etiket ve cihaz listesi gizlenir), eski davranış aynen |
+
 ## 0. Hazırlık
 
 1. Her iki VM'de uygulamayı derle ve çalıştır (PowerShell, repo klasöründe):
@@ -27,7 +42,7 @@ Her adımın yanına ✅ / ❌ yaz. ❌ olursa `%AppData%\FoxiDesk\app.log` dosy
 
 | # | Adım | Beklenen |
 |---|---|---|
-| 1.1 | İlk açılış (ayar yok) | "Relay sunucusu ayarlanmamış" yazısı ve Ayarlar penceresi açılır |
+| 1.1 | İlk açılış (ayar yok) | **Yerel ağ modu** ile açılır ("YEREL AĞ MODU" etiketi, ID hemen görünür). Relay testleri için Ayarlar → "Relay sunucusu" seç |
 | 1.2 | Pin alanına 63 karakter yaz, Kaydet | Kırmızı ünlem: "Pin tam olarak 64 onaltılık karakter…" — kaydetmez |
 | 1.3 | Doğru relay sunucusu/port/pin gir, Kaydet | Port alanı varsayılan **8443**. Durum önce "Relay sunucusuna bağlanıyor…", sonra yeşil "● Çevrimiçi" |
 | 1.4 | "Benim ID'm" | 9 hane, `482 913 075` biçiminde. "Kopyala" ile panoya gider |
