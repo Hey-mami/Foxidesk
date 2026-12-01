@@ -31,7 +31,7 @@ internal static class Program
         var cliError = settings.ApplyCommandLine(args);
         if (cliError != null)
         {
-            MessageBox.Show($"{cliError}\n\nKullanım: --relay sunucu:port --pin <64 hex> [--name Ad]",
+            MessageBox.Show($"{cliError}\n\nKullanım: --relay sunucu:port --pin <64 hex> [--name Ad]  veya  --lan [--name Ad]",
                 Ui.Product, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 2;
         }

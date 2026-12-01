@@ -8,6 +8,9 @@ namespace FoxiDesk.App;
 
 internal enum KeyboardMode { Physical, Text }
 
+/// <summary>Bağlantı modu: yerel ağ (sunucusuz, docs/protocol.md §5) veya relay sunucusu.</summary>
+internal enum ConnectionMode { Lan, Relay }
+
 internal sealed class RecentDevice
 {
     public string Id { get; set; } = "";
@@ -49,6 +52,20 @@ internal sealed class AppSettings
     public string UpdateBaseUrl { get; set; } = "";
     /// <summary>"stable" veya "beta".</summary>
     public string UpdateChannel { get; set; } = UpdateChannels.Stable;
+
+    /// <summary>
+    /// Seçilen mod; null (eski dosya / ilk kurulum) ise relay ayarlıysa Relay, değilse Lan (<see cref="Mode"/>).
+    /// </summary>
+    public ConnectionMode? ConnectionMode { get; set; }
+
+    /// <summary>"Güvenlik duvarı sorarsa İzin ver" ipucu kapatıldı mı (yerel ağ modu, bir kez gösterilir).</summary>
+    public bool LanFirewallHintDismissed { get; set; }
+
+    [JsonIgnore]
+    public ConnectionMode Mode => ConnectionMode ?? (IsRelayConfigured ? App.ConnectionMode.Relay : App.ConnectionMode.Lan);
+
+    [JsonIgnore]
+    public bool IsLanMode => Mode == App.ConnectionMode.Lan;
 
     [JsonIgnore]
     public bool IsRelayConfigured =>
@@ -130,7 +147,7 @@ internal sealed class AppSettings
     }
 
     /// <summary>
-    /// Hızlı test için komut satırı: <c>--relay host:port --pin &lt;hex&gt; [--name Ad]</c>.
+    /// Hızlı test için komut satırı: <c>--relay host:port --pin &lt;hex&gt; [--name Ad]</c> veya <c>--lan</c> (yerel ağ modu).
     /// Değerler yalnızca bu çalıştırma için geçerlidir (dosyaya yazılmaz). Hata varsa mesaj döner.
     /// </summary>
     public string? ApplyCommandLine(string[] args)
@@ -152,6 +169,7 @@ internal sealed class AppSettings
                             return "--relay biçimi: sunucu:port (ör. relay.example.com:8443)";
                         RelayHost = v[..colon].Trim('[', ']');
                         RelayPort = port;
+                        ConnectionMode = App.ConnectionMode.Relay;
                         break;
                     }
                     case "--pin":
@@ -161,6 +179,9 @@ internal sealed class AppSettings
                         RelayPin = v.Trim().ToLowerInvariant();
                         break;
                     }
+                    case "--lan":
+                        ConnectionMode = App.ConnectionMode.Lan;
+                        break;
                     case "--name":
                         DisplayName = Next().Trim();
                         break;

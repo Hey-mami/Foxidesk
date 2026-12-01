@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using FoxiDesk.Core.Identity;
 using FoxiDesk.Core.Protocol;
 using FoxiDesk.Core.Session;
@@ -55,6 +57,94 @@ public static class ViewerConnector
             }
         }
 
+        return await HelloAsync(channel, id, localName, timings, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Yerel ağ modu (docs/protocol.md §5): relay olmadan doğrudan <paramref name="endpoint"/>'e TCP bağlanır, iç TLS'i
+    /// kurar ve HELLO alışverişini yapar. Host sertifikasından türetilen ID (<see cref="LanId"/>),
+    /// <paramref name="expectedId"/> verildiyse ona eşit olmalıdır; değilse <see cref="LanIdMismatchException"/>.
+    /// TOFU anahtarı "lan:&lt;türetilen ID&gt;"; dönen oturumun <see cref="ViewerSession.TargetId"/>'si türetilen ID'dir.
+    /// </summary>
+    /// <param name="expectedId">Duyurudan/kullanıcıdan bilinen ID; IP ile bağlanırken bilinmiyorsa null.</param>
+    /// <exception cref="LanIdMismatchException">Host'un anahtarı aranan ID'ye ait değil.</exception>
+    /// <exception cref="HostKeyChangedException">Bu ID için kayıtlı anahtar farklı.</exception>
+    /// <exception cref="RelayException">"unreachable", "timeout", "io", "tls", "protocol", "bad_request".</exception>
+    public static Task<ViewerSession> ConnectLanAsync(
+        IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, CancellationToken ct) =>
+        ConnectLanAsync(endpoint, expectedId, identity, localName, knownHosts, Timings.Default, ct);
+
+    internal static async Task<ViewerSession> ConnectLanAsync(
+        IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, Timings timings, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(knownHosts);
+        string? want = expectedId?.Replace(" ", "", StringComparison.Ordinal);
+        if (want is not null && !LanId.IsValid(want))
+            throw new RelayException("bad_request", "Geçersiz ID.");
+
+        var socket = new Socket(endpoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectCts.CancelAfter(timings.RelayHandshakeTimeout);
+            await socket.ConnectAsync(endpoint, connectCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SocketException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            socket.Dispose();
+            throw new RelayException(RelayErrorCodes.Unreachable, "Cihaza TCP bağlantısı kurulamadı.");
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+
+        var stream = new NetworkStream(socket, ownsSocket: true);
+        SecureChannelResult lanChannel;
+        using (var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            tlsCts.CancelAfter(timings.TlsHandshakeTimeout);
+            try
+            {
+                lanChannel = await SecureChannel.AuthenticateAsViewerAsync(stream, identity, hash =>
+                    {
+                        string derived = LanId.FromSpkiSha256(hash);
+                        return want is not null && derived != want
+                            ? (LanId.KnownHostsKey(derived), new LanIdMismatchException(want, derived))
+                            : (LanId.KnownHostsKey(derived), null);
+                    }, knownHosts, tlsCts.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+                throw new RelayException("timeout", "Uçtan uca TLS zaman aşımı.");
+            }
+            catch
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        // Kesin değer: el sıkışmasında gerçekten kullanılan sertifikadan (SecureChannel bunu geri çağırmadakiyle karşılaştırdı).
+        string actualId = LanId.FromSpkiSha256(lanChannel.PeerSpkiSha256);
+        if (want is not null && actualId != want)
+        {
+            await lanChannel.Stream.DisposeAsync().ConfigureAwait(false);
+            throw new LanIdMismatchException(want, actualId);
+        }
+        return await HelloAsync(lanChannel, actualId, localName, timings, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<ViewerSession> HelloAsync(
+        SecureChannelResult channel, string id, string localName, Timings timings, CancellationToken ct)
+    {
         var conn = new PeerConnection(channel.Stream, timings);
         bool ok = false;
         try

@@ -14,9 +14,9 @@ namespace FoxiDesk.Core.Net;
 /// yanıtı işlenir; fazlası join edilmeden bırakılır (relay "timeout" döner).
 /// Olaylar arka plan iş parçacıklarından tetiklenir; arayüz kendi iş parçacığına aktarmalıdır.
 /// </summary>
-public sealed class HostAgent : IAsyncDisposable
+public sealed partial class HostAgent : IAsyncDisposable
 {
-    private readonly RelayEndpoint _relay;
+    private readonly RelayEndpoint? _relay;
     private readonly IDeviceIdentity _identity;
     private readonly IHostPlatform _platform;
     private readonly IAuditLog _audit;
@@ -44,6 +44,26 @@ public sealed class HostAgent : IAsyncDisposable
         _identity = identity;
         _platform = platform;
         _audit = audit;
+    }
+
+    /// <summary>
+    /// Yerel ağ modu (docs/protocol.md §5): relay yok; host TCP'de dinler, ID cihaz anahtarından türetilir
+    /// (<see cref="LanId"/>) ve <see cref="IdAssigned"/> hemen tetiklenir. Dinlemeye başlayınca durum Online olur.
+    /// Duyuru (UDP) bu sınıfın işi değildir: uygulama <see cref="LanDiscovery"/>'yi <see cref="LanPort"/> ile başlatır.
+    /// </summary>
+    public HostAgent(LanHostOptions lan, IDeviceIdentity identity, IHostPlatform platform, IAuditLog audit)
+    {
+        ArgumentNullException.ThrowIfNull(lan);
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(platform);
+        ArgumentNullException.ThrowIfNull(audit);
+        if (lan.Port is < 0 or > 65535 || lan.PortAttempts is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(lan));
+        _lan = lan;
+        _identity = identity;
+        _platform = platform;
+        _audit = audit;
+        _id = LanId.For(identity);
     }
 
     internal Timings Timings { get; init; } = Timings.Default;
@@ -126,6 +146,11 @@ public sealed class HostAgent : IAsyncDisposable
 
     private async Task RunCoreAsync(CancellationToken ct)
     {
+        if (_lan is not null)
+        {
+            await RunLanCoreAsync(ct).ConfigureAwait(false);
+            return;
+        }
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
         var token = cts.Token;
         UpdateStatus();
@@ -138,7 +163,7 @@ public sealed class HostAgent : IAsyncDisposable
                 RelayControl? control = null;
                 try
                 {
-                    control = await RelayClient.RegisterAsync(_relay, _identity, Timings, token).ConfigureAwait(false);
+                    control = await RelayClient.RegisterAsync(_relay!, _identity, Timings, token).ConfigureAwait(false);
                     attempt = 0;
                     SetRegistered(control.Id);
                     await control.RunAsync(sid => OnIncoming(sid, token), token).ConfigureAwait(false);
@@ -191,52 +216,40 @@ public sealed class HostAgent : IAsyncDisposable
         return TimeSpan.FromMilliseconds(Math.Min(ms, Timings.ReconnectMax.TotalMilliseconds));
     }
 
-    private void OnIncoming(string sid, CancellationToken agentToken)
+    /// <param name="lanChannel">Yerel ağ modunda TLS'i zaten kurulmuş bağlantı; relay modunda null (sid ile join edilir).</param>
+    /// <returns>false: bağlantı alınmadı (çağıran <paramref name="lanChannel"/>'ı kapatmalı).</returns>
+    private bool OnIncoming(string sid, CancellationToken agentToken, SecureChannelResult? lanChannel = null)
     {
         lock (_lock)
         {
             if (agentToken.IsCancellationRequested)
-                return;
+                return false;
             if (_active is null)
             {
                 var slot = new SessionSlot(agentToken);
                 _active = slot;
-                slot.Task = Task.Run(() => RunSessionAsync(slot, sid, busy: false), CancellationToken.None);
+                slot.Task = Task.Run(() => RunSessionAsync(slot, sid, busy: false, lanChannel), CancellationToken.None);
             }
             else if (_busyTask is null || _busyTask.IsCompleted)
             {
                 var slot = new SessionSlot(agentToken);
-                _busyTask = Task.Run(() => RunSessionAsync(slot, sid, busy: true), CancellationToken.None);
+                _busyTask = Task.Run(() => RunSessionAsync(slot, sid, busy: true, lanChannel), CancellationToken.None);
             }
             else
             {
                 CoreLog.Warn("incoming dropped: busy");
+                return false;
             }
+            return true;
         }
     }
 
-    private async Task RunSessionAsync(SessionSlot slot, string sid, bool busy)
+    private async Task RunSessionAsync(SessionSlot slot, string sid, bool busy, SecureChannelResult? lanChannel)
     {
         var token = slot.Token;
         try
         {
-            var stream = await RelayClient.JoinAsync(_relay, sid, Timings, token).ConfigureAwait(false);
-            SecureChannelResult channel;
-            using (var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                tlsCts.CancelAfter(Timings.TlsHandshakeTimeout);
-                try
-                {
-                    _serverContext ??= SecureChannel.CreateServerContext(_identity);
-                    channel = await SecureChannel.AuthenticateAsHostAsync(stream, _identity, _serverContext, tlsCts.Token)
-                        .ConfigureAwait(false);
-                }
-                catch
-                {
-                    await stream.DisposeAsync().ConfigureAwait(false);
-                    throw;
-                }
-            }
+            SecureChannelResult channel = lanChannel ?? await JoinRelayAsync(sid, token).ConfigureAwait(false);
 
             var conn = new PeerConnection(channel.Stream, Timings);
             var session = new HostSession(conn, channel, sid, _platform, Timings, WriteAudit, busy, token)
@@ -270,6 +283,28 @@ public sealed class HostAgent : IAsyncDisposable
             }
             slot.Dispose();
         }
+    }
+
+    private async Task<SecureChannelResult> JoinRelayAsync(string sid, CancellationToken token)
+    {
+        var stream = await RelayClient.JoinAsync(_relay!, sid, Timings, token).ConfigureAwait(false);
+        SecureChannelResult channel;
+        using (var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            tlsCts.CancelAfter(Timings.TlsHandshakeTimeout);
+            try
+            {
+                _serverContext ??= SecureChannel.CreateServerContext(_identity);
+                channel = await SecureChannel.AuthenticateAsHostAsync(stream, _identity, _serverContext, tlsCts.Token)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+        return channel;
     }
 
     private void OnSessionStarted(SessionInfo info)

@@ -159,3 +159,45 @@ V: FILE_DONE(id) →
 - **Öncelik:** FILE_CHUNK düşük önceliklidir: viewer, bekleyen başka bir çerçeve (girdi, ACK, PING) varsa önce onu yazar. Ekran karoları ters yönde akar; pencere 1 MiB ile sınırlı olduğu için TILES ACK gecikmesi de sınırlıdır.
 - **Bitiş:** FILE_DONE'da host SHA-256'yı karşılaştırır: eşitse dosyayı kalıcı adına taşır (`ok=true`), değilse kısmi dosyayı siler (`hash_mismatch`). FILE_CANCEL (V→H) → host kısmi dosyayı siler ve `FILE_RESULT cancelled` döner. H→V FILE_CANCEL viewer'da aktarımı `cancelled` ile bitirir. Bağlantı koparsa host kısmi dosyayı siler. Disk hatası → `io`; platform dosya kabul etmiyorsa → `rejected`.
 - Viewer v1'de FILE_OFFER/CHUNK/DONE almaz (protokol ihlali); host FILE_ACCEPT/ACK/RESULT almaz.
+
+## 5. Yerel ağ modu (sunucusuz)
+
+Aynı ağdaki (ev/ofis Wi-Fi) iki cihaz relay olmadan bağlanır. Relay modu (§2) değişmez; uygulama relay ayarlı değilse
+varsayılan olarak bu modda açılır (Ayarlar → "Yerel ağ (sunucusuz)" / "Relay sunucusu").
+§3 (iç TLS, TOFU, güvenlik kodu) ve §4 (mesajlar, onay, izinler) **aynen** geçerlidir; yalnızca taşıma ve ID farklıdır.
+
+### 5.1 Kendini doğrulayan ID
+```
+id = BE_u64(SHA-256(SPKI DER)[0..8]) % 900_000_000 + 100_000_000      → 9 hane, ilk hane 1–9
+```
+Test vektörü: `SHA-256(SPKI) = 00 01 02 … 1f` → `752306183`.
+Viewer, iç TLS el sıkışmasında host sertifikasının SPKI'sinden ID'yi hesaplar; aradığı ID'ye **eşit değilse bağlantıyı
+keser** (`LanIdMismatchException`, HELLO/onay yok). TOFU anahtarı `lan:<id>` (relay ID'leriyle karışmaz).
+IP ile bağlanırken ID bilinmiyorsa kontrol yapılamaz; koruma güvenlik kodu + TOFU'dur ve viewer'a türetilen ID gösterilir.
+
+> Tehdit notu: ID ~30 bittir; çevrimdışı ~1e9 anahtar üretimiyle aynı ID'yi veren bir anahtar bulunabilir. Yerel ağ
+> prototipi için kabul edildi: güvenlik kodu (iki ekranda karşılaştırılır) ve daha önce bağlanılmış cihazlarda TOFU
+> uyarısı korur. Relay modu etkilenmez.
+
+### 5.2 Taşıma (TCP)
+- Host tüm IPv4 arayüzlerinde **TCP 45000**'i dinler (doluysa 45001–45009). Windows'ta `ExclusiveAddressUse`.
+- Kabul edilen soket doğrudan iç TLS'in sunucu tarafıdır (relay el sıkışması yok); sonrası §4.1.
+- Sınırlar: TLS el sıkışması 15 sn; aynı anda en fazla **4** el sıkışması; IP başına dakikada **10** yeni bağlantı
+  (aşan TLS'ten önce sessizce kapatılır); tek etkin oturum (ikinci viewer `CONSENT accepted=false reason="busy"`).
+- Uygulama yalnızca pencere görünürken dinler (gizli mod yok).
+
+### 5.3 Keşif (UDP 45100)
+UTF-8 JSON, en fazla **512 bayt**, tek düzey nesne; bilinmeyen/yinelenen alan, yanlış tür → paket yok sayılır.
+
+| Paket | Biçim |
+|---|---|
+| Duyuru | `{"p":"foxidesk-lan","v":1,"id":"482913075","port":45000}` — `port` 1024–65535 |
+| Sorgu | `{"p":"foxidesk-lan","v":1,"q":1}` |
+
+- Host 2 sn'de bir duyuru yayınlar: `255.255.255.255:45100` ve her arayüzün yönlendirilmiş yayın adresi.
+  **Ad veya kullanıcı adı yoktur (W-6).**
+- Viewer 45100'ü paylaşımlı (`SO_REUSEADDR`) dinler, başlangıçta ve "Yenile"de sorgu yayınlar. Duyuru yapan host,
+  sorgunun kaynağına unicast duyuru ile yanıt verir (saniyede en fazla 20 yanıt). 45100 alınamazsa rastgele port
+  kullanılır ve her 2 sn'de sorgu gönderilir (yalnızca yanıtlar alınır).
+- Kayıt 8 sn duyuru gelmezse silinir; kendi ID'si yok sayılır; en fazla 64 cihaz. Viewer **duyurunun kaynak IP'sine +
+  duyurulan porta** bağlanır. Duyuru kimlik kanıtı değildir: kimlik §5.1'deki TLS kontrolüyle doğrulanır.

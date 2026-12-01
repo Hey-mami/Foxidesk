@@ -127,6 +127,23 @@ internal static class Ui
         _ => $"Bağlantı hatası ({code}).",
     };
 
+    /// <summary>
+    /// Yerel ağ modu metinleri: host dinleyici/keşif kodları (<see cref="FoxiDesk.Core.Net.LanErrorCodes"/>) ve viewer'ın
+    /// doğrudan bağlantı hataları (<see cref="FoxiDesk.Core.Net.RelayException.Code"/>; relay'den söz edilmez).
+    /// </summary>
+    public static string LanMessage(string code) => code switch
+    {
+        "lan_port_in_use" => $"Bağlantı portu (45000–45009) başka bir program tarafından kullanılıyor. Diğer {Product} pencerelerini kapatıp tekrar deneyin.",
+        "lan_listen" => "Yerel ağda bağlantı kabul etme başlatılamadı (ayrıntı: app.log).",
+        "lan_discovery_port_in_use" => "Ağdaki cihazlar otomatik bulunamayabilir (UDP 45100 başka programda). Karşı bilgisayarın IP adresini yazarak bağlanabilirsiniz.",
+        "lan_discovery_blocked" => "Ağdaki cihazlar aranamıyor (ağ veya güvenlik duvarı engelliyor). Karşı bilgisayarın IP adresini yazarak bağlanabilirsiniz.",
+        "unreachable" => "Cihaza ulaşılamadı. İki bilgisayarın aynı ağda olduğunu ve karşı tarafta güvenlik duvarının izin verdiğini kontrol edin.",
+        "timeout" => "Karşı cihaz zamanında yanıt vermedi.",
+        "io" => "Bağlantı kurulamadı veya koptu. Karşı cihaz meşgul olabilir; biraz sonra tekrar deneyin.",
+        "bad_request" => "Geçersiz ID.",
+        _ => RelayMessage(code),
+    };
+
     public static string FormatDuration(TimeSpan t) =>
         t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
 

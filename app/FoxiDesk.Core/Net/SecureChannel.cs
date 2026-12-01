@@ -25,12 +25,22 @@ internal static class SecureChannel
     /// Viewer tarafı. Bilinen SPKI ile uyuşmazsa <see cref="HostKeyChangedException"/>; ilk kullanımda
     /// (TOFU) host anahtarı ancak TLS el sıkışması başarıyla bittikten sonra kaydedilir.
     /// </summary>
+    public static Task<SecureChannelResult> AuthenticateAsViewerAsync(
+        Stream relayStream, IDeviceIdentity identity, string targetId, IKnownHosts knownHosts, CancellationToken ct) =>
+        AuthenticateAsViewerAsync(relayStream, identity, _ => (targetId, null), knownHosts, ct);
+
+    /// <summary>
+    /// <paramref name="resolve"/>: karşı tarafın SHA-256(SPKI) değerinden TOFU anahtarını bulur veya bağlantıyı
+    /// reddeder (yerel ağ modu: türetilmiş ID ≠ aranan ID → <see cref="LanIdMismatchException"/>).
+    /// </summary>
     public static async Task<SecureChannelResult> AuthenticateAsViewerAsync(
-        Stream relayStream, IDeviceIdentity identity, string targetId, IKnownHosts knownHosts, CancellationToken ct)
+        Stream relayStream, IDeviceIdentity identity, Func<byte[], (string KnownHostsKey, Exception? Reject)> resolve,
+        IKnownHosts knownHosts, CancellationToken ct)
     {
         var ssl = new SslStream(relayStream, leaveInnerStreamOpen: false);
         byte[]? peer = null;
-        HostKeyChangedException? changed = null;
+        Exception? changed = null;
+        string? knownKey = null;
         bool firstUse = false;
         var localCert = identity.Certificate;
         var opts = new SslClientAuthenticationOptions
@@ -47,6 +57,13 @@ internal static class SecureChannel
                 var hash = Spki.Sha256IfP256(cert);
                 if (hash is null)
                     return false;
+                var (targetId, reject) = resolve(hash);
+                if (reject is not null)
+                {
+                    changed = reject;
+                    return false;
+                }
+                knownKey = targetId;
                 switch (knownHosts.Check(targetId, hash, out var expected))
                 {
                     case KnownHostResult.Match:
@@ -87,8 +104,8 @@ internal static class SecureChannel
             throw new RelayException("tls", "Karşı tarafın sertifikası alınamadı.");
         }
         // TOFU kaydı yalnızca el sıkışması başarıyla bittikten ve kullanılan sertifika doğrulandıktan sonra.
-        if (firstUse)
-            knownHosts.Trust(targetId, peer);
+        if (firstUse && knownKey is not null)
+            knownHosts.Trust(knownKey, peer);
         return new SecureChannelResult(ssl, peer, Identity.SecurityCode.Compute(identity.SpkiSha256, peer));
     }
 

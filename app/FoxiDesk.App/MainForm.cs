@@ -1,5 +1,6 @@
 using FoxiDesk.App.Host;
 using FoxiDesk.App.Viewer;
+using FoxiDesk.Core.Identity;
 using FoxiDesk.Core.Net;
 using FoxiDesk.Windows;
 using FoxiDesk.Windows.Identity;
@@ -9,10 +10,11 @@ namespace FoxiDesk.App;
 /// <summary>
 /// Ana pencere: kendi ID'n, host durumu, "Bağlan" kutusu, son bağlantılar, ayarlar.
 /// Açılışta <see cref="HostAgent"/> başlatılır (gelen bağlantılar her zaman onay penceresinden geçer).
+/// Yerel ağ modunda (relay yoksa varsayılan) ayrıca "Ağdaki cihazlar" listesi <see cref="LanDiscovery"/> ile dolar.
 /// </summary>
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
-    private sealed record HostRuntime(HostAgent Agent, WindowsHostPlatform Platform, CancellationTokenSource Cts, Task Run);
+    private sealed record HostRuntime(HostAgent Agent, WindowsHostPlatform Platform, CancellationTokenSource Cts, Task Run, LanDiscovery? Discovery);
 
     private readonly AppSettings _settings;
     private readonly CngDeviceIdentity _identity;
@@ -23,6 +25,14 @@ internal sealed class MainForm : Form
     private readonly ListBox _recent;
     private readonly ToolTip _tips = new();
     private readonly UpdateNotifier _updates;
+    private readonly TableLayoutPanel _body;
+    private readonly Label _lanBadge;
+    private readonly Panel _firewallHint;
+    private readonly Panel _devicesHeader;
+    private readonly ListView _devices;
+    private readonly Label _devicesNote;
+    private readonly System.Windows.Forms.Timer _lanTimer = new() { Interval = 1000 };
+    private string? _discoveryError;
 
     private HostRuntime? _host;
     private SessionBanners? _banner;
@@ -46,7 +56,7 @@ internal sealed class MainForm : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(460, 560);
+        ClientSize = new Size(480, 680);
         MinimumSize = new Size(420, 480);
         BackColor = Ui.Light;
         Font = Ui.Font(10);
@@ -64,15 +74,34 @@ internal sealed class MainForm : Form
         header.Controls.Add(title);
         header.Controls.Add(accent);
 
-        var body = new TableLayoutPanel
+        var body = _body = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             Padding = new Padding(16, 12, 16, 12),
         };
         body.RowStyles.Clear();
+        void AddRow(Control c, RowStyle? style = null)
+        {
+            body.RowStyles.Add(style ?? new RowStyle(SizeType.AutoSize));
+            body.Controls.Add(c, 0, body.RowStyles.Count - 1);
+        }
 
-        body.Controls.Add(new Label { Text = "Benim ID'm", AutoSize = true, ForeColor = Color.DimGray });
+        _lanBadge = new Label
+        {
+            Text = "YEREL AĞ MODU · sunucusuz",
+            AutoSize = true,
+            BackColor = Ui.Primary,
+            ForeColor = Color.White,
+            Font = Ui.Font(8.5f, FontStyle.Bold),
+            Padding = new Padding(6, 2, 6, 2),
+            Margin = new Padding(3, 0, 3, 8),
+            Visible = false,
+        };
+        _tips.SetToolTip(_lanBadge, "Aynı Wi-Fi/ağdaki bilgisayarlar sunucu olmadan birbirini bulur. Ayarlar'dan değiştirilebilir.");
+        AddRow(_lanBadge);
+
+        AddRow(new Label { Text = "Benim ID'm", AutoSize = true, ForeColor = Color.DimGray });
 
         var idRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         _id = new Label { Text = Ui.FormatId(null), Font = Ui.Font(26, FontStyle.Bold), ForeColor = Ui.Dark, AutoSize = true };
@@ -81,15 +110,18 @@ internal sealed class MainForm : Form
         _tips.SetToolTip(copy, "ID'yi panoya kopyala");
         idRow.Controls.Add(_id);
         idRow.Controls.Add(copy);
-        body.Controls.Add(idRow);
+        AddRow(idRow);
 
         // MaximumSize: uzun hata metinleri (relay hataları) pencere genişliğinde alt satıra kaysın.
-        _status = new Label { Text = "Başlatılıyor…", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(3, 0, 3, 12), MaximumSize = new Size(420, 0) };
-        body.Controls.Add(_status);
+        _status = new Label { Text = "Başlatılıyor…", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(3, 0, 3, 12), MaximumSize = new Size(440, 0) };
+        AddRow(_status);
 
-        body.Controls.Add(new Label { Text = "Uzak cihaza bağlan", AutoSize = true, Font = Ui.Font(11, FontStyle.Bold) });
+        _firewallHint = BuildFirewallHint();
+        AddRow(_firewallHint);
+
+        AddRow(new Label { Text = "Uzak cihaza bağlan", AutoSize = true, Font = Ui.Font(11, FontStyle.Bold) });
         var connectRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        _target = new TextBox { Width = 200, Font = Ui.Font(14), PlaceholderText = "123 456 789", MaxLength = 15 };
+        _target = new TextBox { Width = 220, Font = Ui.Font(14), PlaceholderText = "123 456 789", MaxLength = 21 };
         _target.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
@@ -113,9 +145,43 @@ internal sealed class MainForm : Form
         connect.Click += (_, _) => ConnectTo(_target.Text, null);
         connectRow.Controls.Add(_target);
         connectRow.Controls.Add(connect);
-        body.Controls.Add(connectRow);
+        AddRow(connectRow);
 
-        body.Controls.Add(new Label { Text = "Son bağlantılar", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(3, 14, 3, 3) });
+        // Yerel ağ: ağdaki cihazlar (yalnızca LAN modunda görünür).
+        _devicesHeader = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 12, 0, 0) };
+        _devicesHeader.Controls.Add(new Label { Text = "Ağdaki cihazlar", AutoSize = true, Font = Ui.Font(11, FontStyle.Bold), Margin = new Padding(3, 6, 12, 3) });
+        var refresh = new Button { Text = "Yenile", AutoSize = true };
+        refresh.Click += (_, _) => _host?.Discovery?.Refresh();
+        _tips.SetToolTip(refresh, "Ağdaki cihazları yeniden ara");
+        var connectSelected = new Button { Text = "Seçiliye bağlan", AutoSize = true };
+        connectSelected.Click += (_, _) => ConnectSelectedDevice();
+        _devicesHeader.Controls.Add(refresh);
+        _devicesHeader.Controls.Add(connectSelected);
+        AddRow(_devicesHeader);
+
+        _devices = new ListView
+        {
+            Dock = DockStyle.Fill,
+            View = View.Details,
+            FullRowSelect = true,
+            MultiSelect = false,
+            HideSelection = false,
+            HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            BorderStyle = BorderStyle.FixedSingle,
+        };
+        _devices.Columns.Add("ID", 130);
+        _devices.Columns.Add("Adres", 150);
+        _devices.Columns.Add("Görülme", 110);
+        _devices.DoubleClick += (_, _) => ConnectSelectedDevice();
+        _devices.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter) ConnectSelectedDevice();
+        };
+        AddRow(_devices, new RowStyle(SizeType.Percent, 60));
+        _devicesNote = new Label { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(440, 0), Margin = new Padding(3, 2, 3, 0) };
+        AddRow(_devicesNote);
+
+        AddRow(new Label { Text = "Son bağlantılar", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(3, 14, 3, 3) });
         _recent = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
         _recent.DoubleClick += (_, _) =>
         {
@@ -125,10 +191,9 @@ internal sealed class MainForm : Form
         {
             if (e.KeyCode == Keys.Enter && _recent.SelectedItem is RecentItem r) ConnectTo(r.Device.Id, r.Device.Name);
         };
-        body.Controls.Add(_recent);
-        body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        for (var i = 0; i < 6; i++) body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        AddRow(_recent, new RowStyle(SizeType.Percent, 40));
+
+        _lanTimer.Tick += (_, _) => RefreshDevices();
 
         var settingsButton = new Button { Text = "Ayarlar", AutoSize = true, MinimumSize = new Size(100, 30) };
         settingsButton.Click += async (_, _) => await OpenSettingsAsync();
@@ -143,6 +208,7 @@ internal sealed class MainForm : Form
         Controls.Add(header);
 
         RefreshRecent();
+        ApplyModeUi();
 
         ResumeLayout(false);
         PerformLayout();
@@ -158,7 +224,7 @@ internal sealed class MainForm : Form
     {
         base.OnShown(e);
         _updates.Start(_settings);
-        if (!_settings.IsRelayConfigured)
+        if (!_settings.IsLanMode && !_settings.IsRelayConfigured)
         {
             SetStatusText("Relay sunucusu ayarlanmamış. Lütfen Ayarlar'dan relay sunucusunu ve pinini girin.", warn: true);
             BeginInvoke(async () => await OpenSettingsAsync());
@@ -172,24 +238,32 @@ internal sealed class MainForm : Form
     private void StartHost()
     {
         if (_host != null || _shuttingDown) return;
-        if (!_settings.IsRelayConfigured)
+        var lan = _settings.IsLanMode;
+        if (!lan && !_settings.IsRelayConfigured)
         {
             SetStatusText("Relay sunucusu ayarlanmamış.", warn: true);
             return;
         }
 
         WindowsHostPlatform? platform = null;
+        LanDiscovery? discovery = null;
         try
         {
             platform = new WindowsHostPlatform(_consent, _settings.DisplayName);
+            // Gelen dosya (S3-2): ad alıcıda temizlenmiş son dosya adıdır; içerik loglanmaz.
+            platform.Downloads.FileSaved += (name, _) => Ui.Post(this, () =>
+                _tray?.ShowBalloonTip(5000, Ui.Product, $"Dosya alındı: {name} (İndirilenler\\{Ui.Product})", ToolTipIcon.Info));
             var audit = new JsonLinesAuditLog(AppPaths.AuditFile());
-            var agent = new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
+            // Yerel ağ: pencere görünürken başlar (gizli mod yok); dinleyici tüm IPv4 arayüzlerinde 45000–45009.
+            var agent = lan
+                ? new HostAgent(new LanHostOptions(), _identity, platform, audit)
+                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
             agent.IdAssigned += id => Ui.Post(this, () => SetId(id));
             agent.StatusChanged += s => Ui.Post(this, () => SetStatus(s));
             // Core olayı seyreltir (kod değişince veya aynı kod ≥60 sn sonra): log taşmaz.
             agent.ConnectionError += e =>
             {
-                AppLog.Info($"Relay bağlantı hatası: kod={e.Code}, {e.Message}");
+                AppLog.Info($"{(lan ? "Yerel ağ dinleyici" : "Relay bağlantı")} hatası: kod={e.Code}, {e.Message}");
                 Ui.Post(this, () =>
                 {
                     if (_host?.Agent == agent) SetStatus(agent.Status);
@@ -209,10 +283,31 @@ internal sealed class MainForm : Form
                 }
             }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-            _host = new HostRuntime(agent, platform, cts, run);
+            if (lan)
+            {
+                discovery = new LanDiscovery(LanId.For(_identity));
+                var d = discovery;
+                d.DevicesChanged += _ => Ui.Post(this, () => { if (_host?.Discovery == d) RefreshDevices(); });
+                d.Error += code =>
+                {
+                    AppLog.Info($"Yerel ağ keşif hatası: kod={code}");
+                    Ui.Post(this, () =>
+                    {
+                        if (_host?.Discovery != d) return;
+                        _discoveryError = code;
+                        RefreshDevices();
+                    });
+                };
+            }
+
+            _host = new HostRuntime(agent, platform, cts, run, discovery);
             platform = null;
+            _discoveryError = null;
+            discovery?.Start();
+            discovery = null;
             SetId(agent.Id);
             SetStatus(agent.Status);
+            RefreshDevices();
         }
         catch (Exception ex)
         {
@@ -222,6 +317,7 @@ internal sealed class MainForm : Form
         finally
         {
             platform?.Dispose();
+            if (discovery != null) _ = discovery.DisposeAsync().AsTask();
         }
     }
 
@@ -231,6 +327,18 @@ internal sealed class MainForm : Form
         _host = null;
         CloseSessionUi();
         if (h == null) return;
+        if (h.Discovery != null)
+        {
+            try
+            {
+                await h.Discovery.DisposeAsync();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Yerel ağ keşfi kapatılamadı", ex);
+            }
+            RefreshDevices();
+        }
         await h.Cts.CancelAsync();
         try
         {
@@ -275,6 +383,7 @@ internal sealed class MainForm : Form
             h.Cts.Cancel();
             var stop = Task.Run(async () =>
             {
+                if (h.Discovery != null) await h.Discovery.DisposeAsync().ConfigureAwait(false);
                 try { await h.Run.ConfigureAwait(false); }
                 catch (Exception) { /* iptal beklenir; hata ContinueWith'te loglandı */ }
                 await h.Agent.DisposeAsync().ConfigureAwait(false);
@@ -297,6 +406,11 @@ internal sealed class MainForm : Form
 
     private void SetStatus(HostAgentStatus s)
     {
+        if (_host?.Agent is { IsLanMode: true } lanAgent)
+        {
+            SetLanStatus(lanAgent, s);
+            return;
+        }
         // Bağlanamıyorsa (yanlış pin, relay kapalı…) "bağlanıyor…" yerine nedeni göster; ajan arka planda denemeyi sürdürür.
         if (s is HostAgentStatus.Connecting or HostAgentStatus.Reconnecting && _host?.Agent.LastError is { } error)
         {
@@ -398,6 +512,11 @@ internal sealed class MainForm : Form
 
     private void ConnectTo(string input, string? knownName)
     {
+        if (_settings.IsLanMode)
+        {
+            ConnectLan(input);
+            return;
+        }
         var id = Ui.ParseId(input);
         if (id == null)
         {
@@ -414,19 +533,29 @@ internal sealed class MainForm : Form
             MessageBox.Show(this, "Önce Ayarlar'dan relay sunucusunu ve pin değerini girin.", Ui.Product, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        IKnownHosts known;
+        var known = OpenKnownHosts();
+        if (known == null) return;
+
+        var viewer = new ViewerForm(_settings, _identity, known, id, knownName);
+        ShowViewer(viewer);
+    }
+
+    private IKnownHosts? OpenKnownHosts()
+    {
         try
         {
-            known = _knownHosts ??= new FileKnownHosts(AppPaths.KnownHostsFile);
+            return _knownHosts ??= new FileKnownHosts(AppPaths.KnownHostsFile);
         }
         catch (Exception ex)
         {
             AppLog.Error("Bilinen cihazlar dosyası açılamadı", ex);
             MessageBox.Show(this, "Bilinen cihazlar dosyası açılamadı. Ayrıntı için app.log dosyasına bakın.", Ui.Product, MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            return null;
         }
+    }
 
-        var viewer = new ViewerForm(_settings, _identity, known, id, knownName);
+    private void ShowViewer(ViewerForm viewer)
+    {
         viewer.Connected += (peerId, peerName) =>
         {
             _settings.TouchRecent(peerId, peerName);
@@ -460,14 +589,15 @@ internal sealed class MainForm : Form
     private async Task OpenSettingsAsync()
     {
         using var dlg = new SettingsForm(_settings);
-        var before = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName);
+        var before = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName, _settings.Mode);
         var updateBefore = (_settings.UpdateBaseUrl, _settings.UpdateChannel);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         if (updateBefore != (_settings.UpdateBaseUrl, _settings.UpdateChannel)) _updates.Start(_settings);
-        var after = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName);
+        var after = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName, _settings.Mode);
         if (before != after || _host == null)
         {
             await StopHostAsync();
+            ApplyModeUi();
             StartHost();
         }
     }
@@ -511,6 +641,7 @@ internal sealed class MainForm : Form
     {
         if (disposing)
         {
+            _lanTimer.Dispose();
             _tips.Dispose();
             _updates.Dispose();
             CloseSessionUi();
