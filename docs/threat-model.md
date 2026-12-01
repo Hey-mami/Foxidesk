@@ -47,6 +47,7 @@
 | Ekran içeriği (TILES/CURSOR) | Host bellek, iç TLS içinde | Parolalar, kişisel veri, banka ekranları (KVKK) |
 | Tuş vuruşları / fare (INPUT_*) | Viewer → host | Uzaktan komut çalıştırma = host üzerinde kullanıcının tüm yetkisi |
 | Pano (CLIPBOARD) | İki yönde | Sık sık parola ve gizli anahtar içerir |
+| Gelen dosyalar (FILE_*, S3-2) | Viewer → host, `İndirilenler\<Ürün>\` | Zararlı yazılım taşıyıcısı; host diskini doldurma; yol aşımıyla sistem dosyası yazma |
 | Cihaz özel anahtarları | Windows: CNG kullanıcı deposu (dışa aktarılamaz); test/Linux: PKCS#12 (0600) | Kimlik taklidi, TOFU'nun ve ID sahipliğinin temeli |
 | Relay TLS anahtarı (`relay-key.pem`) | Relay `state/` (0600, dizin 0700) | Çalınırsa ağdaki saldırgan relay'i taklit eder (iç TLS yine korur, ama bkz. B-1) |
 | `ids.json` | Relay `state/` | ID ↔ anahtar bağı; bozulursa ID'ler başka anahtarlara verilebilir |
@@ -155,6 +156,23 @@ arasına konan bir vekil ile TLS uçuşlarının bayt sayılarını ölçtü:
 | T/D | Bozuk/çok büyük çerçeve | Çerçeve ≤ 8 MiB (`FrameStream.cs:35`), JSON ≤ 64 KiB, INPUT_TEXT ≤ 4 KiB, pano ≤ 1 MiB, katı UTF-8, her ayrıştırma hatası bağlantıyı kapatır; testler `ProtocolTests` | Düşük–Orta (onaydan önce 8 MiB'lık çerçeveler bellek çalkantısı yaratabilir; C# ayrıştırıcıları için fuzz testi yok) |
 | D | 30 sn sessizlik, yazma zaman aşımı, tek oturum + tek "meşgul" yanıtı | `PeerConnection`, `HostAgent.cs:171` | Düşük |
 | S | Onay penceresinde ad sahteciliği (A1): RTL geçersiz kılma, sıfır genişlikli karakterler, görünmez dolgu, aksan yığma, boşlukla uyarıyı itme | `TextSanitizer.DisplayName` — S1-4 ile görünmez dolgu harfleri, aksan sınırı (2), boşluk daraltma eklendi; testler `Display_name_strips_spoofing_characters`, `Display_name_limits_stacked_marks_and_length` | Orta: benzer harfler (Kiril "а") ve "Microsoft Destek" gibi adlar engellenemez → kimlik insana kalır (Faz 6) |
+
+### 4.4b Dosya aktarımı (S3-2, host tarafı, A1/A4'e karşı)
+
+| STRIDE | Tehdit | Önlem | Kalan risk |
+|---|---|---|---|
+| E | İzinsiz dosya yazma | Onayda "Dosya gönderebilir" varsayılan **kapalı** (`ConsentForm.cs`); izin yoksa FILE_OFFER `no_permission` (`HostFileTransfer.cs`); test `Without_permission_nothing_is_written` | Düşük |
+| T/E | **Yol aşımı** (`..\..\Windows\evil.dll`, mutlak yol, `C:`, UNC) ve NTFS alternatif akış (`a:b`) | Ad değiştirilmez, reddedilir (`FileNameRules.cs`): ayırıcı, `:`, `..`, geçersiz karakter; alıcı ayrıca `Path.GetFileName(ad)==ad` denetler (`DownloadsFileReceiver.cs`); testler `Unsafe_names_are_rejected`, `Oversize_and_bad_name_offers_are_rejected_by_host`, `Path_names_are_refused_even_if_core_is_bypassed` (Windows) | Düşük |
+| T | Windows ayrılmış adları (`CON.txt`, `COM1`, `COM¹`), sonda nokta/boşluk (Windows'un kırptığı adlar) | Reddedilir (`FileNameRules.cs`) | Düşük |
+| S | **Uzantı sahteciliği** (`x` + U+202E + `gpj.exe` → "xexe.jpg" görünür), sıfır genişlikli karakterler | Denetim/biçim (bidi dahil) karakterli ad reddedilir; test `Unsafe_names_are_rejected` | Düşük–Orta: `fatura.pdf.exe` gibi çift uzantı engellenmez → MOTW + Windows uzantı ayarı |
+| E | **Zararlı dosyanın çalıştırılması** (A1: "bu programı açın") | Mark-of-the-Web: `.part` dosyasına `Zone.Identifier` (ZoneId=3) **taşımadan önce** yazılır; yazılamazsa dosya kaydedilmez (`DownloadsFileReceiver.cs`); SmartScreen/Office korumalı görünüm; host'ta balon + denetim kaydı (`file_received`); test `Commit_writes_file_with_mark_of_the_web_and_no_leftovers` (Windows) | **Orta:** sosyal mühendislikle kullanıcı yine de açabilir; kontrol izni olan viewer MOTW uyarısını kendisi onaylayabilir |
+| T | Var olan dosyanın üzerine yazma | Geçici `.part` (rastgele ad, `CreateNew`) → `File.Move(overwrite:false)`, çakışmada "ad (1).uzantı"; test `Existing_files_are_never_overwritten` (Windows) | Düşük |
+| T | Bozuk/değiştirilmiş içerik | Artımlı SHA-256, FILE_DONE'da sabit zamanlı karşılaştırma; uyuşmazsa kısmi dosya silinir (`hash_mismatch`); test `Hash_mismatch_removes_partial_and_reports` | Düşük (SHA-256 bütünlük içindir; kanal zaten iç TLS) |
+| D | Diski doldurma | Dosya ≤ 4 GiB, oturum başına 1 etkin aktarım (`busy`), `PreallocationSize` ile disk dolu hemen başta görülür; iptal/hata/kopmada `.part` silinir; testler `Cancel_midway_removes_partial`, `Disconnect_midway_removes_partial`, `Host_disk_error_fails_transfer_with_io` | **Orta:** aynı oturumda art arda çok dosya gönderilebilir (oturum izni; v1'de kota yok) |
+| D | Bozuk parçalar / akış denetimini yok sayma | Sıra dışı ofset, taşma, bilinmeyen id, erken DONE, id tekrarı → protokol ihlali, bağlantı kapanır, kısmi dosya silinir; ACK'tan 1 MiB ileri giden veri ihlal; test `Malicious_chunks_close_session_with_protocol_error` | Düşük |
+| D | Dosya aktarımı ekranı/girdiyi aç bırakır | FILE_CHUNK düşük öncelikli yazılır (`FrameStream.WriteLowPriorityAsync`), pencere 1 MiB; test `Screen_tiles_keep_flowing_during_20_MiB_transfer` | Düşük |
+| I | Denetim logunda dosya adı / içerik | Yalnızca boyut + doğrulanmış ad; güvenli olmayan ad için ad özeti (`#` + 16 hex); içerik asla; viewer app.log'a yalnızca sonuç kodu + boyut | Düşük |
+| E | Dosyalar SYSTEM adına yazılırsa yetki yükseltme | v1 kullanıcı oturumunda çalışır, dosyalar kullanıcı adına yazılır | Faz 5 servis modunda yeniden değerlendirilmeli (`WTSQueryUserToken` yardımcı süreç) |
 
 ### 4.5 Core + App — viewer tarafı (A5'e karşı)
 

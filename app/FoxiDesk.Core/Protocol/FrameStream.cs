@@ -14,6 +14,8 @@ internal sealed class FrameStream : IAsyncDisposable
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly byte[] _header = new byte[5];
     private volatile bool _writeBroken;
+    /// <summary>Kilidi bekleyen normal öncelikli yazıcı sayısı (düşük öncelikli yazıcılar bunlara yol verir).</summary>
+    private int _normalWaiting;
     private int _disposed;
 
     public FrameStream(Stream stream) => _stream = stream;
@@ -50,12 +52,39 @@ internal sealed class FrameStream : IAsyncDisposable
     /// <paramref name="ioCt"/> keser (yazma zaman aşımı / bağlantının kapanması); bu durumda akış bozulur.
     /// Böylece oturumun iptali yarım bir TLS kaydı bırakıp ardından gelecek CLOSE'u engellemez.
     /// </summary>
-    public async ValueTask WriteAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken startCt, CancellationToken ioCt)
+    public ValueTask WriteAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken startCt, CancellationToken ioCt) =>
+        WriteCoreAsync(type, payload, lowPriority: false, startCt, ioCt);
+
+    /// <summary>
+    /// Düşük öncelikli yazma (S3-2 FILE_CHUNK): kilidi aldığında bekleyen normal bir yazıcı (girdi, ACK, PING, TILES…)
+    /// varsa kilidi bırakıp sıranın arkasına geçer. Böylece toplu veri etkileşimli mesajları geciktirmez.
+    /// </summary>
+    public ValueTask WriteLowPriorityAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken startCt, CancellationToken ioCt) =>
+        WriteCoreAsync(type, payload, lowPriority: true, startCt, ioCt);
+
+    private async ValueTask WriteCoreAsync(MessageType type, ReadOnlyMemory<byte> payload, bool lowPriority, CancellationToken startCt,
+        CancellationToken ioCt)
     {
         if (payload.Length > ProtocolLimits.MaxPayload)
             throw new ArgumentOutOfRangeException(nameof(payload), "Çerçeve 8 MiB sınırını aşıyor.");
 
-        await WaitWriteLockAsync(startCt, ioCt).ConfigureAwait(false);
+        if (lowPriority)
+        {
+            while (true)
+            {
+                await WaitWriteLockAsync(startCt, ioCt).ConfigureAwait(false);
+                if (Volatile.Read(ref _normalWaiting) == 0)
+                    break;
+                _writeLock.Release(); // bekleyen normal yazıcıya devret
+                await Task.Yield();
+            }
+        }
+        else
+        {
+            Interlocked.Increment(ref _normalWaiting);
+            try { await WaitWriteLockAsync(startCt, ioCt).ConfigureAwait(false); }
+            finally { Interlocked.Decrement(ref _normalWaiting); }
+        }
         byte[]? rented = null;
         try
         {

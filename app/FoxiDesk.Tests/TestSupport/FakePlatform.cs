@@ -197,6 +197,84 @@ internal sealed class FakePlatform : IHostPlatform
     public FakeClipboard FakeClipboard { get; } = new();
     public IClipboard Clipboard => FakeClipboard;
     public IConsentPrompt Consent { get; }
+    public FakeFileReceiver FakeFiles { get; } = new();
+    /// <summary>false ise platform dosya almıyor (Files = null).</summary>
+    public bool FilesSupported { get; set; } = true;
+    /// <summary>Gerçek alıcıyla deneme (Windows testleri); oturum başlamadan önce atanmalı.</summary>
+    public IFileReceiver? FilesOverride { get; set; }
+    public IFileReceiver? Files => FilesSupported ? FilesOverride ?? FakeFiles : null;
+}
+
+/// <summary>Bellekte dosya alıcı (S3-2 testleri). Kalıcı dosyalar <see cref="Committed"/>'te, silinenler <see cref="Aborted"/>'ta.</summary>
+internal sealed class FakeFileReceiver : IFileReceiver
+{
+    public ConcurrentQueue<(string Name, long Size, string Sha256)> Begun { get; } = new();
+    public ConcurrentDictionary<string, byte[]> Committed { get; } = new();
+    public ConcurrentQueue<string> Aborted { get; } = new();
+    /// <summary>Devam testi: SHA-256 → önceki denemeden kalan kısmi veri.</summary>
+    public ConcurrentDictionary<string, byte[]> Partials { get; } = new();
+    /// <summary>Şu anda açık (Commit/Abort edilmemiş) kısmi dosya sayısı.</summary>
+    public int Open => Volatile.Read(ref _open);
+    /// <summary>Bu kadar bayt yazıldıktan sonra yazma IOException fırlatır (-1: hiç).</summary>
+    public long FailWriteAfter { get; set; } = -1;
+    /// <summary>Her yazmadan önce beklenecek kapı (yavaş disk benzetimi); null ise beklenmez.</summary>
+    public ManualResetEventSlim? WriteGate { get; set; }
+    private int _open;
+
+    public IFileSink Begin(string safeName, long size, string sha256Hex)
+    {
+        Begun.Enqueue((safeName, size, sha256Hex));
+        var ms = new GatedStream(this);
+        if (Partials.TryRemove(sha256Hex, out var partial))
+        {
+            ms.Write(partial);
+            ms.Position = 0;
+        }
+        Interlocked.Increment(ref _open);
+        return new Sink(this, safeName, ms);
+    }
+
+    private sealed class GatedStream(FakeFileReceiver owner) : MemoryStream
+    {
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            owner.WriteGate?.Wait(TimeSpan.FromSeconds(30));
+            if (owner.FailWriteAfter >= 0 && Position + buffer.Length > owner.FailWriteAfter)
+                throw new IOException("disk dolu (test)");
+            base.Write(buffer);
+        }
+    }
+
+    private sealed class Sink(FakeFileReceiver owner, string name, MemoryStream data) : IFileSink
+    {
+        private bool _done;
+        public Stream Data => data;
+
+        public string Commit()
+        {
+            _done = true;
+            Interlocked.Decrement(ref owner._open);
+            string final = name;
+            for (int i = 1; owner.Committed.ContainsKey(final); i++)
+                final = Path.GetFileNameWithoutExtension(name) + $" ({i})" + Path.GetExtension(name);
+            owner.Committed[final] = data.ToArray();
+            return final;
+        }
+
+        public void Abort()
+        {
+            if (_done) return;
+            _done = true;
+            Interlocked.Decrement(ref owner._open);
+            owner.Aborted.Enqueue(name);
+        }
+
+        public void Dispose()
+        {
+            Abort();
+            data.Dispose();
+        }
+    }
 }
 
 internal sealed class MemoryAuditLog : IAuditLog

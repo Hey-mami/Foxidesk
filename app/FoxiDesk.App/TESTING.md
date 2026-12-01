@@ -161,6 +161,26 @@ Viewer panosu her oturumda **kapalı** başlar; host izin verse bile teknisyen "
 | 9.7 | Oturum bittikten sonra VM-B'de metin kopyala, Görev Yöneticisi'nde uygulamanın CPU'su | Pano okunmaz (oturum dışında dinleyici yok); app.log'a pano satırı düşmez |
 | 9.8 | Pano ☐ ile bağlan, VM-B'de parola/metin kopyala | Hiçbir şey okunmaz/gönderilmez |
 
+## 9b. Dosya gönderme (VM-A → VM-B)
+
+Onayda **"Dosya gönderebilir"** varsayılan **kapalı**dır. Gelen dosyalar VM-B'de `İndirilenler\FoxiDesk\` klasörüne yazılır.
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 9b.1 | "Dosya gönderebilir" ☐ ile bağlan | VM-A'da "Dosya gönder…" pasif; pencereye dosya sürüklenince imleç "yasak" |
+| 9b.2 | "Dosya gönderebilir" ✓ ile bağlan, "Dosya gönder…" → küçük bir `.txt` seç | Durum çubuğunda ilerleme, sonra "Dosya gönderildi: …". dosya VM-B'de klasörde, içerik aynı. *(VM-B balonu "Dosya alındı: …": MainForm bağlantısı ayrı commit'te — yoksa bu kontrolü atla)* |
+| 9b.3 | VM-B'de dosyaya sağ tık → Özellikler | Altta **"Bu dosya başka bir bilgisayardan geldi…"** (Engellemeyi kaldır) kutusu var. PowerShell: `Get-Content "$env:USERPROFILE\Downloads\FoxiDesk\<ad>" -Stream Zone.Identifier` → `ZoneId=3` |
+| 9b.4 | Aynı dosyayı tekrar gönder | Üzerine yazılmaz: `ad (1).txt` oluşur |
+| 9b.5 | Bir `.exe` (ör. `notepad.exe` kopyası) gönder, VM-B'de çift tıkla | SmartScreen / "Yayımcı doğrulanamadı" uyarısı çıkar (MOTW) |
+| 9b.6 | 1–2 GB'lık dosyayı **sürükle-bırak** ile gönder; gönderirken fareyi oynat, uzak ekranda pencere sürükle | İlerleme çubuğu ilerler; görüntü ve fare akmaya devam eder (donma yok) |
+| 9b.7 | 9b.6 sırasında durum çubuğunda **"İptal"** | "Dosya gönderimi iptal edildi."; VM-B'de klasörde `.part` veya yarım dosya **kalmaz** |
+| 9b.8 | 9b.6 sırasında VM-B'de bandın "Bağlantıyı kes"i | VM-A: "Bağlantı koptu; dosya gönderilemedi."; VM-B'de yarım dosya kalmaz |
+| 9b.9 | VM-A'da `CON.txt` adlı dosya oluşturmayı dene (Windows izin vermez) — bunun yerine adında görünmez U+202E (sağdan sola) karakteri olan bir dosya gönder (ör. PowerShell: `New-Item ("a" + [char]0x202E + "gpj.exe")`) | "Dosya adı güvenli değil…" ; VM-B'de hiçbir şey yazılmaz |
+| 9b.10 | Bir klasör sürükle-bırak / iki dosya birden | "Klasör gönderilemez…" / "Tek seferde bir dosya gönderilebilir." |
+| 9b.11 | Gönderim sürerken ikinci bir dosya sürükle | Kabul edilmez ("Başka bir dosya gönderiliyor") |
+| 9b.12 | VM-B'de `%LocalAppData%\FoxiDesk\audit.log` | `file_received` (`size=…;name=…`) ve iptal/ret için `file_rejected` (`reason=…`) satırları; **dosya içeriği yok** |
+| 9b.13 | VM-B'de diski neredeyse doldur, büyük dosya gönder | "Dosya okunamadı ya da karşı tarafta kaydedilemedi…"; yarım dosya kalmaz |
+
 ## 10. Bağlantıyı kesme ve kimlik
 
 | # | Adım | Beklenen |
@@ -189,6 +209,9 @@ Remove-Item "$env:APPDATA\FoxiDesk\device.cer"
 | 11.6 | Görev Yöneticisi'nde uygulamayı "Görevi sonlandır" | Uygulama hemen kapanır |
 
 ## Bilinen sınırlamalar (bu sürüm)
+
+- **Dosya aktarımı yalnızca VM-A → VM-B** (teknisyenden kullanıcıya). Ters yön, klasör ve aynı anda birden çok dosya sonraki sürümde.
+  Kopan aktarım yeniden baştan gönderilir (v1 alıcısı yarım dosyayı güvenlik için siler; protokol devam etmeyi destekler).
 
 - **Win tuşu ve Alt+Tab / Win+Tab yerelde çalışır** (VM-A'da). Bunları uzak tarafa göndermek düşük seviyeli klavye kancası
   (low-level keyboard hook) gerektirir; güvenlik ve kararlılık nedeniyle şimdilik eklenmedi. Uzak tarafta pencere değiştirmek için fareyi

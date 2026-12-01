@@ -32,7 +32,7 @@ public sealed class JsonLinesAuditLog : IAuditLog
             PeerName = e.PeerName,
             PeerFingerprint = e.PeerFingerprintHex,
             Permissions = e.Permissions is { } p
-                ? new PermsDto { View = p.View, Control = p.Control, Clipboard = p.Clipboard }
+                ? new PermsDto { View = p.View, Control = p.Control, Clipboard = p.Clipboard, File = p.FileTransfer }
                 : null,
             DurationMs = e.Duration is { } d ? (long)d.TotalMilliseconds : null,
             Detail = e.Detail,

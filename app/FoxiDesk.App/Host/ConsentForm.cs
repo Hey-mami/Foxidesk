@@ -18,6 +18,7 @@ internal sealed class ConsentForm : Form
     private readonly Button _accept;
     private readonly CheckBox _control;
     private readonly CheckBox _clipboard;
+    private readonly CheckBox _files;
     private readonly Label _countdown;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly DateTime _deadline;
@@ -119,9 +120,12 @@ internal sealed class ConsentForm : Form
         // En az yetki (Kural 11, W-3): yalnızca görüntü varsayılan; kontrol ve pano kullanıcı işaretlerse verilir.
         _control = new CheckBox { Text = "Kontrol edebilir (fare ve klavye)", Checked = false, AutoSize = true };
         _clipboard = new CheckBox { Text = "Pano (kopyala/yapıştır)", Checked = false, AutoSize = true };
+        // S3-2: dosya izni de varsayılan kapalı. Gelen dosyalar İndirilenler klasörüne "internetten indirilmiş" işaretiyle yazılır.
+        _files = new CheckBox { Text = "Dosya gönderebilir (İndirilenler klasörüne)", Checked = false, AutoSize = true };
         layout.Controls.Add(view);
         layout.Controls.Add(_control);
         layout.Controls.Add(_clipboard);
+        layout.Controls.Add(_files);
 
         _countdown = new Label { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(0, 10, 0, 0) };
         layout.Controls.Add(_countdown);
@@ -213,7 +217,7 @@ internal sealed class ConsentForm : Form
         if (_decided) return;
         _decided = true;
         _timer.Stop();
-        var perms = accepted ? new Permissions(View: true, Control: _control.Checked, Clipboard: _clipboard.Checked) : Permissions.None;
+        var perms = accepted ? new Permissions(View: true, Control: _control.Checked, Clipboard: _clipboard.Checked, FileTransfer: _files.Checked) : Permissions.None;
         Decided?.Invoke(new ConsentResult(accepted, perms), block);
         if (close) Close();
     }

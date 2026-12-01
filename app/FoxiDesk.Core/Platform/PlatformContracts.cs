@@ -72,9 +72,13 @@ public interface IClipboard
     void SetText(string text);
 }
 
-public sealed record Permissions(bool View, bool Control, bool Clipboard)
+/// <param name="FileTransfer">
+/// S3-2: viewer → host dosya gönderebilir (CONSENT <c>perms.file</c>). Oturum düzeyinde izin; v1'de her dosya için
+/// ayrıca sorulmaz. Varsayılan false (en az yetki, Kural 11).
+/// </param>
+public sealed record Permissions(bool View, bool Control, bool Clipboard, bool FileTransfer = false)
 {
-    public static readonly Permissions None = new(false, false, false);
+    public static readonly Permissions None = new(false, false, false, false);
 }
 
 public sealed record ConsentRequest(
@@ -101,4 +105,33 @@ public interface IHostPlatform
     IInputInjector Input { get; }
     IClipboard Clipboard { get; }
     IConsentPrompt Consent { get; }
+    /// <summary>Gelen dosyaları saklayan alıcı (S3-2). null ise bu platform dosya kabul etmez (her teklif "rejected").</summary>
+    IFileReceiver? Files { get; }
+}
+
+/// <summary>
+/// Host tarafında gelen dosyaların yazıldığı yer (S3-2, docs/protocol.md §4.2). Dosya adı Core'da
+/// <c>FileNameRules</c> ile doğrulanmıştır (yol ayırıcı, "..", ":" (ADS), ayrılmış ad, denetim/bidi karakteri yok).
+/// Uygulama yine de hedef klasörün dışına yazmamalı ve var olan dosyanın üzerine yazmamalıdır.
+/// Tüm çağrılar oturumun okuma iş parçacığından, sırayla yapılır.
+/// </summary>
+public interface IFileReceiver
+{
+    /// <summary>
+    /// Yeni bir alım başlatır. <paramref name="sha256Hex"/> (küçük harf, 64 karakter) ve <paramref name="size"/> ile
+    /// aynı dosyanın önceki bir denemeden kalan kısmı varsa <see cref="IFileSink.Data"/> o uzunlukla açılabilir
+    /// (devam etme); yoksa boş. G/Ç hatasında <see cref="IOException"/> veya <see cref="UnauthorizedAccessException"/> fırlatır.
+    /// </summary>
+    IFileSink Begin(string safeName, long size, string sha256Hex);
+}
+
+/// <summary>Tek bir gelen dosyanın geçici verisi (ör. <c>.part</c>). Dispose, Commit/Abort çağrılmadıysa Abort gibi davranır.</summary>
+public interface IFileSink : IDisposable
+{
+    /// <summary>Okunabilir, yazılabilir, aranabilir geçici veri. Başlangıç uzunluğu = devam edilecek ofset.</summary>
+    Stream Data { get; }
+    /// <summary>SHA-256 doğrulandıktan sonra çağrılır: veriyi kalıcı adına taşır. Kaydedilen dosya adını (yol değil) döner.</summary>
+    string Commit();
+    /// <summary>İptal / hata / bağlantı kopması: geçici veriyi siler. İstisna fırlatmamalı.</summary>
+    void Abort();
 }

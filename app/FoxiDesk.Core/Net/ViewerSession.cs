@@ -16,7 +16,7 @@ public sealed record TileUpdate(uint FrameNo, int ScreenWidth, int ScreenHeight,
 /// Gönderme yöntemleri oturum kapandıktan sonra sessizce hiçbir şey yapmaz; izin verilmeyen girdi
 /// (ör. control=false iken klavye) gönderilmez (host da ayrıca yok sayar).
 /// </summary>
-public sealed class ViewerSession : IAsyncDisposable
+public sealed partial class ViewerSession : IAsyncDisposable
 {
     private readonly PeerConnection _conn;
     private readonly CancellationTokenSource _stop = new();
@@ -100,6 +100,7 @@ public sealed class ViewerSession : IAsyncDisposable
             await _conn.CloseAsync(peerClosed ? null : WireReason(reason), reader).ConfigureAwait(false);
             // CloseAsync okuyucunun bitmesini bekledi: host bir neden bildirdiyse (CLOSE), aynı anda yaşanan bir
             // G/Ç hatası (ör. kapanan bağlantıya PING yazılamadı) bu nedeni ezmemeli.
+            FailFileTransfers();
             RaiseClosed(CloseReasons.PreferPeer(reason, _peerReason));
         }
     }
@@ -164,6 +165,16 @@ public sealed class ViewerSession : IAsyncDisposable
                     if (_permissions?.Clipboard == true)
                         CoreLog.Raise(ClipboardReceived, text, nameof(ClipboardReceived));
                     break;
+                case MessageType.FileAccept:
+                case MessageType.FileAck:
+                case MessageType.FileResult:
+                case MessageType.FileCancel:
+                    RequireAccepted();
+                    HandleFileMessage(f);
+                    break;
+                case MessageType.FileOffer:   // v1: yalnızca viewer → host
+                case MessageType.FileChunk:
+                case MessageType.FileDone:
                 case MessageType.Hello:
                 case MessageType.Ack:
                 case MessageType.SelectMonitor:
@@ -295,6 +306,7 @@ public sealed class ViewerSession : IAsyncDisposable
         {
             _closing = true;
             await _conn.CloseAsync(CloseReasons.User, null).ConfigureAwait(false);
+            FailFileTransfers();
             RaiseClosed(CloseReasons.User);
         }
         _stop.Dispose();

@@ -1,6 +1,7 @@
 using FoxiDesk.Core.Platform;
 using FoxiDesk.Windows.Capture;
 using FoxiDesk.Windows.Clipboard;
+using FoxiDesk.Windows.Files;
 using FoxiDesk.Windows.Imaging;
 using FoxiDesk.Windows.Input;
 
@@ -28,6 +29,9 @@ public sealed class WindowsHostPlatform : IHostPlatform, IDisposable
     public IInputInjector Input { get; } = new SendInputInjector();
     public IClipboard Clipboard => _clipboard.Value;
     public IConsentPrompt Consent { get; }
+    /// <summary>Gelen dosyalar: İndirilenler\&lt;Ürün&gt; (S3-2). Arayüz <see cref="DownloadsFileReceiver.FileSaved"/>'e abone olur.</summary>
+    public DownloadsFileReceiver Downloads { get; } = new();
+    public IFileReceiver? Files => Downloads;
 
     public IScreenCapturer CreateCapturer() => ScreenCapturerFactory.Create();
 

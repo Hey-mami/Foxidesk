@@ -32,6 +32,30 @@ internal sealed class PermsDto
     public bool View { get; set; }
     public bool Control { get; set; }
     public bool Clipboard { get; set; }
+    /// <summary>S3-2: dosya aktarımı izni (<c>perms.file</c>). Eski host göndermezse false.</summary>
+    public bool File { get; set; }
+}
+
+internal sealed class FileOfferDto
+{
+    public uint? Id { get; set; }
+    public string? Name { get; set; }
+    public ulong? Size { get; set; }
+    public string? Sha256 { get; set; }
+}
+
+/// <summary>FILE_ACCEPT ve FILE_ACK: <c>{"id","offset"}</c>.</summary>
+internal sealed class FileOffsetDto
+{
+    public uint? Id { get; set; }
+    public ulong? Offset { get; set; }
+}
+
+internal sealed class FileResultDto
+{
+    public uint? Id { get; set; }
+    public bool? Ok { get; set; }
+    public string? Reason { get; set; }
 }
 
 internal sealed class ScreenInfoDto
@@ -101,6 +125,9 @@ internal sealed class AuditLineDto
 [JsonSerializable(typeof(ScreenInfoDto))]
 [JsonSerializable(typeof(SelectMonitorDto))]
 [JsonSerializable(typeof(CloseDto))]
+[JsonSerializable(typeof(FileOfferDto))]
+[JsonSerializable(typeof(FileOffsetDto))]
+[JsonSerializable(typeof(FileResultDto))]
 [JsonSerializable(typeof(RelayLine))]
 [JsonSerializable(typeof(KnownHostsFileDto))]
 [JsonSerializable(typeof(AuditLineDto))]

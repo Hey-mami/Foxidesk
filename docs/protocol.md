@@ -102,7 +102,7 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | Kod | Ad | Yön | Yük |
 |---|---|---|---|
 | 0x01 | HELLO | ↔ | JSON `{"v":1,"name":"Ali","role":"viewer"\|"host","caps":{"codecs":["jpeg-tiles"],"keyboard":["scancode","unicode"]}}` |
-| 0x02 | CONSENT | H→V | JSON `{"accepted":true,"perms":{"view":true,"control":true,"clipboard":false},"reason":null}` |
+| 0x02 | CONSENT | H→V | JSON `{"accepted":true,"perms":{"view":true,"control":true,"clipboard":false,"file":false},"reason":null}` (`file` eksikse false) |
 | 0x10 | SCREEN_INFO | H→V | JSON `{"monitors":[{"index":0,"name":"DISPLAY1","x":0,"y":0,"w":1920,"h":1080,"primary":true}],"active":0}` |
 | 0x11 | TILES | H→V | ikili: `u32 frameNo, u16 screenW, u16 screenH, u16 count`, sonra her karo: `u16 x, u16 y, u16 w, u16 h, u32 len, len bayt JPEG`. JPEG Huffman temel/genişletilmiş/aşamalı (SOF0/1/2) olmalı ve SOF'taki boyut karonun `w×h` değerine **eşit** olmalı; değilse viewer protokol ihlali sayıp kapatır |
 | 0x12 | CURSOR | H→V | ikili: `i32 x, i32 y, u8 visible, u8 hasShape`, hasShape=1 ise: `u16 w, u16 h, u16 hotX, u16 hotY, u32 len, len bayt BGRA32 (w*h*4)` |
@@ -114,6 +114,13 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x22 | INPUT_TEXT | V→H | UTF-8 metin (en fazla 4 KiB) |
 | 0x23 | RELEASE_ALL | V→H | boş — basılı tüm tuş/fare düğmelerini bırak |
 | 0x30 | CLIPBOARD | ↔ | UTF-8 metin (en fazla 1 MiB) |
+| 0x40 | FILE_OFFER | V→H | JSON `{"id":<u32>,"name":"...","size":<u64>,"sha256":"<64 hex>"}` |
+| 0x41 | FILE_ACCEPT | H→V | JSON `{"id":..,"offset":<u64>}` (offset>0 = devam) |
+| 0x42 | FILE_CHUNK | V→H | ikili: `u32 id, u64 offset, bayt` (veri 1..64 KiB) |
+| 0x43 | FILE_DONE | V→H | `u32 id` |
+| 0x44 | FILE_RESULT | H→V | JSON `{"id":..,"ok":true/false,"reason":"rejected\|hash_mismatch\|too_large\|io\|cancelled\|no_permission\|bad_name\|busy"}` |
+| 0x45 | FILE_CANCEL | ↔ | `u32 id` |
+| 0x46 | FILE_ACK | H→V | JSON `{"id":..,"offset":<u64>}` — host'un o ana kadar aldığı bayt (akış denetimi) |
 | 0x7D | PONG | ↔ | `u64` (PING'deki değer) |
 | 0x7E | PING | ↔ | `u64` gönderenin zaman damgası (ms) |
 | 0x7F | CLOSE | ↔ | JSON `{"reason":"user"}` |
@@ -132,3 +139,23 @@ V: ACK(1) →           ← H: TILES(2) ...
 - Viewer izinsiz mesaj gönderirse (control=false iken INPUT_*, clipboard=false iken CLIPBOARD) host mesajı **yok sayar**.
 - Herhangi bir ayrıştırma hatası → bağlantı kapatılır.
 - Taraflardan biri 30 sn boyunca hiçbir çerçeve almazsa kapatır (PING her 10 sn).
+
+### 4.2 Dosya aktarımı (v1: yalnızca viewer → host)
+
+```
+V: FILE_OFFER {id,name,size,sha256} →
+                      ← H: FILE_ACCEPT {id,offset}      (veya FILE_RESULT ok=false)
+V: FILE_CHUNK(id, offset, ≤64 KiB) → ...
+                      ← H: FILE_ACK {id,offset}         (en geç her 1 MiB'ta)
+V: FILE_DONE(id) →
+                      ← H: FILE_RESULT {id,ok}          (host SHA-256'yı doğrular)
+```
+- **İzin:** yalnızca CONSENT'te `perms.file=true` ise. Oturum düzeyinde izindir; v1'de her dosya için ayrıca sorulmaz. İzin yoksa host `FILE_RESULT no_permission` döner.
+- **Sınırlar:** dosya en fazla **4 GiB** (aşarsa `too_large`). Oturum başına en fazla **1 etkin aktarım**; ikinci teklif `busy` ile reddedilir (ilki etkilenmez). `id` oturum içinde yeniden kullanılamaz (protokol ihlali).
+- **Ad:** host adı değiştirmez, yalnızca kabul/ret eder (`bad_name`): boş, `.`/`..`, `/ \ : < > " | ? *`, denetim/biçim (bidi: U+202E vb.)/satır-paragraf ayırıcı/eşi olmayan vekil karakter, sonda nokta veya boşluk, Windows ayrılmış adları (`CON PRN AUX NUL COM0-9 LPT0-9`, üst simge rakamlı `COM¹²³ LPT¹²³`, `CONIN$ CONOUT$`; uzantılı da: `CON.txt`), 200 karakterden uzun.
+- **Devam:** host, aynı (ad, boyut, sha256) için önceki denemeden kalan veriyi tutuyorsa `FILE_ACCEPT.offset` > 0 verir; viewer o ofsetten devam eder, host özeti eldeki veriden başlatır. v1 Windows alıcısı kısmi dosyayı kopmada sildiği için her zaman `offset=0` verir.
+- **Parçalar** sıralıdır: `offset` = o ana kadar alınan bayt; boşluk, taşma (`offset+len > size`), bilinmeyen `id` veya `offset < size` iken FILE_DONE → protokol ihlali (bağlantı kapatılır). İptal/hata sonrası yolda kalan parçalar ve FILE_DONE yok sayılır.
+- **Akış denetimi:** viewer FILE_ACK almamış en fazla **1 MiB** veri tutar (FILE_ACCEPT.offset ilk onaydır). Host en geç her 1 MiB'ta (bu uygulama: 256 KiB) FILE_ACK gönderir; ACK `offset` ≤ gönderilen ve azalmayan olmalı. Host, son gönderdiği ACK'tan 1 MiB'tan fazla ileri giden parçayı ihlal sayar.
+- **Öncelik:** FILE_CHUNK düşük önceliklidir: viewer, bekleyen başka bir çerçeve (girdi, ACK, PING) varsa önce onu yazar. Ekran karoları ters yönde akar; pencere 1 MiB ile sınırlı olduğu için TILES ACK gecikmesi de sınırlıdır.
+- **Bitiş:** FILE_DONE'da host SHA-256'yı karşılaştırır: eşitse dosyayı kalıcı adına taşır (`ok=true`), değilse kısmi dosyayı siler (`hash_mismatch`). FILE_CANCEL (V→H) → host kısmi dosyayı siler ve `FILE_RESULT cancelled` döner. H→V FILE_CANCEL viewer'da aktarımı `cancelled` ile bitirir. Bağlantı koparsa host kısmi dosyayı siler. Disk hatası → `io`; platform dosya kabul etmiyorsa → `rejected`.
+- Viewer v1'de FILE_OFFER/CHUNK/DONE almaz (protokol ihlali); host FILE_ACCEPT/ACK/RESULT almaz.

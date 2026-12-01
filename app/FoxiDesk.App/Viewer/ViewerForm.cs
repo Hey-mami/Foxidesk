@@ -28,6 +28,10 @@ internal sealed class ViewerForm : Form
     private readonly ToolStripButton _refreshButton;
     private readonly ToolStripButton _cadButton;
     private readonly ToolStripButton _clipboardButton;
+    private readonly ToolStripButton _fileButton;
+    private readonly ToolStripStatusLabel _fileLabel;
+    private readonly ToolStripProgressBar _fileProgress;
+    private readonly ToolStripStatusLabel _fileCancel;
     private readonly ToolStripButton _disconnectButton;
     private readonly ToolStripStatusLabel _statusLabel;
     private readonly StatusStrip _statusStrip;
@@ -112,6 +116,12 @@ internal sealed class ViewerForm : Form
             SetClipboardSharing(_clipboardButton.Checked);
             _view.Focus();
         };
+        _fileButton = new ToolStripButton { Text = "Dosya gönder…", Enabled = false };
+        _fileButton.Click += (_, _) => ChooseAndSendFile();
+        _view.AllowDrop = true;
+        _view.DragEnter += OnFileDragEnter;
+        _view.DragOver += OnFileDragEnter;
+        _view.DragDrop += OnFileDragDrop;
         var fullscreenButton = new ToolStripButton { Text = "Tam ekran (F11)" };
         fullscreenButton.Click += (_, _) => ToggleFullscreen();
         _disconnectButton = new ToolStripButton
@@ -126,13 +136,17 @@ internal sealed class ViewerForm : Form
         _toolbar.Items.AddRange([
             new ToolStripLabel("Monitör:"), _monitorBox, new ToolStripSeparator(),
             _keyboardButton, _scaleButton, _refreshButton, fullscreenButton, new ToolStripSeparator(),
-            _clipboardButton, new ToolStripSeparator(),
+            _clipboardButton, _fileButton, new ToolStripSeparator(),
             _cadButton, _disconnectButton,
         ]);
 
         _statusLabel = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+        _fileLabel = new ToolStripStatusLabel { Visible = false };
+        _fileProgress = new ToolStripProgressBar { Visible = false, Minimum = 0, Maximum = 1000, Size = new Size(160, 16) };
+        _fileCancel = new ToolStripStatusLabel { Text = "İptal", IsLink = true, Visible = false };
+        _fileCancel.Click += (_, _) => _session?.CancelFile();
         _statusStrip = new StatusStrip();
-        _statusStrip.Items.Add(_statusLabel);
+        _statusStrip.Items.AddRange([_statusLabel, _fileLabel, _fileProgress, _fileCancel]);
 
         Controls.Add(_view);
         Controls.Add(_toolbar);
@@ -278,6 +292,7 @@ internal sealed class ViewerForm : Form
         var perms = new List<string> { "Görüntü" };
         if (r.Permissions.Control) perms.Add("Kontrol");
         if (r.Permissions.Clipboard) perms.Add("Pano");
+        if (r.Permissions.FileTransfer) perms.Add("Dosya");
         _statusLabel.Text = $"Bağlı: {Ui.EscapeMnemonic(PeerLabel)} · Güvenlik kodu: {_session.SecurityCode} · İzinler: {string.Join(", ", perms)}"
                             + (r.Permissions.Control ? "" : " · Yalnızca izleme");
         if (!_gotImage) _view.Overlay = "Görüntü bekleniyor…";
@@ -377,6 +392,7 @@ internal sealed class ViewerForm : Form
         _outbox.Writer.TryComplete();
         StopClipboard();
         SetControlsEnabled(false);
+        _session?.CancelFile(); // oturum kapandı: gönderim "connection_lost" ile biter
         _disconnectButton.Text = "Kapat";
         var text = reason switch
         {
@@ -492,6 +508,156 @@ internal sealed class ViewerForm : Form
         _monitorBox.Enabled = on && _monitorBox.Items.Count > 1;
         _cadButton.Enabled = false; // Faz 5
         UpdateClipboardButton();
+        UpdateFileButton();
+    }
+
+    // ───────────────────────────── Dosya gönderme (S3-2) ─────────────────────────────
+
+    private bool _sendingFile;
+
+    private bool CanSendFiles => !_ended && _session != null && _permissions?.FileTransfer == true;
+
+    private void UpdateFileButton()
+    {
+        _fileButton.Enabled = CanSendFiles && !_sendingFile;
+        _fileButton.ToolTipText = _permissions?.FileTransfer == true
+            ? "Karşı tarafın İndirilenler klasörüne bir dosya gönderir (en fazla 4 GB). Pencereye sürükleyip bırakabilirsiniz."
+            : "Karşı taraf dosya gönderme izni vermedi.";
+    }
+
+    private void OnFileDragEnter(object? sender, DragEventArgs e)
+    {
+        e.Effect = CanSendFiles && !_sendingFile && e.Data?.GetDataPresent(DataFormats.FileDrop) == true
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    private void OnFileDragDrop(object? sender, DragEventArgs e)
+    {
+        if (e.Data?.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths) return;
+        if (paths.Length > 1)
+        {
+            ShowFileStatus("Tek seferde bir dosya gönderilebilir.", warn: true);
+            return;
+        }
+        StartSendFile(paths[0]);
+    }
+
+    private void ChooseAndSendFile()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Gönderilecek dosyayı seçin",
+            CheckFileExists = true,
+            Multiselect = false,
+            DereferenceLinks = true,
+        };
+        if (dlg.ShowDialog(this) == DialogResult.OK) StartSendFile(dlg.FileName);
+        _view.Focus();
+    }
+
+    private void StartSendFile(string path)
+    {
+        var session = _session;
+        if (session == null || !CanSendFiles) return;
+        if (_sendingFile)
+        {
+            ShowFileStatus(FileMessage(FileTransferReasons.Busy, ""), warn: true);
+            return;
+        }
+        if (Directory.Exists(path))
+        {
+            ShowFileStatus("Klasör gönderilemez; yalnızca tek bir dosya seçin.", warn: true);
+            return;
+        }
+
+        _sendingFile = true;
+        UpdateFileButton();
+        var name = Path.GetFileName(path);
+        ShowFileStatus($"Hazırlanıyor: {name}", warn: false);
+        _fileProgress.Value = 0;
+        _fileProgress.Visible = true;
+        _fileCancel.Visible = true;
+
+        long lastUi = 0;
+        var progress = new InlineProgress(p =>
+        {
+            // Her 64 KiB'ta bir rapor gelir; arayüz en fazla ~10 kez/sn güncellenir.
+            long now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref lastUi) < 100 && p.Sent < p.Total) return;
+            Interlocked.Exchange(ref lastUi, now);
+            Ui.Post(this, () => OnFileProgress(p));
+        });
+        _ = Task.Run(async () =>
+        {
+            FileTransferResult r;
+            try
+            {
+                r = await session.SendFileAsync(path, progress, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Dosya gönderimi beklenmedik hata", ex);
+                r = FileTransferResult.Fail(name, 0, FileTransferReasons.Io);
+            }
+            // Yalnızca sonuç kodu loglanır; dosya adı/içerik değil.
+            AppLog.Info($"Dosya gönderimi bitti: {(r.Ok ? "ok" : r.Reason)}, boyut={r.Size}");
+            Ui.Post(this, () => OnFileFinished(r));
+        });
+    }
+
+    private void OnFileProgress(FileTransferProgress p)
+    {
+        if (!_sendingFile) return;
+        _fileProgress.Value = p.Total == 0 ? 1000 : (int)Math.Clamp(p.Sent * 1000 / p.Total, 0, 1000);
+        _fileLabel.Text = p.Sent == 0
+            ? $"Hazırlanıyor: {Ui.EscapeMnemonic(p.Name)}"
+            : $"Gönderiliyor: {Ui.EscapeMnemonic(p.Name)} – {FormatBytes(p.Sent)} / {FormatBytes(p.Total)}";
+    }
+
+    private void OnFileFinished(FileTransferResult r)
+    {
+        _sendingFile = false;
+        _fileProgress.Visible = false;
+        _fileCancel.Visible = false;
+        ShowFileStatus(FileMessage(r.Ok ? null : r.Reason, r.Name), warn: !r.Ok);
+        UpdateFileButton();
+    }
+
+    private void ShowFileStatus(string text, bool warn)
+    {
+        _fileLabel.Text = Ui.EscapeMnemonic(text);
+        _fileLabel.ForeColor = warn ? Ui.Danger : SystemColors.ControlText;
+        _fileLabel.Visible = true;
+    }
+
+    internal static string FileMessage(string? reason, string name) => reason switch
+    {
+        null => $"Dosya gönderildi: {name} (karşı tarafın İndirilenler klasörüne)",
+        FileTransferReasons.Rejected => "Karşı taraf dosyayı kabul etmedi.",
+        FileTransferReasons.HashMismatch => "Dosya bozuk ulaştı (doğrulama başarısız) ve karşı tarafta silindi. Yeniden deneyin.",
+        FileTransferReasons.TooLarge => "Dosya çok büyük (en fazla 4 GB).",
+        FileTransferReasons.Io => "Dosya okunamadı ya da karşı tarafta kaydedilemedi (disk dolu olabilir).",
+        FileTransferReasons.Cancelled => "Dosya gönderimi iptal edildi.",
+        FileTransferReasons.NoPermission => "Karşı taraf dosya gönderme izni vermedi.",
+        FileTransferReasons.BadName => "Dosya adı güvenli değil (ör. CON, NUL gibi ayrılmış ad veya özel karakter). Dosyayı yeniden adlandırıp deneyin.",
+        FileTransferReasons.Busy => "Başka bir dosya gönderiliyor; bitmesini bekleyin.",
+        FileTransferReasons.ConnectionLost => "Bağlantı koptu; dosya gönderilemedi.",
+        _ => $"Dosya gönderilemedi ({reason}).",
+    };
+
+    private static string FormatBytes(long b) => b switch
+    {
+        < 1024 => $"{b} B",
+        < 1024 * 1024 => $"{b / 1024.0:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{b / (1024.0 * 1024):0.#} MB",
+        _ => $"{b / (1024.0 * 1024 * 1024):0.##} GB",
+    };
+
+    /// <summary>Raporu hemen (gönderen iş parçacığında) işler; arayüze aktarma çağıranda.</summary>
+    private sealed class InlineProgress(Action<FileTransferProgress> report) : IProgress<FileTransferProgress>
+    {
+        public void Report(FileTransferProgress value) => report(value);
     }
 
     private void ToggleFullscreen()
@@ -529,6 +695,7 @@ internal sealed class ViewerForm : Form
         _view.ReleaseAllLocal();      // tuş bırakmaları kuyruğa girer
         _view.InputEnabled = false;
         _outbox.Writer.TryComplete(); // gönderici kuyruğu boşaltıp CLOSE gönderir, sonra iptal eder
+        _session?.CancelFile();
         if (_session == null) _cts.Cancel(); // hâlâ bağlanıyorsa bağlantıyı iptal et
         StopClipboard();
     }

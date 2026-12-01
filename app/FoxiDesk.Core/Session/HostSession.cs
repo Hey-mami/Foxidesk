@@ -12,7 +12,8 @@ namespace FoxiDesk.Core.Session;
 /// Host tarafında tek bir oturum (docs/protocol.md §4.1): HELLO → onay → CONSENT → SCREEN_INFO → TILES/CURSOR.
 /// Yakalama ayrı bir iş parçacığında çalışır; geri basınç için en fazla <see cref="Timings.MaxUnackedFrames"/>
 /// onaylanmamış TILES karesi tutulur ve beklerken değişen bölgeler <see cref="DirtyTileMap"/>'te birikir.
-/// İzinsiz gelen INPUT_* / CLIPBOARD mesajları yok sayılır.
+/// İzinsiz gelen INPUT_* / CLIPBOARD mesajları yok sayılır; izinsiz FILE_OFFER "no_permission" ile reddedilir
+/// (dosya aktarımı: <see cref="HostFileTransfer"/>).
 /// </summary>
 internal sealed class HostSession
 {
@@ -40,6 +41,7 @@ internal sealed class HostSession
     private int _maxInFlight, _framesSent;
     private string _peerName = "?";
     private Channel<string>? _clipboardOut;
+    private readonly HostFileTransfer _files;
 
     public HostSession(
         PeerConnection conn, SecureChannelResult channel, string sessionId, IHostPlatform platform,
@@ -54,6 +56,7 @@ internal sealed class HostSession
         _busyReject = busyReject;
         _agentToken = agentToken;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(agentToken);
+        _files = new HostFileTransfer(conn, platform.Files, (evt, detail) => Audit(evt, detail: detail));
     }
 
     public Action<SessionInfo>? Started { get; init; }
@@ -182,6 +185,8 @@ internal sealed class HostSession
             bool peerClosed = reader is { IsCompleted: true };
             await _conn.CloseAsync(peerClosed ? null : reason, reader).ConfigureAwait(false);
             reason = CloseReasons.PreferPeer(reason, _peerReason); // okuyucu bitti: viewer CLOSE ile neden bildirdiyse o geçerli
+            // Okuyucu bitti (dosya durumuna artık yalnızca burası dokunur): yarım kalan aktarımın kısmi dosyasını sil.
+            _files.AbortActive(reason);
 
             if (_perms?.Control == true)
             {
@@ -276,7 +281,10 @@ internal sealed class HostSession
                 continue;
             if (f.Type == MessageType.Close)
                 return _peerReason = Messages.DecodeClose(f.Payload);
-            Dispatch(f);
+            if (f.Type is MessageType.FileOffer or MessageType.FileChunk or MessageType.FileDone or MessageType.FileCancel)
+                await _files.HandleAsync(f, _perms).ConfigureAwait(false); // izin denetimi içeride (no_permission)
+            else
+                Dispatch(f);
         }
     }
 
@@ -329,6 +337,9 @@ internal sealed class HostSession
             case MessageType.ScreenInfo:
             case MessageType.Tiles:
             case MessageType.Cursor:
+            case MessageType.FileAccept:
+            case MessageType.FileResult:
+            case MessageType.FileAck:
                 throw new ProtocolException("Viewer'dan beklenmeyen mesaj türü.");
             default:
                 // İleriye dönük uyumluluk: bilinmeyen türler yok sayılır.
