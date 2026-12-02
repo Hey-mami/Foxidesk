@@ -24,6 +24,12 @@ public sealed partial class HostAgent
     /// <summary>Aynı anda en fazla bu kadar TLS el sıkışması (aşan sessizce kapatılır).</summary>
     internal int LanMaxPendingHandshakes { get; init; } = 4;
 
+    /// <summary>Test kancası: şu an kabul edilmiş, TLS el sıkışması süren bağlantı sayısı.</summary>
+    internal int LanPendingHandshakes
+    {
+        get { lock (_lock) return _lanPending; }
+    }
+
     /// <summary>Yerel ağ modunda dinlenen TCP portu (dinlemiyorsa veya relay modunda null).</summary>
     public int? LanPort
     {

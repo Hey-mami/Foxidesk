@@ -383,7 +383,9 @@ public sealed class LanTests
     public async Task Lan_pending_handshake_limit_and_timeout_free_slots()
     {
         // Yalnızca TCP açıp TLS başlatmayan bağlantılar el sıkışma yuvalarını doldurur; zaman aşımı sonrası yuvalar boşalır.
-        await using var h = await LanHarness.StartAsync(FakeConsent.Reject(), maxPending: 2, tlsTimeout: TimeSpan.FromMilliseconds(500));
+        // Zaman aşımı aynı zamanda son (geçerli) bağlantının el sıkışma bütçesidir: 500 ms yüklü runner'da yetmeyebiliyordu.
+        // 2 sn: boşta bekleyenler yine çabuk düşer, bekleme sayaçla yapıldığı için test süresi buna bağlı kalır.
+        await using var h = await LanHarness.StartAsync(FakeConsent.Reject(), maxPending: 2, tlsTimeout: TimeSpan.FromSeconds(2));
         var idle = new List<TcpClient>();
         try
         {
@@ -393,9 +395,11 @@ public sealed class LanTests
                 await c.ConnectAsync(h.Endpoint);
                 idle.Add(c);
             }
-            await Task.Delay(100);
+            // S3-10: sabit beklemeler (100 ms / 800 ms) yerine host'un sayacı beklenir; yük altında kabul ve
+            // 500 ms'lik zaman aşımı gecikebiliyordu (CI'da "Uçtan uca TLS kurulamadı").
+            await Wait.UntilAsync(() => h.Agent.LanPendingHandshakes == 2, "iki boşta bağlantı yuva tuttu");
             await Assert.ThrowsAsync<RelayException>(() => h.ConnectAsync(h.Agent.Id)); // yuva yok → hemen kapatılır
-            await Task.Delay(800); // boşta bekleyenler zaman aşımına uğrar
+            await Wait.UntilAsync(() => h.Agent.LanPendingHandshakes == 0, "boşta bekleyenler zaman aşımına uğradı");
             await using var v = await h.ConnectAsync(h.Agent.Id);
             Assert.Equal(h.Agent.Id, v.TargetId);
         }
