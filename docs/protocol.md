@@ -101,7 +101,7 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 
 | Kod | Ad | Yön | Yük |
 |---|---|---|---|
-| 0x01 | HELLO | ↔ | JSON `{"v":1,"name":"Ali","role":"viewer"\|"host","caps":{"codecs":["jpeg-tiles"],"keyboard":["scancode","unicode"]}}` |
+| 0x01 | HELLO | ↔ | JSON `{"v":1,"name":"Ali","role":"viewer"\|"host","caps":{"codecs":["h264","jpeg-tiles"],"keyboard":["scancode","unicode"]}}` — `codecs` tercih sırasıyla (bkz. §4.3); `jpeg-tiles` her zaman listede |
 | 0x02 | CONSENT | H→V | JSON `{"accepted":true,"perms":{"view":true,"control":true,"clipboard":false,"file":false},"reason":null}` (`file` eksikse false) |
 | 0x10 | SCREEN_INFO | H→V | JSON `{"monitors":[{"index":0,"name":"DISPLAY1","x":0,"y":0,"w":1920,"h":1080,"primary":true}],"active":0}` |
 | 0x11 | TILES | H→V | ikili: `u32 frameNo, u16 screenW, u16 screenH, u16 count`, sonra her karo: `u16 x, u16 y, u16 w, u16 h, u32 len, len bayt JPEG`. JPEG Huffman temel/genişletilmiş/aşamalı (SOF0/1/2) olmalı ve SOF'taki boyut karonun `w×h` değerine **eşit** olmalı; değilse viewer protokol ihlali sayıp kapatır |
@@ -109,6 +109,9 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x13 | ACK | V→H | `u32 frameNo` |
 | 0x14 | SELECT_MONITOR | V→H | JSON `{"index":1}` |
 | 0x15 | REFRESH | V→H | boş — host bir sonraki karede tüm ekranı gönderir |
+| 0x16 | VIDEO_CONFIG | H→V | JSON `{"codec":"h264","width":1920,"height":1080,"profile":"main","bitrate":4000000,"hw":true}` — video akışı (yeniden) başlıyor. `codec` viewer'ın ilan ettiği bir video kodeği, `width`/`height` 1..16384 (ekran boyutu; çözülen kare buna kırpılır), `profile` `baseline`\|`main`\|`high`, `bitrate` 1..10⁹ (bilgi), `hw` isteğe bağlı (yalnızca gösterim). Aksi → protokol ihlali |
+| 0x17 | VIDEO_FRAME | H→V | ikili: `u32 frameNo, u8 flags (bit0 = anahtar kare; diğer bitler 0), u32 len, len bayt Annex-B NAL` — `len` ≥ 1 ve yükün kalanına **eşit** (en fazla 8 MiB − 9). VIDEO_CONFIG'ten önce gelirse protokol ihlali. `frameNo` TILES ile ortak sayaçtır; ACK (0x13) ile onaylanır |
+| 0x18 | KEYFRAME_REQ | V→H | boş — çözücü hatası/yenileme: host bir sonraki video karesini anahtar kare kodlar (en fazla ~500 ms'de bir karşılanır). Video yoksa yok sayılır |
 | 0x20 | INPUT_KEY | V→H | `u16 scancode, u8 flags` (bit0 = bırakma, bit1 = extended) |
 | 0x21 | INPUT_MOUSE | V→H | `u8 kind (0 hareket,1 bas,2 bırak,3 tekerlek,4 yatay tekerlek), u8 button (0 sol,1 sağ,2 orta,3 X1,4 X2), u16 x, u16 y, i16 delta` — x,y seçili monitöre göre 0..65535 normalize |
 | 0x22 | INPUT_TEXT | V→H | UTF-8 metin (en fazla 4 KiB) |
@@ -135,10 +138,28 @@ V: HELLO →            ← H: HELLO
                       ← H: TILES (frameNo=1, tüm ekran) / CURSOR ...
 V: ACK(1) →           ← H: TILES(2) ...
 ```
-- **Geri basınç:** Host, en fazla **2** onaylanmamış TILES karesi tutar. Beklerken değişen bölgeleri biriktirir; onay gelince birikimi tek karede gönderir.
+- **Geri basınç:** Host, en fazla **2** onaylanmamış kare (TILES veya VIDEO_FRAME) tutar. Beklerken değişen bölgeleri biriktirir; onay gelince birikimi tek karede gönderir (videoda: ara kareler hiç kodlanmaz, en yeni ekran kodlanır — P-kare zinciri kopmaz; ≥ 1 sn takılmadan sonra ilk kare anahtar karedir).
 - Viewer izinsiz mesaj gönderirse (control=false iken INPUT_*, clipboard=false iken CLIPBOARD) host mesajı **yok sayar**.
 - Herhangi bir ayrıştırma hatası → bağlantı kapatılır.
 - Taraflardan biri 30 sn boyunca hiçbir çerçeve almazsa kapatır (PING her 10 sn).
+
+### 4.3 Video (Faz 7, H.264)
+
+```
+V: HELLO caps.codecs=["h264","jpeg-tiles"] →    ← H: HELLO caps.codecs=["h264","jpeg-tiles"]
+                      ← H: CONSENT, SCREEN_INFO
+                      ← H: VIDEO_CONFIG {codec:"h264",width,height,...}
+                      ← H: VIDEO_FRAME(1, anahtar kare) / CURSOR ...
+V: ACK(1) →           ← H: VIDEO_FRAME(2) ...
+                      (ekran ~1 sn değişmez) ← H: TILES(n) — yüksek kaliteli JPEG, videonun üstüne
+V: KEYFRAME_REQ →     ← H: VIDEO_FRAME(m, anahtar kare)
+```
+- **Pazarlık:** viewer kodekleri tercih sırasıyla ilan eder; host listedeki **ilk desteklediği** kodeği seçer. `jpeg-tiles` her iki tarafta zorunlu yedektir (viewer listesinde yoksa host `unsupported` ile reddeder). Eski viewer (`["jpeg-tiles"]`) ve eski host (VIDEO_* göndermez) değişmeden çalışır. Bilinmeyen kodek adları yok sayılır.
+- **Akış:** host ilk karede ve her çözünürlük/kodlayıcı değişiminde VIDEO_CONFIG gönderir; ardından gelen ilk VIDEO_FRAME anahtar karedir (SPS/PPS içerir). Monitör değişince anahtar kare. Kodlayıcı açılamaz/bozulursa host oturumu kapatmadan `jpeg-tiles`'a düşer ve bir sonraki TILES'ta **tüm ekranı** gönderir.
+- **Hibrit netlik:** ekran ~1 sn değişmezse host, video ile gönderdiği bölgeleri yüksek kaliteli JPEG TILES olarak (≤ ~512 KiB'lık mesajlarla) yeniden gönderir. Viewer bu karoları videonun üstüne çizer ve sonraki video karelerinde, video o karoda gerçekten değişmedikçe (piksel farkı eşiği) korur.
+- **Uyarlanabilir kalite (host, AIMD):** ACK gecikmesi − taban gecikme − karenin kendi aktarım süresi > 150 ms veya 1 sn ACK yoksa: bit hızı ÷2 (≥ 1 Mbit/sn), fps ×⅔ (≥ 5), JPEG kalitesi −10 (≥ 40). Aksi hâlde kareler akarken saniyede +1 Mbit/sn (≤ 20), +5 fps (≤ 30), +5 kalite (≤ 85). Taban: son 10 sn'deki en küçük ACK gecikmesi / PING RTT.
+- **RTT:** PING yükü gönderenin zaman damgasıdır; PONG gelince süre gönderenin tekdüze saatiyle ölçülür. Viewer RTT ölçümü için ~2 sn'de bir PING gönderir (sessizlik kuralı değişmez).
+- **Güvenlik:** VIDEO_FRAME baytları çözücüye gitmeden önce boyut/biçim denetlenir; çözücü hatası oturumu düşürmez, viewer KEYFRAME_REQ gönderir. Relay video içeriğini görmez (iç TLS).
 
 ### 4.2 Dosya aktarımı (v1: yalnızca viewer → host)
 

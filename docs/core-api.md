@@ -37,7 +37,14 @@ public static class ViewerConnector
     public static Task<ViewerSession> ConnectAsync(
         RelayEndpoint relay, IDeviceIdentity identity, string targetId, string localName,
         IKnownHosts knownHosts, CancellationToken ct);
+    // Faz 7: kodek listesiyle (ör. new ViewerOptions { Codecs = ["h264","jpeg-tiles"] }); ConnectLanAsync için de aynı aşırı yükleme.
+    public static Task<ViewerSession> ConnectAsync(..., IKnownHosts knownHosts, ViewerOptions options, CancellationToken ct);
 }
+
+// Faz 7 (S4-1)
+public sealed record ViewerOptions { public IReadOnlyList<string> Codecs { get; init; } = ["jpeg-tiles"]; }
+public sealed record VideoStreamConfig(string Codec, int Width, int Height, string Profile, int BitrateBps, bool Hardware);
+public sealed record VideoFrameUpdate(uint FrameNo, bool Keyframe, byte[] Data);   // Data: Annex-B
 
 public sealed record TileUpdate(uint FrameNo, int ScreenWidth, int ScreenHeight,
                                 IReadOnlyList<(PixelRect Rect, byte[] Jpeg)> Tiles);
@@ -55,6 +62,16 @@ public sealed class ViewerSession : IAsyncDisposable
     public event Action<CursorState>? CursorReceived;
     public event Action<string>? ClipboardReceived;
     public event Action<string>? Closed;              // neden
+    // Faz 7: video. VideoFrameReceived işleyicisi okuma iş parçacığında çözer; ACK işleyici dönünce gider.
+    public IReadOnlyList<string> LocalCodecs { get; }  // HELLO'da ilan edilen
+    public IReadOnlyList<string> PeerCodecs { get; }   // host'un ilan ettiği
+    public VideoStreamConfig? VideoConfig { get; }
+    public string Codec { get; }                       // "h264" | "jpeg-tiles"
+    public TimeSpan? RoundTripTime { get; }            // PING/PONG, yumuşatılmış
+    public event Action<TimeSpan>? RoundTripMeasured;
+    public event Action<VideoStreamConfig>? VideoConfigReceived;
+    public event Action<VideoFrameUpdate>? VideoFrameReceived;
+    public ValueTask RequestKeyframeAsync();           // KEYFRAME_REQ (video yoksa etkisiz)
     public Task RunAsync(CancellationToken ct);       // okuma döngüsü; bağlantı kapanınca biter
     public ValueTask SendKeyAsync(ushort scanCode, bool up, bool extended);
     public ValueTask SendTextAsync(string text);
@@ -102,6 +119,17 @@ public static class RelayErrorCodes
 //   IFileSink { Stream Data; string Commit(); void Abort(); }    (Data.Length > 0 = devam ofseti)
 // Denetim logu olayları: "file_received" (Detail "size=N;name=AD"), "file_rejected" (Detail "reason=KOD;size=N;name=AD"
 // — güvenli olmayan ad yazılmaz, yerine "#" + SHA-256 ilk 16 hex). Dosya içeriği asla.
+
+// Faz 7 platform sözleşmesi (Platform/VideoContracts.cs):
+//   VideoCodecs.H264 = "h264", VideoCodecs.JpegTiles = "jpeg-tiles"
+//   IHostPlatform.Video : IVideoEncoderFactory?   (varsayılan arayüz üyesi → null = yalnızca JPEG)
+//   IVideoEncoderFactory { Codecs; IVideoEncoder Create(codec, VideoEncoderSettings) }   — VideoCodecException
+//   IVideoEncoder { Codec, IsHardware, Profile, Width, Height, BitrateBps; SetBitrate(int); EncodedVideo? Encode(bgra, stride, forceKeyframe) }
+//   IVideoDecoderFactory { Codecs; IVideoDecoder Create(codec, width, height) }
+//   IVideoDecoder { IsHardware; DecodedVideo? Decode(annexB, keyframe) }   — hata: VideoCodecException
+//   Nv12Converter (Core.Screen): BGRA <-> NV12, BT.709 sınırlı aralık (iki uç aynı sınıfı kullanır)
+// Windows uygulamaları: FoxiDesk.Windows.Encode.MfVideoEncoderFactory, FoxiDesk.Windows.Decode.MfVideoDecoderFactory
+// (FOXIDESK_VIDEO=jpeg → H.264 kapalı, =software → yalnızca yazılım kodlayıcı).
 
 // Kalıcı dosya tabanlı uygulamalar
 public sealed class FileKnownHosts : IKnownHosts { public FileKnownHosts(string path); }
