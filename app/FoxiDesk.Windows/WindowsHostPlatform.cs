@@ -1,6 +1,7 @@
 using FoxiDesk.Core.Platform;
 using FoxiDesk.Windows.Capture;
 using FoxiDesk.Windows.Clipboard;
+using FoxiDesk.Windows.Encode;
 using FoxiDesk.Windows.Files;
 using FoxiDesk.Windows.Imaging;
 using FoxiDesk.Windows.Input;
@@ -32,6 +33,8 @@ public sealed class WindowsHostPlatform : IHostPlatform, IDisposable
     /// <summary>Gelen dosyalar: İndirilenler\&lt;Ürün&gt; (S3-2). Arayüz <see cref="DownloadsFileReceiver.FileSaved"/>'e abone olur.</summary>
     public DownloadsFileReceiver Downloads { get; } = new();
     public IFileReceiver? Files => Downloads;
+    /// <summary>Faz 7: Media Foundation H.264 (donanım, yoksa yazılım). Viewer istemezse/yoksa JPEG karolar.</summary>
+    public IVideoEncoderFactory? Video => OperatingSystem.IsWindowsVersionAtLeast(8) ? MfVideoEncoderFactory.Shared : null;
 
     public IScreenCapturer CreateCapturer() => ScreenCapturerFactory.Create();
 
