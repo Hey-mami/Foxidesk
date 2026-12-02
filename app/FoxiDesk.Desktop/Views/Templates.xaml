@@ -32,17 +32,31 @@
         </StackPanel>
         <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}"/>
       </StackPanel>
-      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
-                  Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={x:Static c:VisibleIf.Instance}}">
-        <Button Style="{StaticResource Button.Secondary}" Content="Bağlan" MinHeight="28" Padding="12,0" FontSize="13"
-                Command="{Binding DataContext.ConnectRecentCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
-        <Button Style="{StaticResource Button.Icon}" Width="30" Height="30" Margin="4,0,0,0" ToolTip="ID'yi kopyala" AutomationProperties.Name="ID'yi kopyala"
-                Command="{Binding DataContext.CopyRecentIdCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}">
-          <c:Icon Data="{StaticResource Icon.copy}" Width="15" Height="15"/>
-        </Button>
-        <Button Style="{StaticResource Button.Icon}" Width="30" Height="30" ToolTip="Listeden kaldır" AutomationProperties.Name="Listeden kaldır"
-                Command="{Binding DataContext.RemoveRecentCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}">
-          <c:Icon Data="{StaticResource Icon.trash}" Width="15" Height="15"/>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Style="{StaticResource Button.Secondary}" Content="Bağlan" MinHeight="28" Height="28" Padding="12,0" FontSize="13" Margin="0,0,4,0"
+                Command="{Binding DataContext.ConnectRecentCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={x:Static c:VisibleIf.Instance}}"/>
+        <!-- "⋯" (§4.9): Yeniden adlandır · ID'yi kopyala · Listeden kaldır. Menü ağaç dışında: komutlar Tag (MainViewModel) üzerinden. -->
+        <Button Style="{StaticResource Button.Icon}" Width="30" Height="30" ToolTip="Diğer işlemler" AutomationProperties.Name="Diğer işlemler"
+                c:MenuButton.OpensMenu="True" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
+          <c:Icon Data="{StaticResource Icon.more}" Width="17" Height="17"/>
+          <Button.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="Yeniden adlandır…" CommandParameter="{Binding}"
+                        Command="{Binding PlacementTarget.Tag.RenameRecentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <MenuItem.Icon><c:Icon Data="{StaticResource Icon.pen}" Width="15" Height="15"/></MenuItem.Icon>
+              </MenuItem>
+              <MenuItem Header="ID'yi kopyala" CommandParameter="{Binding}"
+                        Command="{Binding PlacementTarget.Tag.CopyRecentIdCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <MenuItem.Icon><c:Icon Data="{StaticResource Icon.copy}" Width="15" Height="15"/></MenuItem.Icon>
+              </MenuItem>
+              <Separator/>
+              <MenuItem Header="Listeden kaldır" CommandParameter="{Binding}"
+                        Command="{Binding PlacementTarget.Tag.RemoveRecentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <MenuItem.Icon><c:Icon Data="{StaticResource Icon.trash}" Width="15" Height="15"/></MenuItem.Icon>
+              </MenuItem>
+            </ContextMenu>
+          </Button.ContextMenu>
         </Button>
       </StackPanel>
     </Grid>
@@ -107,6 +121,24 @@
         <Button Style="{StaticResource Button.Secondary}" Content="{Binding SecondaryText}" Command="{Binding Secondary}" Margin="0,0,8,0"
                 Visibility="{Binding SecondaryText, Converter={x:Static c:VisibleIf.Instance}}"/>
         <Button Style="{StaticResource Button.Primary}" Content="{Binding PrimaryText}" Command="{Binding Primary}" IsDefault="True" MinWidth="90"/>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- Yeniden adlandır (§4.9): etiket yalnızca bu bilgisayarda; ad karşı taraftan gelmez (W-5: yalnızca TextBlock/TextBox). -->
+  <DataTemplate DataType="{x:Type v:RenameSheetViewModel}">
+    <StackPanel Width="420" Margin="24,22,24,20">
+      <TextBlock Text="Yeniden adlandır" Style="{StaticResource Text.Panel}" FontWeight="SemiBold"/>
+      <TextBlock Style="{StaticResource Text.Callout}" Foreground="{DynamicResource Brush.Text2}" Margin="0,4,0,0">
+        <Run Text="{Binding IdText, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}"/><Run Text=" için kendi adınızı yazın. Bu ad yalnızca bu bilgisayarda saklanır."/>
+      </TextBlock>
+      <TextBox Style="{StaticResource TextBox.Default}" Margin="0,14,0,0" MaxLength="60"
+               Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" c:Field.Placeholder="Ör. Muhasebe bilgisayarı"
+               AutomationProperties.Name="Cihazın adı"/>
+      <TextBlock Text="{Binding Hint}" Style="{StaticResource Text.Hint}" Margin="2,6,0,0"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+        <Button Style="{StaticResource Button.Secondary}" Content="Vazgeç" Command="{Binding CancelCommand}" Margin="0,0,8,0"/>
+        <Button Style="{StaticResource Button.Primary}" Content="Kaydet" Command="{Binding SaveCommand}" IsDefault="True" MinWidth="90"/>
       </StackPanel>
     </StackPanel>
   </DataTemplate>

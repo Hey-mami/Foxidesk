@@ -38,8 +38,26 @@ public partial class MainWindow : Window
     /// <summary>Sheet açılınca odak varsayılan (renkli) düğmede.</summary>
     private void FocusSheetDefault()
     {
+        // Metin alanı olan sheet'te (Yeniden adlandır) odak alanda; diğerlerinde varsayılan (renkli) düğmede.
+        if (FindChild<TextBox>(SheetLayer) is { } box)
+        {
+            Keyboard.Focus(box);
+            box.SelectAll();
+            return;
+        }
         var target = FindDefault(SheetLayer);
         if (target != null) Keyboard.Focus(target);
+    }
+
+    private static T? FindChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T t) return t;
+            if (FindChild<T>(child) is { } found) return found;
+        }
+        return null;
     }
 
     private static Button? FindDefault(DependencyObject root)
@@ -64,6 +82,7 @@ public partial class MainWindow : Window
                 {
                     MessageSheetViewModel m => m.Cancel,
                     KeyChangedViewModel k => k.CancelCommand,
+                    RenameSheetViewModel r => r.CancelCommand,
                     _ => null,
                 };
                 cancel?.Execute(null);

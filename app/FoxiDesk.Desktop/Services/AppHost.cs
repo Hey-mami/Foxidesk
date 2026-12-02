@@ -664,6 +664,19 @@ public sealed class AppHost : IMainActions, IDisposable
         RefreshRecent();
     }
 
+    public void RenameRecent(RecentItem item)
+    {
+        var d = item.Device;
+        _vm.Sheet = new RenameSheetViewModel(UiText.FormatId(d.Id), d.Label, UiText.PeerNameOrNull(d.Name) ?? "", label =>
+        {
+            _vm.Sheet = null;
+            if (label == null) return;
+            d.Label = label;
+            _settings.Save();
+            RefreshRecent();
+        });
+    }
+
     public void CopyRecentId(RecentItem item) => TrySetClipboard(UiText.FormatId(item.Device.Id));
 
     // ───────────────────────────── Ayarlar ─────────────────────────────

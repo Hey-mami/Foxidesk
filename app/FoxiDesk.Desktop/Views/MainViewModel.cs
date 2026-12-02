@@ -9,7 +9,7 @@ namespace FoxiDesk.Desktop.Views;
 public enum MainPage { Host, Connect, Devices, Settings }
 
 /// <summary>"Bu bilgisayar" kartının durumu (§5.2 Sayfa A).</summary>
-public enum HostState { Starting, Ready, Reconnecting, Error, ConsentPending, InSession, Cooldown, NeedsSetup }
+public enum HostState { Starting, Ready, Reconnecting, Error, ConsentPending, InSession, Cooldown, NeedsSetup, NoNetwork }
 
 /// <summary>Ana pencerenin eylemleri (bileşim kökü uygular; ekran görüntüsü modunda yoktur).</summary>
 public interface IMainActions
@@ -25,6 +25,7 @@ public interface IMainActions
     void DismissFirewallHint();
     void ShowUpdateDetails();
     void RemoveRecent(RecentItem item);
+    void RenameRecent(RecentItem item);
     void CopyRecentId(RecentItem item);
     void SaveSettings(SettingsViewModel settings);
     void PreviewAppearance(ThemeChoice theme, AccentChoice accent);
@@ -87,6 +88,7 @@ public sealed class MainViewModel : ObservableObject
     private string? _targetError;
     private bool _isScanning = true;
     private ErrorText? _discoveryError;
+    private ErrorText? _hostWarning;
     private ErrorText? _connectError;
     private bool _updateVisible;
     private bool _updateMandatory;
@@ -127,6 +129,10 @@ public sealed class MainViewModel : ObservableObject
         CopyRecentIdCommand = new RelayCommand(p =>
         {
             if (p is RecentItem r) Actions?.CopyRecentId(r);
+        });
+        RenameRecentCommand = new RelayCommand(p =>
+        {
+            if (p is RecentItem r) Actions?.RenameRecent(r);
         });
         RefreshDevicesCommand = new RelayCommand(() => Actions?.RefreshDevices());
         DismissFirewallHintCommand = new RelayCommand(() => Actions?.DismissFirewallHint());
@@ -277,7 +283,7 @@ public sealed class MainViewModel : ObservableObject
     public bool InSession => Session != null;
 
     /// <summary>ID soluk mu (bağlanılıyor / yeniden bağlanılıyor / hata).</summary>
-    public bool IdDim => HostState is HostState.Starting or HostState.Reconnecting or HostState.Error or HostState.NeedsSetup;
+    public bool IdDim => HostState is HostState.Starting or HostState.Reconnecting or HostState.Error or HostState.NeedsSetup or HostState.NoNetwork;
 
     public PillKind PillKind => HostState switch
     {
@@ -286,7 +292,7 @@ public sealed class MainViewModel : ObservableObject
         HostState.Error => PillKind.Danger,
         HostState.ConsentPending => PillKind.Accent,
         HostState.InSession => PillKind.Danger,
-        HostState.Cooldown or HostState.NeedsSetup => PillKind.Warning,
+        HostState.Cooldown or HostState.NeedsSetup or HostState.NoNetwork => PillKind.Warning,
         _ => PillKind.Neutral,
     };
 
@@ -300,6 +306,7 @@ public sealed class MainViewModel : ObservableObject
         HostState.InSession => "Bağlı",
         HostState.Cooldown => "Yeni istekler durduruldu",
         HostState.NeedsSetup => "Kurulum gerekli",
+        HostState.NoNetwork => "Ağ bağlantısı yok",
         _ => "",
     };
 
@@ -311,6 +318,7 @@ public sealed class MainViewModel : ObservableObject
         HostState.Error => "Arka planda yeniden deneniyor…",
         HostState.ConsentPending => "Ekranınızda bir onay penceresi açıldı. Karar verene kadar kimse bağlanamaz.",
         HostState.NeedsSetup => "Sunucu bilgileri girilmemiş. Ayarlar > Bağlantı'dan sunucuyu ayarlayın.",
+        HostState.NoNetwork => "Bir Wi-Fi veya kablolu ağa bağlanın. Bağlanınca otomatik devam eder.",
         _ => "Destek almak için bu numarayı destek veren kişiye söyleyin.",
     };
 
@@ -346,6 +354,16 @@ public sealed class MainViewModel : ObservableObject
     {
         get => _notice;
         set => Set(ref _notice, value);
+    }
+
+    /// <summary>
+    /// Bu bilgisayar kartındaki engellemeyen uyarı (ör. UDP 45100 başka programda: otomatik bulma kapalı); null = yok.
+    /// Bağlantı kabul etme sürer; yalnızca bulunabilirlik etkilenir.
+    /// </summary>
+    public ErrorText? HostWarning
+    {
+        get => _hostWarning;
+        set => Set(ref _hostWarning, value);
     }
 
     public bool ShowFirewallHint
@@ -476,6 +494,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ConnectRecentCommand { get; }
     public RelayCommand RemoveRecentCommand { get; }
     public RelayCommand CopyRecentIdCommand { get; }
+    public RelayCommand RenameRecentCommand { get; }
 
     // ───────────── Güncelleme kutusu ─────────────
     public bool UpdateVisible

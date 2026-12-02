@@ -173,3 +173,32 @@ public sealed class SecurityNotice : Control
     /// <summary>Şablonun bağlandığı değer: her zaman <see cref="Text"/> (zorlama geri çağrısı).</summary>
     public string Message => (string)GetValue(MessageProperty);
 }
+
+/// <summary>
+/// "⋯" menü düğmesi (§4.9): tıklanınca kendi <see cref="FrameworkElement.ContextMenu"/>'sünü düğmenin altında açar.
+/// Menü görsel ağaçta olmadığından komutlar <c>PlacementTarget.Tag</c> üzerinden bağlanır.
+/// </summary>
+public static class MenuButton
+{
+    public static readonly DependencyProperty OpensMenuProperty =
+        DependencyProperty.RegisterAttached("OpensMenu", typeof(bool), typeof(MenuButton), new PropertyMetadata(false, OnChanged));
+
+    public static bool GetOpensMenu(DependencyObject o) => (bool)o.GetValue(OpensMenuProperty);
+    public static void SetOpensMenu(DependencyObject o, bool v) => o.SetValue(OpensMenuProperty, v);
+
+    private static void OnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not System.Windows.Controls.Primitives.ButtonBase b) return;
+        if ((bool)e.NewValue) b.Click += OnClick;
+        else b.Click -= OnClick;
+    }
+
+    private static void OnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement b || b.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = b;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+}

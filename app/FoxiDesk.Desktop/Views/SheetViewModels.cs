@@ -89,3 +89,71 @@ public sealed class KeyChangedViewModel : ObservableObject
         return list;
     }
 }
+
+/// <summary>
+/// Kayıtlı cihazı yeniden adlandırma sheet'i (§4.9, §5.2 Sayfa C): kullanıcının kendi etiketi, yalnızca bu bilgisayarda
+/// saklanır (ağa gitmez). Boş etiket = karşı tarafın bildirdiği ada (yoksa ID'ye) dönüş. Kaydet varsayılan (Enter), Esc = Vazgeç.
+/// </summary>
+public sealed class RenameSheetViewModel : ObservableObject
+{
+    public const int MaxLength = 60;
+
+    private readonly Action<string?> _done;
+    private string _name;
+    private bool _finished;
+
+    /// <param name="done">Kaydet: normalleştirilmiş etiket ("" = etiketi kaldır); Vazgeç: null.</param>
+    public RenameSheetViewModel(string idText, string currentLabel, string reportedName, Action<string?> done)
+    {
+        _done = done;
+        IdText = idText;
+        _name = currentLabel;
+        Hint = reportedName.Length > 0
+            ? $"Boş bırakırsanız karşı tarafın bildirdiği ad gösterilir: {reportedName}"
+            : "Boş bırakırsanız ID gösterilir.";
+        SaveCommand = new RelayCommand(() => Finish(Normalize(Name)));
+        CancelCommand = new RelayCommand(() => Finish(null));
+    }
+
+    public string IdText { get; }
+    public string Hint { get; }
+
+    public string Name
+    {
+        get => _name;
+        set => Set(ref _name, value);
+    }
+
+    public RelayCommand SaveCommand { get; }
+    public RelayCommand CancelCommand { get; }
+
+    /// <summary>Kırpar, denetim karakterlerini boşluğa çevirir, art arda boşlukları teke indirir, <see cref="MaxLength"/>'te keser.</summary>
+    public static string Normalize(string? text)
+    {
+        var sb = new System.Text.StringBuilder();
+        var space = false;
+        foreach (var c in (text ?? "").Trim())
+        {
+            var ch = char.IsControl(c) || char.IsWhiteSpace(c) ? ' ' : c;
+            if (ch == ' ')
+            {
+                if (space) continue;
+                space = true;
+            }
+            else
+            {
+                space = false;
+            }
+            sb.Append(ch);
+        }
+        var r = sb.ToString().Trim();
+        return r.Length > MaxLength ? r[..MaxLength].TrimEnd() : r;
+    }
+
+    private void Finish(string? result)
+    {
+        if (_finished) return;
+        _finished = true;
+        _done(result);
+    }
+}
