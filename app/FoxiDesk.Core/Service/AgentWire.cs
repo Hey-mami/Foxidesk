@@ -8,19 +8,34 @@ using FoxiDesk.Core.Protocol;
 
 namespace FoxiDesk.Core.Service;
 
-// S4-2: servis (oturum 0, SYSTEM) ↔ oturum ajanı (kullanıcının konsol oturumunda, SYSTEM) arasındaki adlandırılmış
-// kanal (named pipe) protokolü. Ağ protokolünden ayrıdır; yalnızca bu makinede, ACL'i yalnızca SYSTEM'e izin veren
-// bir kanalda konuşulur. Yine de iki taraf da gelen her mesajı doğrular (PLAN.md §5 kural 9).
+// S4-2/S4-4: servis (oturum 0, SYSTEM) ↔ kullanıcının konsol oturumundaki iki yardımcı süreç arasındaki adlandırılmış
+// kanal (named pipe) protokolü. Ağ protokolünden ayrıdır; yalnızca bu makinede konuşulur. İki rol vardır (S4-4, en az yetki):
+//   • yakalama (capture): SYSTEM, arayüzsüz (FoxiDesk.Service.exe --session-capture): ekran yakalama + girdi.
+//     Kanal ACL'i yalnızca SYSTEM.
+//   • arayüz (ui): oturum açmış KULLANICI (FoxiDesk.exe --session-ui): onay paneli, bant, bildirim alanı, pano.
+//     Kanal ACL'i SYSTEM + yalnızca o kullanıcının SID'i.
+// Her rol yalnızca kendi mesajlarını gönderip alabilir; aykırı tür → kanal kapanır. İki taraf da gelen her mesajı
+// doğrular (PLAN.md §5 kural 9).
 //
 // Çerçeve: [u32 BE uzunluk][u8 tip][u32 BE sıra][yük]; uzunluk = 5 + len(yük).
 // İstek/yanıt: yanıt isteğin sıra numarasını taşır. Bildirimlerde sıra = 0.
 
+/// <summary>S4-4: servise bağlanan yardımcı sürecin rolü.</summary>
+public enum AgentRole
+{
+    /// <summary>SYSTEM, arayüzsüz: yakalama + girdi (giriş masaüstünü izler; oturum açma ekranı ve UAC dahil).</summary>
+    Capture = 1,
+    /// <summary>Oturum açmış kullanıcı: onay paneli, bant, bildirim alanı simgesi, pano.</summary>
+    Ui = 2,
+}
+
 internal enum AgentMessage : byte
 {
-    /// <summary>A→S (ilk mesaj): JSON {v, pid, session}.</summary>
+    /// <summary>A→S (ilk mesaj): JSON {v, pid, session, role}.</summary>
     Hello = 0x01,
     /// <summary>S→A: JSON {v}.</summary>
     Welcome = 0x02,
+    // ── Yakalama rolü ──
     /// <summary>S→A istek (boş) → <see cref="Monitors"/>.</summary>
     GetMonitors = 0x10,
     /// <summary>A→S yanıt: SCREEN_INFO JSON'u (monitörler + seçili).</summary>
@@ -42,6 +57,7 @@ internal enum AgentMessage : byte
     /// <summary>S→A bildirim: UTF-8 metin (≤ 4 KiB).</summary>
     Text = 0x22,
     ReleaseAll = 0x23,
+    // ── Arayüz rolü ──
     /// <summary>S→A bildirim: UTF-8 (≤ 1 MiB).</summary>
     ClipboardSet = 0x30,
     /// <summary>A→S bildirim: yerel pano değişti, UTF-8 (≤ 1 MiB).</summary>
@@ -68,7 +84,8 @@ internal readonly record struct AgentFrame(AgentMessage Type, uint Seq, byte[] P
 
 internal static class AgentLimits
 {
-    public const int Version = 1;
+    /// <summary>2: HELLO'da rol (S4-4).</summary>
+    public const int Version = 2;
     public const int HeaderBytes = 9;
     /// <summary>En büyük ekran kenarı (piksel) — 8K.</summary>
     public const int MaxScreenEdge = 8192;
@@ -101,9 +118,18 @@ internal sealed class AgentChannel : IAsyncDisposable
     private uint _seq;
     private int _disposed;
 
-    public AgentChannel(Stream stream)
+    private readonly Func<AgentMessage, bool> _accept;
+    private readonly bool _allowFrames;
+
+    /// <param name="accept">Karşı taraftan kabul edilen mesaj türleri (rol kuralı, S4-4). Diğer her tür, yükü okunmadan
+    ///   protokol ihlalidir.</param>
+    /// <param name="allowFrames">Büyük kare yanıtları (<see cref="AgentMessage.Frame"/>, en fazla 8K BGRA) kabul edilsin mi.
+    ///   Yalnızca servisin SYSTEM yakalama kanalında true; kullanıcı kanalında en fazla <see cref="AgentLimits.MaxControlPayload"/>.</param>
+    public AgentChannel(Stream stream, Func<AgentMessage, bool> accept, bool allowFrames = false)
     {
         _stream = stream;
+        _accept = accept;
+        _allowFrames = allowFrames;
         _writer = Task.Run(WriteLoopAsync);
     }
 
@@ -132,7 +158,9 @@ internal sealed class AgentChannel : IAsyncDisposable
                     throw new AgentProtocolException("Geçersiz kanal çerçeve uzunluğu.");
                 var type = (AgentMessage)header[4];
                 uint seq = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(5));
-                if (type != AgentMessage.Frame && len - 5 > AgentLimits.MaxControlPayload)
+                if (!_accept(type))
+                    throw new AgentProtocolException("Bu kanalda beklenmeyen mesaj türü.");
+                if (!(_allowFrames && type == AgentMessage.Frame) && len - 5 > AgentLimits.MaxControlPayload)
                     throw new AgentProtocolException("Kanal mesajı çok büyük.");
                 var payload = len == 5 ? [] : new byte[len - 5];
                 if (payload.Length > 0)
@@ -276,6 +304,7 @@ internal sealed class AgentHelloDto
     public int? V { get; set; }
     public int? Pid { get; set; }
     public int? Session { get; set; }
+    public string? Role { get; set; }
 }
 
 internal sealed class AgentErrorDto
@@ -340,17 +369,57 @@ internal static class AgentCodec
         }
     }
 
-    public static byte[] EncodeHello(int pid, int session) =>
-        JsonSerializer.SerializeToUtf8Bytes(new AgentHelloDto { V = AgentLimits.Version, Pid = pid, Session = session },
+    public static byte[] EncodeHello(int pid, int session, AgentRole role) =>
+        JsonSerializer.SerializeToUtf8Bytes(new AgentHelloDto { V = AgentLimits.Version, Pid = pid, Session = session, Role = RoleName(role) },
             AgentJsonContext.Default.AgentHelloDto);
 
-    public static (int Pid, int Session) DecodeHello(ReadOnlySpan<byte> p)
+    public static (int Pid, int Session, AgentRole Role) DecodeHello(ReadOnlySpan<byte> p)
     {
         var d = Parse(p, AgentJsonContext.Default.AgentHelloDto);
         if (d.V != AgentLimits.Version || d.Pid is not int pid || pid <= 0 || d.Session is not int s || s < 0)
             throw new AgentProtocolException("Geçersiz ajan HELLO.");
-        return (pid, s);
+        AgentRole role = d.Role switch
+        {
+            "capture" => AgentRole.Capture,
+            "ui" => AgentRole.Ui,
+            _ => throw new AgentProtocolException("Geçersiz ajan rolü."),
+        };
+        return (pid, s, role);
     }
+
+    public static string RoleName(AgentRole role) => role switch
+    {
+        AgentRole.Capture => "capture",
+        AgentRole.Ui => "ui",
+        _ => throw new ArgumentOutOfRangeException(nameof(role)),
+    };
+
+    /// <summary>Servis → <paramref name="role"/> yönünde gönderilebilen istek/bildirimler (yanıtlar hariç).</summary>
+    public static bool ServiceMaySend(AgentRole role, AgentMessage type) => role switch
+    {
+        AgentRole.Capture => type is AgentMessage.GetMonitors or AgentMessage.SelectMonitor or AgentMessage.CaptureOpen
+            or AgentMessage.CaptureClose or AgentMessage.CaptureNext or AgentMessage.Key or AgentMessage.Mouse
+            or AgentMessage.Text or AgentMessage.ReleaseAll,
+        AgentRole.Ui => type is AgentMessage.ClipboardSet or AgentMessage.ClipboardWatch or AgentMessage.ConsentAsk
+            or AgentMessage.ConsentCancel or AgentMessage.SessionStarted or AgentMessage.SessionEnded,
+        _ => false,
+    };
+
+    /// <summary><paramref name="role"/> → servis yönünde gönderilebilen bildirimler (HELLO ve yanıtlar hariç).</summary>
+    public static bool AgentMaySend(AgentRole role, AgentMessage type) => role switch
+    {
+        AgentRole.Ui => type is AgentMessage.ClipboardChanged or AgentMessage.DisconnectRequest,
+        _ => false,
+    };
+
+    /// <summary><paramref name="role"/>'ün servise gönderebileceği yanıt türleri.</summary>
+    public static bool AgentMayReply(AgentRole role, AgentMessage type) => role switch
+    {
+        AgentRole.Capture => type is AgentMessage.Monitors or AgentMessage.Frame or AgentMessage.NoFrame
+            or AgentMessage.Ok or AgentMessage.Error,
+        AgentRole.Ui => type is AgentMessage.ConsentAnswer or AgentMessage.Error,
+        _ => false,
+    };
 
     public static byte[] EncodeError(string code) =>
         JsonSerializer.SerializeToUtf8Bytes(new AgentErrorDto { Code = code }, AgentJsonContext.Default.AgentErrorDto);

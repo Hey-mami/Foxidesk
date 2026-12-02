@@ -9,10 +9,17 @@ namespace FoxiDesk.Core.Service;
 /// S4-2: katılımsız erişim denetimi (YOL-HARITASI §5.3). Kurallar:
 /// <list type="bullet">
 /// <item>Varsayılan KAPALI; açık olsa bile şifre ayarlanmamışsa erişim yok.</item>
-/// <item>İki koşul birden: viewer SPKI'si izin listesinde VE şifre doğru. Hangisinin tuttuğu söylenmez.</item>
+/// <item>İki koşul birden: viewer SPKI'si izin listesinde VE şifre doğru. Viewer'a hangisinin tutmadığı söylenmez
+///   (her retten aynı neden kodu: <c>unattended_denied</c>).</item>
+/// <item>S4-4 (kilitleme DoS'u): izin listesinde OLMAYAN cihaz PBKDF2 çalıştırılmadan hemen reddedilir ve ortak sayaca/
+///   kilide dokunmaz (diske de yazmaz) — yabancı bir cihaz sahibin katılımsız erişimini kilitleyemez. Bu cihazların
+///   denemeleri bellekte, cihaz başına sınırlı bir tabloda (en fazla <see cref="MaxTrackedDevices"/>, LRU) sayılır.
+///   Zamanlama farkı yalnızca cihazın kendi anahtarının listede olmadığını söyler; başkasının üyeliğini öğrenmek için
+///   o cihazın özel anahtarı gerekir (SPKI iç TLS'te kanıtlanır).</item>
 /// <item>Şifre: PBKDF2-SHA256, 600.000 tekrar, 16 bayt rastgele salt, 32 bayt çıktı; karşılaştırma sabit zamanlı.</item>
-/// <item>Kilitleme: ilk 3 yanlıştan sonra bekleme her denemede ikiye katlanır (1, 2, 4 … sn); 10 yanlışta 1 saat kilit.
-///   Sayaç dosyada tutulur, yeniden başlatma sıfırlamaz. Bekleme/kilit sırasında şifre denetlenmez.</item>
+/// <item>Kilitleme (yalnızca izinli cihazların yanlış şifreleri): ilk 3 yanlıştan sonra bekleme her denemede ikiye katlanır
+///   (1, 2, 4 … sn); 10 yanlışta 1 saat kilit. Sayaç dosyada tutulur, yeniden başlatma sıfırlamaz. Bekleme/kilit sırasında
+///   şifre denetlenmez.</item>
 /// <item>Şifre asla loglanmaz ve saklanmaz (yalnızca özeti).</item>
 /// </list>
 /// </summary>
@@ -28,6 +35,8 @@ public sealed class UnattendedAccess : IUnattendedAccess
     /// <summary>Bu kadar art arda yanlışta 1 saat kilit.</summary>
     public const int LockAfterFailures = 10;
     public static readonly TimeSpan LockDuration = TimeSpan.FromHours(1);
+    /// <summary>Cihaz başına başarısız deneme tablosunun üst sınırı (LRU; S4-4).</summary>
+    public const int MaxTrackedDevices = 1024;
 
     /// <summary>Katılımsız oturumun izinleri: görüntüleme + kontrol + pano. Dosya aktarımı servis modunda yok (SYSTEM adına yazılmaz).</summary>
     public static readonly Permissions GrantedPermissions = new(View: true, Control: true, Clipboard: true, FileTransfer: false);
@@ -36,6 +45,7 @@ public sealed class UnattendedAccess : IUnattendedAccess
 
     private readonly ServiceConfigStore _store;
     private readonly TimeProvider _time;
+    private readonly DeviceFailureTable _devices = new(MaxTrackedDevices);
 
     public UnattendedAccess(ServiceConfigStore store, TimeProvider? time = null)
     {
@@ -62,6 +72,13 @@ public sealed class UnattendedAccess : IUnattendedAccess
             if (!u.Enabled || u.Password is null || !IsWellFormed(u.Password))
                 return (false, Decision(UnattendedOutcome.Disabled, "disabled"));
 
+            // S4-4: izin listesinde olmayan cihaz → PBKDF2 yok, ortak sayaç/kilit yok, diske yazma yok.
+            if (!IsAllowed(u.AllowedDevices, viewerSpkiSha256))
+            {
+                int n = _devices.RecordFailure(viewerSpkiSha256);
+                return (false, Decision(UnattendedOutcome.Denied, n > LockAfterFailures ? "device_not_allowed;repeated" : "device_not_allowed"));
+            }
+
             var lk = u.Lockout;
             if (lk.LockedUntil is { } until)
             {
@@ -76,11 +93,9 @@ public sealed class UnattendedAccess : IUnattendedAccess
             if (RetryAfter(lk, now) > TimeSpan.Zero)
                 return (changed, Decision(UnattendedOutcome.LockedOut, "backoff"));
 
-            // İki koşul da HER ZAMAN hesaplanır (zamanlama, izin listesi üyeliğini sızdırmasın).
-            bool passwordOk = VerifyPassword(password, u.Password);
-            bool deviceOk = IsAllowed(u.AllowedDevices, viewerSpkiSha256);
-            if (passwordOk & deviceOk)
+            if (VerifyPassword(password, u.Password))
             {
+                _devices.Forget(viewerSpkiSha256);
                 if (lk.Failures != 0 || lk.LastFailure is not null)
                 {
                     lk.Failures = 0;
@@ -90,13 +105,15 @@ public sealed class UnattendedAccess : IUnattendedAccess
                 return (changed, new UnattendedDecision(UnattendedOutcome.Granted, GrantedPermissions, "ok"));
             }
 
+            // Yalnızca izinli bir cihazın yanlış şifresi ortak (kalıcı) sayacı artırır.
+            _devices.RecordFailure(viewerSpkiSha256);
             lk.Failures++;
             lk.LastFailure = now;
             if (lk.Failures >= LockAfterFailures)
                 lk.LockedUntil = now + LockDuration;
             changed = true;
             // Ayrıntı yalnızca yerel denetim logu içindir (şifre içermez); viewer yalnızca "unattended_denied" görür.
-            string detail = !deviceOk && !passwordOk ? "device_and_password" : !deviceOk ? "device_not_allowed" : "bad_password";
+            string detail = "bad_password";
             if (lk.LockedUntil is not null)
                 detail += ";locked";
             return (true, Decision(UnattendedOutcome.Denied, detail));
@@ -234,7 +251,67 @@ public sealed class UnattendedAccess : IUnattendedAccess
         return found;
     }
 
+    /// <summary>Test/tanılama: bu cihazın bellekteki başarısız deneme sayısı (tabloda yoksa 0).</summary>
+    internal int DeviceFailures(byte[] spki) => _devices.Get(spki);
+
+    /// <summary>Test/tanılama: tablodaki cihaz sayısı.</summary>
+    internal int TrackedDevices => _devices.Count;
+
     private static UnattendedDecision Decision(UnattendedOutcome outcome, string detail) => new(outcome, Permissions.None, detail);
 
     private void RaiseChanged() => Diagnostics.CoreLog.Raise(Changed, nameof(Changed));
+}
+
+/// <summary>
+/// S4-4: cihaz (SPKI SHA-256) başına başarısız deneme sayacı. Bellekte, sınırlı (LRU): dolunca en uzun süredir
+/// görülmeyen cihaz atılır — saldırgan çok sayıda anahtar üreterek belleği büyütemez. İş parçacığı güvenli.
+/// </summary>
+internal sealed class DeviceFailureTable(int capacity)
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, LinkedListNode<(string Key, int Count)>> _map = new(StringComparer.Ordinal);
+    private readonly LinkedList<(string Key, int Count)> _lru = new();
+
+    public int Count
+    {
+        get { lock (_lock) return _map.Count; }
+    }
+
+    /// <returns>Bu cihazın güncel başarısız deneme sayısı.</returns>
+    public int RecordFailure(byte[] spki)
+    {
+        string key = Convert.ToHexString(spki);
+        lock (_lock)
+        {
+            if (_map.TryGetValue(key, out var node))
+            {
+                _lru.Remove(node);
+                node.Value = (key, node.Value.Count == int.MaxValue ? int.MaxValue : node.Value.Count + 1);
+                _lru.AddFirst(node);
+                return node.Value.Count;
+            }
+            if (_map.Count >= capacity && _lru.Last is { } oldest)
+            {
+                _lru.RemoveLast();
+                _map.Remove(oldest.Value.Key);
+            }
+            _map[key] = _lru.AddFirst((key, 1));
+            return 1;
+        }
+    }
+
+    public int Get(byte[] spki)
+    {
+        lock (_lock)
+            return _map.TryGetValue(Convert.ToHexString(spki), out var n) ? n.Value.Count : 0;
+    }
+
+    public void Forget(byte[] spki)
+    {
+        lock (_lock)
+        {
+            if (_map.Remove(Convert.ToHexString(spki), out var n))
+                _lru.Remove(n);
+        }
+    }
 }

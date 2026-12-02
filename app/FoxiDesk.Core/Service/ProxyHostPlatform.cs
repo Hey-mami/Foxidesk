@@ -4,49 +4,58 @@ using FoxiDesk.Core.Platform;
 namespace FoxiDesk.Core.Service;
 
 /// <summary>
-/// S4-2 (servis tarafı): <see cref="IHostPlatform"/>'u o an bağlı oturum ajanına yönlendirir. Ajan yeniden başlarsa
-/// (oturum değişti, ajan çöktü) yakalayıcı yeni ajanda yeniden açılır ve tam kare ister; ajan yokken kare gelmez,
-/// girdi düşer ve onay istekleri reddedilir (kimse onaylayamaz — sessiz kabul YOK).
+/// S4-2/S4-4 (servis tarafı): <see cref="IHostPlatform"/>'u yardımcı süreçlere yönlendirir: yakalama ve girdi →
+/// yakalama ajanı (SYSTEM, arayüzsüz); onay ve pano → arayüz ajanı (oturum açmış kullanıcı). Yakalama ajanı yeniden
+/// başlarsa (oturum değişti, çöktü) yakalayıcı yeni ajanda yeniden açılır ve tam kare ister; ajan yokken kare gelmez,
+/// girdi düşer. Arayüz ajanı yoksa (oturum açma ekranı) onay istekleri reddedilir (kimse onaylayamaz — sessiz kabul YOK).
 /// Dosya aktarımı servis modunda kapalıdır (<see cref="Files"/> = null): dosyalar SYSTEM adına yazılmamalı.
-/// Video (H.264, S4-1): <c>IHostPlatform.Video</c> varsayılanı (null) kullanılır → servis modunda görüntü JPEG karolarla
-/// gider; H.264 kodlayıcı ajan tarafına taşınınca (D3D cihazı ajanın masaüstünde) ileride eklenecek.
+/// Video (H.264, S4-4): kodlama servis sürecinde yapılır — ajandan gelen BGRA farkları <see cref="FrameAssembler"/> ile
+/// tam kareye birleştirilir ve <c>HostSession</c> bunu <see cref="Video"/> fabrikasıyla kodlar (kanalda yeni
+/// ayrıştırıcı yok). Kodlayıcı yoksa/bozulursa oturum JPEG karolara düşer.
 /// </summary>
 public sealed class ProxyHostPlatform : IHostPlatform
 {
-    private readonly Func<AgentLink?> _link;
+    private readonly Func<AgentLink?> _capture;
     private readonly Func<bool> _interactiveUser;
     private readonly ProxyInput _input;
     private readonly ProxyClipboard _clipboard;
     private readonly ProxyConsent _consent;
 
-    /// <param name="link">O an bağlı ve hazır ajan (yoksa null).</param>
+    /// <param name="capture">O an bağlı ve hazır yakalama ajanı (yoksa null).</param>
+    /// <param name="ui">O an bağlı ve hazır arayüz ajanı (yoksa null).</param>
     /// <param name="interactiveUser">Konsolda oturum açmış bir kullanıcı var mı (yoksa onay istenmez, reddedilir).</param>
-    public ProxyHostPlatform(Func<AgentLink?> link, Func<bool> interactiveUser, string localName, IImageEncoder encoder)
+    /// <param name="video">H.264 kodlayıcı fabrikası (servis sürecinde); null → yalnızca JPEG.</param>
+    public ProxyHostPlatform(Func<AgentLink?> capture, Func<AgentLink?> ui, Func<bool> interactiveUser, string localName,
+        IImageEncoder encoder, IVideoEncoderFactory? video = null)
     {
-        ArgumentNullException.ThrowIfNull(link);
+        ArgumentNullException.ThrowIfNull(capture);
+        ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(interactiveUser);
         ArgumentNullException.ThrowIfNull(localName);
         ArgumentNullException.ThrowIfNull(encoder);
-        _link = link;
+        _capture = capture;
         _interactiveUser = interactiveUser;
         LocalName = localName;
         Encoder = encoder;
-        _input = new ProxyInput(link);
-        _clipboard = new ProxyClipboard(link);
-        _consent = new ProxyConsent(link, interactiveUser);
+        Video = video;
+        _input = new ProxyInput(capture);
+        _clipboard = new ProxyClipboard(ui);
+        _consent = new ProxyConsent(ui, interactiveUser);
     }
 
     public string LocalName { get; }
     public IImageEncoder Encoder { get; }
+    /// <summary>S4-4: servis modunda H.264 (kodlama servis sürecinde, birleştirilmiş BGRA kare üzerinde).</summary>
+    public IVideoEncoderFactory? Video { get; }
     public IInputInjector Input => _input;
     public IClipboard Clipboard => _clipboard;
     public IConsentPrompt Consent => _consent;
     public IFileReceiver? Files => null;
 
-    public IScreenCapturer CreateCapturer() => new ProxyCapturer(_link);
+    public IScreenCapturer CreateCapturer() => new ProxyCapturer(_capture);
 
-    /// <summary>Yeni bir ajan bağlandı (veya ajan gitti): pano aboneliği yeni ajana taşınır.</summary>
-    public void OnLinkChanged(AgentLink? previous, AgentLink? current) => _clipboard.Move(previous, current);
+    /// <summary>Yeni bir arayüz ajanı bağlandı (veya gitti): pano aboneliği yeni ajana taşınır.</summary>
+    public void OnUiLinkChanged(AgentLink? previous, AgentLink? current) => _clipboard.Move(previous, current);
 
     private sealed class ProxyCapturer(Func<AgentLink?> link) : IScreenCapturer
     {

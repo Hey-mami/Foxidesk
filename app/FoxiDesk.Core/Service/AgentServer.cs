@@ -15,73 +15,60 @@ public interface ISessionIndicator
     event Action? DisconnectRequested;
 }
 
-/// <summary>Oturum ajanının yerel hizmetleri (Windows: giriş masaüstünü izleyen yakalayıcı/girdi, pano, onay paneli, bant).</summary>
-public sealed class AgentServices
+/// <summary>S4-4: yakalama ajanının (SYSTEM, arayüzsüz) yerel hizmetleri: giriş masaüstünü izleyen yakalayıcı ve girdi.</summary>
+public sealed class CaptureAgentServices
 {
     /// <summary>Yakalayıcı; YALNIZCA ajanın yakalama iş parçacığında oluşturulur ve kullanılır.</summary>
     public required Func<IScreenCapturer> CreateCapturer { get; init; }
     /// <summary>Girdi; yalnızca ajanın girdi iş parçacığında çağrılır.</summary>
     public required IInputInjector Input { get; init; }
-    public required IClipboard Clipboard { get; init; }
-    public required IConsentPrompt Consent { get; init; }
-    public required ISessionIndicator Indicator { get; init; }
     /// <summary>Yakalama/girdi iş parçacıkları başlarken bir kez çalışır (ör. giriş masaüstüne geçiş). İsteğe bağlı.</summary>
     public Action? WorkerThreadInit { get; init; }
 }
 
 /// <summary>
-/// S4-2 (ajan tarafı): servisten gelen istekleri yerel hizmetlere uygular. Yakalama ve girdi ayrı, adanmış
-/// iş parçacıklarında sırayla işlenir (SetThreadDesktop iş parçacığına özgüdür). Servisten gelen her mesaj doğrulanır.
-/// Kanal kapanınca (servis durdu) bant kapatılır ve <see cref="RunAsync"/> biter; uygulama çıkar.
+/// S4-2/S4-4 (yakalama ajanı tarafı, SYSTEM): servisten gelen yakalama ve girdi isteklerini yerel hizmetlere uygular.
+/// Yakalama ve girdi ayrı, adanmış iş parçacıklarında sırayla işlenir (SetThreadDesktop iş parçacığına özgüdür).
+/// Servisten gelen her mesaj doğrulanır; onay, bant ve pano mesajları bu rolde protokol ihlalidir (arayüz kullanıcı
+/// sürecindedir). Kanal kapanınca (servis durdu) <see cref="RunAsync"/> biter; süreç çıkar.
 /// </summary>
-public sealed class AgentServer : IAsyncDisposable
+public sealed class CaptureAgentServer : IAsyncDisposable
 {
     private readonly AgentChannel _channel;
-    private readonly AgentServices _s;
+    private readonly CaptureAgentServices _s;
     private readonly int _pid;
     private readonly int _session;
     private readonly Worker _capture;
     private readonly Worker _input;
-    private readonly ConcurrentDictionary<uint, CancellationTokenSource> _consents = new();
     private IScreenCapturer? _capturer; // yalnızca yakalama iş parçacığında
     private bool _forceFull = true;     // yalnızca yakalama iş parçacığında
     private int _lastW, _lastH;         // yalnızca yakalama iş parçacığında
-    private int _clipboardWatch;
     private int _welcomed;
-    private bool _sessionShown;
 
-    public AgentServer(Stream stream, AgentServices services, int processId, int sessionId)
+    public CaptureAgentServer(Stream stream, CaptureAgentServices services, int processId, int sessionId)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(services);
         _s = services;
         _pid = processId;
         _session = sessionId;
-        _channel = new AgentChannel(stream) { OnMessage = OnMessageAsync };
+        _channel = new AgentChannel(stream, t => t == AgentMessage.Welcome || AgentCodec.ServiceMaySend(AgentRole.Capture, t))
+        {
+            OnMessage = OnMessageAsync,
+        };
         _capture = new Worker("Agent capture", services.WorkerThreadInit);
         _input = new Worker("Agent input", services.WorkerThreadInit);
     }
 
     public async Task RunAsync(CancellationToken ct)
     {
-        _s.Clipboard.TextChanged += OnLocalClipboard;
-        _s.Indicator.DisconnectRequested += OnDisconnect;
         try
         {
-            _channel.Notify(AgentMessage.Hello, AgentCodec.EncodeHello(_pid, _session));
+            _channel.Notify(AgentMessage.Hello, AgentCodec.EncodeHello(_pid, _session, AgentRole.Capture));
             await _channel.RunAsync(ct).ConfigureAwait(false);
         }
         finally
         {
-            _s.Clipboard.TextChanged -= OnLocalClipboard;
-            _s.Indicator.DisconnectRequested -= OnDisconnect;
-            foreach (var c in _consents.Values)
-            {
-                try { c.Cancel(); }
-                catch (ObjectDisposedException) { }
-            }
-            if (_sessionShown)
-                Safe(() => _s.Indicator.Hide(Session.CloseReasons.Stopped));
             _capture.Post(() =>
             {
                 _capturer?.Dispose();
@@ -90,22 +77,6 @@ public sealed class AgentServer : IAsyncDisposable
             _input.Post(() => Safe(_s.Input.ReleaseAll));
         }
     }
-
-    private void OnLocalClipboard(string text)
-    {
-        if (Volatile.Read(ref _clipboardWatch) == 0 || text is null)
-            return;
-        try
-        {
-            _channel.Notify(AgentMessage.ClipboardChanged, Messages.EncodeText(text, ProtocolLimits.MaxClipboardBytes));
-        }
-        catch (Exception ex) when (ex is ArgumentOutOfRangeException or System.Text.EncoderFallbackException)
-        {
-            CoreLog.Warn("agent clipboard too large or invalid; not sent");
-        }
-    }
-
-    private void OnDisconnect() => _channel.Notify(AgentMessage.DisconnectRequest, []);
 
     private ValueTask OnMessageAsync(AgentFrame f)
     {
@@ -197,71 +168,10 @@ public sealed class AgentServer : IAsyncDisposable
                 Empty(p);
                 _input.Post(() => Safe(_s.Input.ReleaseAll));
                 break;
-            case AgentMessage.ClipboardSet:
-                string clip = AgentCodec.DecodeText(p, ProtocolLimits.MaxClipboardBytes);
-                Safe(() => _s.Clipboard.SetText(clip));
-                break;
-            case AgentMessage.ClipboardWatch:
-                if (p.Length != 1 || p[0] > 1)
-                    throw new AgentProtocolException("ClipboardWatch geçersiz.");
-                Volatile.Write(ref _clipboardWatch, p[0]);
-                break;
-            case AgentMessage.ConsentAsk:
-                var request = AgentCodec.DecodeConsentAsk(p);
-                _ = AskAsync(f, request);
-                break;
-            case AgentMessage.ConsentCancel:
-                uint seq = AgentCodec.DecodeU32(p);
-                if (_consents.TryGetValue(seq, out var cts))
-                {
-                    try { cts.Cancel(); }
-                    catch (ObjectDisposedException) { }
-                }
-                break;
-            case AgentMessage.SessionStarted:
-                var info = AgentCodec.DecodeSessionStarted(p);
-                _sessionShown = true;
-                Safe(() => _s.Indicator.Show(info));
-                break;
-            case AgentMessage.SessionEnded:
-                string reason = AgentCodec.DecodeSessionEnded(p);
-                _sessionShown = false;
-                Safe(() => _s.Indicator.Hide(reason));
-                _input.Post(() => Safe(_s.Input.ReleaseAll));
-                break;
             default:
                 throw new AgentProtocolException("Servisten beklenmeyen mesaj.");
         }
         return ValueTask.CompletedTask;
-    }
-
-    private async Task AskAsync(AgentFrame f, ConsentRequest request)
-    {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_channel.Lifetime);
-        if (!_consents.TryAdd(f.Seq, cts))
-        {
-            _channel.Reply(f, AgentMessage.Error, AgentCodec.EncodeError("busy"));
-            return;
-        }
-        ConsentResult result;
-        try
-        {
-            result = await _s.Consent.AskAsync(request, cts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            result = new ConsentResult(false, Permissions.None);
-        }
-        catch (Exception ex)
-        {
-            CoreLog.Warn("agent consent prompt failed", ex);
-            result = new ConsentResult(false, Permissions.None);
-        }
-        finally
-        {
-            _consents.TryRemove(f.Seq, out _);
-        }
-        _channel.Reply(f, AgentMessage.ConsentAnswer, AgentCodec.EncodeConsentAnswer(result));
     }
 
     private IScreenCapturer Capturer() => _capturer ??= _s.CreateCapturer();
@@ -294,7 +204,7 @@ public sealed class AgentServer : IAsyncDisposable
             throw new AgentProtocolException("Boş yük bekleniyordu.");
     }
 
-    private static void Safe(Action a)
+    internal static void Safe(Action a)
     {
         try { a(); }
         catch (Exception ex) { CoreLog.Warn("agent platform call failed", ex); }
@@ -308,7 +218,7 @@ public sealed class AgentServer : IAsyncDisposable
     }
 
     /// <summary>Tek, adanmış arka plan iş parçacığında sıralı iş kuyruğu.</summary>
-    private sealed class Worker : IDisposable
+    internal sealed class Worker : IDisposable
     {
         private readonly BlockingCollection<Action> _queue = new(boundedCapacity: 4096);
         private readonly Thread _thread;

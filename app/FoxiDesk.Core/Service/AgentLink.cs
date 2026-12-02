@@ -7,9 +7,11 @@ using FoxiDesk.Core.Protocol;
 namespace FoxiDesk.Core.Service;
 
 /// <summary>
-/// S4-2 (servis tarafı): bağlı bir oturum ajanıyla konuşma. Kanal açıldıktan sonra <see cref="RunAsync"/> ajanın
-/// HELLO'sunu bekler (10 sn), <paramref name="validateHello"/> ile doğrular (ör. süreç kimliği başlatılan ajanınki mi)
-/// ve okuma döngüsünü yürütür.
+/// S4-2/S4-4 (servis tarafı): bağlı bir yardımcı süreçle (yakalama: SYSTEM; arayüz: oturum açmış kullanıcı) konuşma.
+/// Kanal açıldıktan sonra <see cref="RunAsync"/> HELLO'yu bekler (10 sn), rolün bu kanalın rolü olduğunu ve kimliği
+/// (<c>validateHello</c>: süreç kimliği başlatılan süreçinki mi, oturum doğru mu) doğrular ve okuma döngüsünü yürütür.
+/// Karşı taraf yalnızca kendi rolünün mesajlarını gönderebilir; arayüz kanalında büyük kare yanıtı kabul edilmez
+/// (kullanıcı süreci servise büyük bellek ayırtamaz).
 /// </summary>
 public sealed class AgentLink : IAsyncDisposable
 {
@@ -19,15 +21,25 @@ public sealed class AgentLink : IAsyncDisposable
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _helloSeen;
 
-    /// <param name="stream">Bağlanmış kanal (Windows: ACL'i yalnızca SYSTEM'e izin veren named pipe).</param>
+    /// <param name="stream">Bağlanmış kanal (Windows: yakalama → ACL yalnızca SYSTEM; arayüz → SYSTEM + o kullanıcının SID'i).</param>
+    /// <param name="role">Bu kanalda beklenen rol; HELLO'daki rol farklıysa bağlantı kapatılır.</param>
     /// <param name="validateHello">(pid, oturum) → kabul. false: bağlantı kapatılır.</param>
-    public AgentLink(Stream stream, Func<int, int, bool> validateHello)
+    public AgentLink(Stream stream, AgentRole role, Func<int, int, bool> validateHello)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(validateHello);
-        _channel = new AgentChannel(stream) { OnMessage = OnMessageAsync };
+        Role = role;
+        _channel = new AgentChannel(stream,
+            t => t == AgentMessage.Hello || AgentCodec.AgentMaySend(role, t) || AgentCodec.AgentMayReply(role, t),
+            allowFrames: role == AgentRole.Capture)
+        {
+            OnMessage = OnMessageAsync,
+        };
         _validateHello = validateHello;
     }
+
+    /// <summary>Bu kanalın rolü.</summary>
+    public AgentRole Role { get; }
 
     /// <summary>Ajanın bildirdiği Windows oturum kimliği (HELLO'dan sonra).</summary>
     public int SessionId { get; private set; } = -1;
@@ -71,15 +83,17 @@ public sealed class AgentLink : IAsyncDisposable
         {
             if (f.Type != AgentMessage.Hello)
                 throw new AgentProtocolException("Ajan HELLO bekleniyordu.");
-            var (pid, session) = AgentCodec.DecodeHello(f.Payload);
-            if (!_validateHello(pid, session))
+            var (pid, session, role) = AgentCodec.DecodeHello(f.Payload);
+            if (role != Role || !_validateHello(pid, session))
                 throw new AgentProtocolException("Ajan doğrulanamadı.");
             SessionId = session;
             Volatile.Write(ref _helloSeen, 1);
-            _channel.Notify(AgentMessage.Welcome, Encoding.UTF8.GetBytes("{\"v\":1}"));
+            _channel.Notify(AgentMessage.Welcome, Encoding.UTF8.GetBytes("{\"v\":" + AgentLimits.Version + "}"));
             _ready.TrySetResult();
             return ValueTask.CompletedTask;
         }
+        if (!AgentCodec.AgentMaySend(Role, f.Type))
+            throw new AgentProtocolException("Ajandan beklenmeyen mesaj.");
         switch (f.Type)
         {
             case AgentMessage.ClipboardChanged:
