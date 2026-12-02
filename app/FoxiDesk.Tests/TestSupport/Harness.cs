@@ -91,6 +91,11 @@ internal sealed class Harness : IAsyncDisposable
         ViewerConnector.ConnectAsync(endpoint ?? Relay.Endpoint, ViewerIdentity, HostId, name,
             knownHosts ?? KnownHosts, TestTimings.Fast, CancellationToken.None);
 
+    /// <summary>Faz 7: kodek seçenekleriyle bağlanır.</summary>
+    public Task<ViewerSession> ConnectAsync(ViewerOptions options, string name = "Ali") =>
+        ViewerConnector.ConnectAsync(Relay.Endpoint, ViewerIdentity, HostId, name,
+            KnownHosts, options, TestTimings.Fast, CancellationToken.None);
+
     public async ValueTask DisposeAsync()
     {
         await _cts.CancelAsync();

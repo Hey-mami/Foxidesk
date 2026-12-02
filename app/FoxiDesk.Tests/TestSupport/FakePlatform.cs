@@ -203,6 +203,8 @@ internal sealed class FakePlatform : IHostPlatform
     /// <summary>Gerçek alıcıyla deneme (Windows testleri); oturum başlamadan önce atanmalı.</summary>
     public IFileReceiver? FilesOverride { get; set; }
     public IFileReceiver? Files => FilesSupported ? FilesOverride ?? FakeFiles : null;
+    /// <summary>Faz 7: video kodlayıcı fabrikası (null = yalnızca JPEG karolar).</summary>
+    public IVideoEncoderFactory? Video { get; set; }
 }
 
 /// <summary>Bellekte dosya alıcı (S3-2 testleri). Kalıcı dosyalar <see cref="Committed"/>'te, silinenler <see cref="Aborted"/>'ta.</summary>
