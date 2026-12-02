@@ -146,6 +146,17 @@ public static partial class UiText
         };
     }
 
+    /// <summary>
+    /// Bu bilgisayar kartında keşif sorunu (host tarafı dili): bağlantı kabulü sürer; diğerleri IP ile bağlanabilir.
+    /// </summary>
+    public static ErrorText HostDiscoveryWarning(string code, string? localIp)
+    {
+        var ip = localIp is { Length: > 0 } a ? $" ({a})" : "";
+        return code == LanErrorCodes.DiscoveryPortInUse
+            ? new("Otomatik bulma kısıtlı", $"UDP 45100 portu başka bir programda. Bağlantı isteklerini yine alırsınız; destek veren kişi listede sizi göremezse bu bilgisayarın IP adresini{ip} yazarak bağlanabilir.")
+            : new("Ağ taranamıyor", $"Ağ veya güvenlik duvarı otomatik bulmayı engelliyor. Bağlantı isteklerini yine alırsınız; destek veren kişi bu bilgisayarın IP adresini{ip} yazarak bağlanabilir.");
+    }
+
     [GeneratedRegex(@"^\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$", RegexOptions.CultureInvariant)]
     private static partial Regex Ipv4WithPortRegex();
 

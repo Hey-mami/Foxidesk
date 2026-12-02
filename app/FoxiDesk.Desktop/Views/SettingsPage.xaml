@@ -18,26 +18,29 @@
 
     <Border DockPanel.Dock="Top" Style="{StaticResource Segmented}" Margin="24,8,24,16" HorizontalAlignment="Stretch">
       <UniformGrid Rows="1" AutomationProperties.Name="Ayar bölümleri">
-        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Genel" GroupName="sec" Padding="6,0"
+        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Genel" GroupName="sec" Padding="2,0"
                      IsChecked="{Binding Section, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=General}"/>
-        <RadioButton GroupName="sec" Padding="6,0" IsChecked="{Binding Section, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Connection}">
+        <RadioButton GroupName="sec" Padding="2,0" IsChecked="{Binding Section, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Connection}">
           <RadioButton.Style>
             <Style TargetType="RadioButton" BasedOn="{StaticResource RadioButton.Segment}">
-              <Setter Property="Content" Value="Bağlantı"/>
-              <Style.Triggers>
-                <DataTrigger Binding="{Binding ConnectionHasError}" Value="True">
-                  <Setter Property="Content" Value="Bağlantı •"/>
-                  <Setter Property="Foreground" Value="{DynamicResource Brush.DangerText}"/>
-                </DataTrigger>
-              </Style.Triggers>
+              <!-- Hatalı bölüm (8c): metin normal renkte (karşıtlık), yanında kırmızı nokta. -->
+              <Setter Property="Content">
+                <Setter.Value>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Bağlantı"/>
+                    <Ellipse Width="7" Height="7" Margin="5,1,0,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Danger}"
+                             Visibility="{Binding ConnectionHasError, Converter={x:Static c:VisibleIf.Instance}}"/>
+                  </StackPanel>
+                </Setter.Value>
+              </Setter>
             </Style>
           </RadioButton.Style>
         </RadioButton>
-        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Güvenlik" GroupName="sec" Padding="6,0"
+        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Güvenlik" GroupName="sec" Padding="2,0"
                      IsChecked="{Binding Section, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Security}"/>
-        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Güncellemeler" GroupName="sec" Padding="6,0"
+        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Güncellemeler" GroupName="sec" Padding="2,0"
                      IsChecked="{Binding Section, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Updates}"/>
-        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Hakkında" GroupName="sec" Padding="6,0"
+        <RadioButton Style="{StaticResource RadioButton.Segment}" Content="Hakkında" GroupName="sec" Padding="2,0"
                      IsChecked="{Binding Section, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=About}"/>
       </UniformGrid>
     </Border>

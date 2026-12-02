@@ -120,7 +120,7 @@ public static class LayoutReport
             case Panel p when p is Grid or StackPanel or DockPanel or WrapPanel:
                 CheckOverlap(p, issues);
                 break;
-            case ButtonBase b when b.Template != null:
+            case ButtonBase b when b.Template != null && b is not CheckBox && b is not RadioButton && b.Parent is not ComboBox:
                 if (!Near(h, ButtonHeights) && !(h >= 44)) issues.Add(new("token", PathOf(fe), $"düğme yüksekliği {h:0.#} (28/34/44 bekleniyor)"));
                 break;
             case Border bd:
@@ -145,7 +145,7 @@ public static class LayoutReport
         var text = PlainText(tb);
         if (text.Trim().Length == 0) return;
 
-        if (!Near(tb.FontSize, FontTokens)) issues.Add(new("token", PathOf(tb), $"yazı boyu {tb.FontSize:0.##}"));
+        if (!Near(tb.FontSize, FontTokens) && !IsLogo(tb)) issues.Add(new("token", PathOf(tb), $"yazı boyu {tb.FontSize:0.##}"));
 
         var ft = Format(tb, text);
         if (ft != null)
@@ -162,7 +162,8 @@ public static class LayoutReport
             }
             else if (availW > 1)
             {
-                ft.MaxTextWidth = availW;
+                // +1,5: FormattedText ile TextBlock ölçümü arasındaki alt piksel farkı, tek satırlık metni yapay olarak sarmasın.
+                ft.MaxTextWidth = availW + 1.5;
                 if (ft.Height > availH + 1.5)
                     issues.Add(new(tb.TextTrimming == TextTrimming.None ? "clip" : "trim", PathOf(tb),
                         $"sarmalı metin yüksekliği {ft.Height:0.#} > {availH:0.#}"));
@@ -239,6 +240,7 @@ public static class LayoutReport
     private static void CheckContrast(TextBlock tb, List<LayoutIssue> issues, Rect b, byte[] pixels, int pw, int ph, double scale)
     {
         if (tb.Foreground is not SolidColorBrush fgBrush) return;
+        if (IsLogo(tb)) return; // logo/marka işareti WCAG 1.4.3 dışında (marka turuncusu üzerinde beyaz harf)
         var bg = DominantColor(pixels, pw, ph, b, scale);
         if (bg == null) return;
         var opacity = fgBrush.Opacity;
@@ -255,6 +257,16 @@ public static class LayoutReport
         var disabled = !tb.IsEnabled;
         issues.Add(new(disabled ? "contrast-disabled" : "contrast", PathOf(tb),
             $"{ratio:0.00}:1 < {need:0.#} (metin {Hex(eff)} zemin {Hex(bg.Value)}{(opacity < 0.999 ? $", opaklık {opacity:0.##}" : "")})"));
+    }
+
+    private static bool IsLogo(TextBlock tb)
+    {
+        if (Application.Current?.TryFindResource("Brush.Logo") is not SolidColorBrush logo) return false;
+        for (var p = VisualTreeHelper.GetParent(tb); p != null; p = VisualTreeHelper.GetParent(p))
+        {
+            if (p is Border { Background: SolidColorBrush bg }) return bg.Color == logo.Color;
+        }
+        return false;
     }
 
     private static byte Blend(byte f, byte b, double a) => (byte)Math.Round(f * a + b * (1 - a));

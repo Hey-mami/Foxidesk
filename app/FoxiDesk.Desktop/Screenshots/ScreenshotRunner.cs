@@ -182,6 +182,19 @@ public static class ScreenshotRunner
             vm.UpdateVisible = true;
         }));
         yield return ("18-main-host-notice", () => Main(vm => vm.Notice = "Bağlantı isteği geri çekildi."));
+        yield return ("19-main-host-nonetwork", () => Main(vm =>
+        {
+            vm.ModeBadgeText = "Yerel ağ · ağ yok";
+            vm.HostState = HostState.NoNetwork;
+        }));
+        yield return ("19b-main-host-discoverywarning", () => Main(vm =>
+            vm.HostWarning = UiText.HostDiscoveryWarning(FoxiDesk.Core.Net.LanErrorCodes.DiscoveryPortInUse, "192.168.1.23")));
+        yield return ("19c-main-host-portinuse", () => Main(vm =>
+        {
+            vm.HostError = UiText.Error(FoxiDesk.Core.Net.LanErrorCodes.PortInUse, hostSide: true, lan: true);
+            vm.HostErrorCode = FoxiDesk.Core.Net.LanErrorCodes.PortInUse;
+            vm.HostState = HostState.Error;
+        }));
 
         yield return ("20-main-connect-devices", () => Main(vm =>
         {
@@ -217,6 +230,12 @@ public static class ScreenshotRunner
             vm.SetRecent(SampleRecent());
         }));
         yield return ("31-main-devices-empty", () => Main(vm => vm.Page = MainPage.Devices));
+        yield return ("32-main-devices-rename", () => Main(vm =>
+        {
+            vm.Page = MainPage.Devices;
+            vm.SetRecent(SampleRecent());
+            vm.Sheet = new RenameSheetViewModel("482 913 075", "Muhasebe bilgisayarı", "Ayşe Demir — Muhasebe", _ => { });
+        }));
 
         yield return ("40-main-settings-general", () => Main(vm => Settings(vm, SettingsSection.General)));
         yield return ("41-main-settings-connection-lan", () => Main(vm => Settings(vm, SettingsSection.Connection)));
@@ -268,6 +287,19 @@ public static class ScreenshotRunner
             var state = st;
             yield return ($"{n++}-viewer-{state}", () => Viewer.ViewerWindow.CreateSample(state));
         }
+        // Dar pencere (§4.7): metinler gizlenir, ölçek/klavye/yenile "⋯" menüsüne taşınır; "Bağlantıyı kes" yerinde kalır.
+        yield return ($"{n++}-viewer-narrow", () =>
+        {
+            var w = Viewer.ViewerWindow.CreateSample("connected");
+            w.Width = 760;
+            return w;
+        });
+        yield return ($"{n++}-viewer-medium", () =>
+        {
+            var w = Viewer.ViewerWindow.CreateSample("viewonly");
+            w.Width = 960;
+            return w;
+        });
 
         yield return ("70-banner-control", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: true)), null, default, live: false));
         yield return ("71-banner-view", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: false)), null, default, live: false));

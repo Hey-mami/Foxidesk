@@ -84,8 +84,28 @@ public static class AppIcons
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
+    private static readonly List<TrayIcon> Live = [];
     private readonly Forms.NotifyIcon _icon;
     private readonly Forms.ContextMenuStrip _menu;
+    private int _disposed;
+
+    /// <summary>Açık simgeleri kaldırır (çıkış, işlenmemiş hata): bildirim alanında hayalet simge kalmaz. Her iş parçacığından çağrılabilir.</summary>
+    public static void DisposeAll()
+    {
+        TrayIcon[] all;
+        lock (Live) all = [.. Live];
+        foreach (var t in all)
+        {
+            try
+            {
+                t.Dispose();
+            }
+            catch (Exception)
+            {
+                // Çıkışta en iyi çaba.
+            }
+        }
+    }
 
     public TrayIcon(string tooltip, Action disconnect, Action showMain)
     {
@@ -100,6 +120,7 @@ public sealed class TrayIcon : IDisposable
             Visible = true,
         };
         _icon.DoubleClick += (_, _) => showMain();
+        lock (Live) Live.Add(this);
     }
 
     public void Balloon(string text, bool warning) =>
@@ -107,6 +128,8 @@ public sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        lock (Live) Live.Remove(this);
         _icon.Visible = false;
         _icon.Dispose();
         _menu.Dispose();

@@ -13,7 +13,7 @@
                   ToolTip="Kapat" AutomationProperties.Name="Kapat">
             <c:Icon Data="{StaticResource Icon.x}" Width="14" Height="14"/>
           </Button>
-          <TextBlock Text="{Binding Notice}" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding Notice}" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </DockPanel>
       </c:Callout>
 
@@ -21,7 +21,7 @@
       <c:Callout Kind="Warning" Margin="0,0,0,12" Visibility="{Binding ShowFirewallHint, Converter={x:Static c:VisibleIf.Instance}}">
         <DockPanel>
           <Button DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" Content="Anladım" MinHeight="28" Command="{Binding DismissFirewallHintCommand}"/>
-          <TextBlock Text="Windows Güvenlik Duvarı sorarsa 'Özel ağlar' için İzin ver'e tıklayın." VerticalAlignment="Center"/>
+          <TextBlock Text="Windows Güvenlik Duvarı sorarsa 'Özel ağlar' için İzin ver'e tıklayın." VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
         </DockPanel>
       </c:Callout>
 
@@ -62,11 +62,24 @@
         </StackPanel>
       </Border>
 
+      <!-- Ağ yok (yerel ağ, §5.2): bağlanınca kendiliğinden devam eder -->
+      <Button Style="{StaticResource Button.Secondary}" Content="Windows ağ ayarlarını aç" HorizontalAlignment="Left" MinHeight="34" Margin="0,12,0,0"
+              Command="{Binding OpenNetworkSettingsCommand}"
+              Visibility="{Binding HostState, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=NoNetwork}"/>
+
+      <!-- Keşif sorunu (UDP 45100 meşgul/engelli): engellemeyen bilgi -->
+      <c:Callout Kind="Warning" Margin="0,12,0,0" Visibility="{Binding HostWarning, Converter={x:Static c:VisibleIf.Instance}}">
+        <StackPanel>
+          <TextBlock Text="{Binding HostWarning.Title}" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding HostWarning.Body}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        </StackPanel>
+      </c:Callout>
+
       <!-- Hata (§6.1, hostSide) -->
       <c:Callout Kind="Danger" Margin="0,12,0,0" Visibility="{Binding HostState, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Error}">
         <StackPanel>
           <TextBlock Text="{Binding HostError.Title}" FontWeight="SemiBold"/>
-          <TextBlock Text="{Binding HostError.Body}" Margin="0,2,0,0"/>
+          <TextBlock Text="{Binding HostError.Body}" Margin="0,2,0,0" TextWrapping="Wrap"/>
           <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
             <c:Spinner Width="12" Height="12" Foreground="{DynamicResource Brush.Text2}" Margin="0,0,6,0"/>
             <TextBlock Text="Arka planda yeniden deneniyor…" Foreground="{DynamicResource Brush.Text2}"/>
@@ -94,7 +107,7 @@
 
       <!-- Bekleme süresi (3 ret): kaldırma düğmesi YOK (§8 kural 6) -->
       <c:Callout Kind="Warning" Margin="0,12,0,0" Visibility="{Binding HostState, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Cooldown}">
-        <TextBlock Text="{Binding CooldownText}"/>
+        <TextBlock Text="{Binding CooldownText}" TextWrapping="Wrap"/>
       </c:Callout>
 
       <!-- Oturumda -->
@@ -103,7 +116,7 @@
           <DockPanel>
             <Border Style="{StaticResource Avatar}" Width="40" Height="40" CornerRadius="20" Background="{DynamicResource Brush.DangerBg}" Margin="0,0,12,0">
               <Grid>
-                <TextBlock Text="{Binding Session.Initial}" Foreground="{DynamicResource Brush.DangerBgText}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Session.Initial}" Foreground="{DynamicResource Brush.DangerBgText}" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <c:Icon Data="{StaticResource Icon.user}" Foreground="{DynamicResource Brush.DangerBgText}"
                         Visibility="{Binding Session.HasName, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}"/>
               </Grid>
@@ -137,8 +150,9 @@
                 <TextBlock Text="Dosya"/>
               </StackPanel>
             </Border>
-            <Border Style="{StaticResource Chip}" Opacity="0.6" Visibility="{Binding Session.Clipboard, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
-              <TextBlock Text="Pano kapalı"/>
+            <Border Style="{StaticResource Chip}" Background="Transparent" BorderBrush="{DynamicResource Brush.Separator}" BorderThickness="1"
+                    Visibility="{Binding Session.Clipboard, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
+              <TextBlock Text="Pano kapalı" Foreground="{DynamicResource Brush.Text3}"/>
             </Border>
           </WrapPanel>
           <Button Style="{StaticResource Button.Danger}" MinHeight="44" Margin="0,8,0,0" HorizontalAlignment="Left" Command="{Binding DisconnectCommand}">

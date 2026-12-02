@@ -97,3 +97,13 @@ public sealed class FirstLetter : IValueConverter
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
+
+/// <summary>Soluk (8 sn duyurusuz) cihaz satırının simge opaklığı: true → 0,55 (yalnızca simge; metin karşıtlığı korunur).</summary>
+public sealed class StaleOpacity : IValueConverter
+{
+    public static readonly StaleOpacity Instance = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is true ? 0.55 : 1.0;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}

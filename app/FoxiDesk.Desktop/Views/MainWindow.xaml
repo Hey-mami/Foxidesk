@@ -62,12 +62,12 @@
             <Border Style="{StaticResource Card}" Padding="12" Margin="0,0,0,10"
                     Visibility="{Binding InSession, Converter={x:Static c:VisibleIf.Instance}}">
               <StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                  <Ellipse Width="8" Height="8" Fill="{DynamicResource Brush.Danger}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                  <TextBlock FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="150">
+                <DockPanel Margin="0,0,0,10">
+                  <Ellipse Width="8" Height="8" Fill="{DynamicResource Brush.Danger}" VerticalAlignment="Top" Margin="0,6,8,0"/>
+                  <TextBlock FontSize="13" FontWeight="SemiBold" LineHeight="19" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="57">
                     <Run Text="{Binding Session.PeerName, Mode=OneWay}"/><Run Text=" bağlı · " FontWeight="Normal" Foreground="{DynamicResource Brush.Text2}"/><Run Text="{Binding Session.Elapsed, Mode=OneWay}" FontWeight="Normal" Foreground="{DynamicResource Brush.Text2}"/>
                   </TextBlock>
-                </StackPanel>
+                </DockPanel>
                 <Button Style="{StaticResource Button.Danger}" Command="{Binding DisconnectCommand}" HorizontalAlignment="Stretch">
                   <StackPanel Orientation="Horizontal">
                     <c:Icon Data="{StaticResource Icon.power}" Width="15" Height="15" Foreground="{DynamicResource Brush.OnDanger}" StrokeThickness="2" Margin="0,0,6,0"/>

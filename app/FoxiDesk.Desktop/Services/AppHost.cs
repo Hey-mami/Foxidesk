@@ -44,6 +44,8 @@ public sealed class AppHost : IMainActions, IDisposable
     private bool _closeAfterShutdown;
     private int _copyToken;
     private int _noticeToken;
+    /// <summary>Yerel ağ modunda kullanılabilir IPv4 var mı (yoksa "Ağ bağlantısı yok", §5.2).</summary>
+    private bool _hasNetwork = true;
 
     public AppHost(Application app, AppSettings settings, CngDeviceIdentity identity)
     {
@@ -67,6 +69,28 @@ public sealed class AppHost : IMainActions, IDisposable
                 _vm.Settings = NewSettingsVm();
         };
         app.SessionEnding += (_, _) => OnWindowsShutdown();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+    }
+
+    private void OnNetworkAvailabilityChanged(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e) => OnNetworkChanged(sender, e);
+
+    /// <summary>Ağ adresi değişti (Wi-Fi bağlandı/koptu): mod rozeti ve "ağ yok" durumu yenilenir (iş parçacığı havuzundan gelir).</summary>
+    private void OnNetworkChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            _ui.BeginInvoke(() =>
+            {
+                if (_shuttingDown || _window == null) return;
+                ApplyModeUi();
+                UpdateHostState();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // Dispatcher kapanıyor.
+        }
     }
 
     public MainViewModel ViewModel => _vm;
@@ -303,6 +327,12 @@ public sealed class AppHost : IMainActions, IDisposable
             return;
         }
         if (lan) _host?.Discovery?.SetAnnounce(s is HostAgentStatus.Online or HostAgentStatus.InSession ? agent.LanPort : null);
+        if (lan && !_hasNetwork && s != HostAgentStatus.InSession && !_vm.InSession)
+        {
+            // Dinleyici açık kalır; ağ gelince (NetworkAddressChanged) durum kendiliğinden "Bağlantı bekleniyor"a döner.
+            _vm.HostState = HostState.NoNetwork;
+            return;
+        }
         _vm.HostState = s switch
         {
             HostAgentStatus.InSession => HostState.InSession,
@@ -322,11 +352,13 @@ public sealed class AppHost : IMainActions, IDisposable
         if (lan)
         {
             var ip = UiText.LocalIPv4();
-            _vm.ModeBadgeText = ip == null ? "Yerel ağ" : $"Yerel ağ · {ip}";
+            _hasNetwork = ip != null;
+            _vm.ModeBadgeText = ip == null ? "Yerel ağ · ağ yok" : $"Yerel ağ · {ip}";
             _vm.ModeBadgeTip = "Sunucusuz: yalnızca bu ağdaki bilgisayarlar";
         }
         else
         {
+            _hasNetwork = true; // sunucu modunda ağ hatası bağlantı hatası olarak gösterilir
             _vm.ModeBadgeText = "Sunucu";
             _vm.ModeBadgeTip = _settings.IsRelayConfigured ? $"Sunucu: {_settings.RelayHost}:{_settings.RelayPort}" : "Sunucu ayarlanmamış";
         }
@@ -406,7 +438,15 @@ public sealed class AppHost : IMainActions, IDisposable
 
     public void ShowMain()
     {
-        if (_window == null) return;
+        if (_window == null)
+        {
+            // İlk kurulum sihirbazı açıkken ikinci kopya: sihirbaz öne gelir (§5.8).
+            var wiz = _app.Windows.OfType<FirstRunWindow>().FirstOrDefault();
+            if (wiz == null) return;
+            if (wiz.WindowState == WindowState.Minimized) wiz.WindowState = WindowState.Normal;
+            wiz.Activate();
+            return;
+        }
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Show();
         _window.Activate();
@@ -474,6 +514,8 @@ public sealed class AppHost : IMainActions, IDisposable
         _vm.SetDevices(LanDeviceList.Build(discovery?.Devices ?? [], DateTimeOffset.UtcNow, _vm.MyId));
         _vm.IsScanning = discovery != null && _discoveryError == null;
         _vm.DiscoveryError = _discoveryError != null ? UiText.Error(_discoveryError, lan: true) : null;
+        // UDP 45100 meşgul/engelli: bağlantı kabulü sürer, ama bu bilgisayar diğerlerini otomatik bulamayabilir (kartta bilgi).
+        _vm.HostWarning = _discoveryError != null ? UiText.HostDiscoveryWarning(_discoveryError, UiText.LocalIPv4()) : null;
     }
 
     void IMainActions.RefreshDevices()
@@ -842,6 +884,8 @@ public sealed class AppHost : IMainActions, IDisposable
 
     public void Dispose()
     {
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         _timer.Stop();
         _updates.Dispose();
         _tray?.Dispose();

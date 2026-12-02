@@ -26,6 +26,8 @@ public static class Program
         {
             if (EventWaitHandle.TryOpenExisting($@"Local\{product}-App-Activate", out var activate))
             {
+                // Bu süreç ön planda (kullanıcı yeni açtı): ilk kopyanın penceresini öne getirmesine izin ver.
+                NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY);
                 using (activate) activate.Set();
                 return 1;
             }
@@ -42,7 +44,12 @@ public static class Program
             ShowFriendlyError(e.Exception);
             e.Handled = true;
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => AppLog.Error("İşlenmemiş hata", e.ExceptionObject as Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            AppLog.Error("İşlenmemiş hata", e.ExceptionObject as Exception);
+            TrayIcon.DisposeAll(); // süreç düşse de bildirim alanında hayalet simge kalmasın
+        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => TrayIcon.DisposeAll();
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             AppLog.Error("Gözlemlenmemiş görev hatası", e.Exception.GetBaseException());
@@ -106,6 +113,7 @@ public static class Program
             };
             code = app.Run();
         }
+        TrayIcon.DisposeAll();
         AppLog.Info("Uygulama kapandı.");
         GC.KeepAlive(mutex);
         return code;

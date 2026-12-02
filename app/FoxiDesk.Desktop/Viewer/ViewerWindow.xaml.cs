@@ -46,6 +46,8 @@ public partial class ViewerWindow : Window, IViewerView
         DataContext = _vm;
         InitializeComponent();
         Title = _vm.WindowTitle;
+        Toolbar.SizeChanged += (_, _) => UpdateToolbarDensity();
+        Tools.IsVisibleChanged += (_, _) => Dispatcher.BeginInvoke(UpdateToolbarDensity, DispatcherPriority.Loaded);
         // Mica (§3.2, Material.Toolbar); Windows 10 / saydamlık kapalı / yüksek karşıtlıkta düz yedek. Ekran görüntüsü modunda kapalı.
         if (!sample) Services.Backdrop.Attach(this);
 
@@ -144,6 +146,73 @@ public partial class ViewerWindow : Window, IViewerView
         Root.Margin = maximized && !_fullscreen ? SystemParameters.WindowResizeBorderThickness : new Thickness(0);
         MaxIcon.Data = (System.Windows.Media.Geometry)FindResource(maximized ? "Icon.Restore" : "Icon.Max");
         MaxButton.ToolTip = maximized ? "Önceki boyutuna getir" : "Ekranı kapla";
+    }
+
+    // ───────────────────────────── Araç çubuğu yoğunluğu (§4.7) ─────────────────────────────
+
+    /// <summary>
+    /// Araç çubuğu sığmıyorsa kademeli sıkıştırır: 1) "Pano paylaş"/"Dosya gönder…" metinleri gizlenir, 2) kalite metni gizlenir ve
+    /// ad alanı daralır, 3) ölçek, klavye modu ve yenile "⋯" menüsüne taşınır. "Bağlantıyı kes" ve güvenlik kodu asla taşınmaz.
+    /// </summary>
+    private void UpdateToolbarDensity()
+    {
+        try
+        {
+            var available = Toolbar.ActualWidth - Toolbar.Padding.Left - Toolbar.Padding.Right;
+            if (available <= 0) return;
+            for (var level = 0; level <= 3; level++)
+            {
+                ApplyDensity(level);
+                if (level == 3 || RequiredToolbarWidth() <= available) break;
+            }
+        }
+        catch (InvalidOperationException e)
+        {
+            ViewerLog.Error("Araç çubuğu yerleşimi", e);
+        }
+    }
+
+    private void ApplyDensity(int level)
+    {
+        var labels = level >= 1 ? Visibility.Collapsed : Visibility.Visible;
+        ClipLabel.Visibility = labels;
+        FileLabel.Visibility = labels;
+        QualityLabel.Visibility = level >= 2 ? Visibility.Collapsed : Visibility.Visible;
+        IdentityText.MaxWidth = level >= 2 ? 150 : 240;
+        var overflow = level >= 3;
+        ScaleBox.Visibility = overflow ? Visibility.Collapsed : Visibility.Visible;
+        KeyboardBox.Visibility = overflow ? Visibility.Collapsed : Visibility.Visible;
+        RefreshButton.Visibility = overflow ? Visibility.Collapsed : Visibility.Visible;
+        OverflowButton.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private double RequiredToolbarWidth()
+    {
+        double sum = 0;
+        foreach (UIElement child in ToolbarDock.Children)
+        {
+            if (child.Visibility == Visibility.Collapsed) continue;
+            child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            sum += child.DesiredSize.Width;
+        }
+        ToolbarDock.InvalidateMeasure();
+        return sum;
+    }
+
+    private void OnOverflowClick(object sender, RoutedEventArgs e)
+    {
+        if (OverflowButton.ContextMenu is not { } menu) return;
+        menu.DataContext = _vm;
+        MenuKeyPhysical.IsChecked = _vm.KeyboardModeIndex == 0;
+        MenuKeyText.IsChecked = _vm.KeyboardModeIndex == 1;
+        menu.PlacementTarget = OverflowButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private void OnMenuKeyboard(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string t } && int.TryParse(t, out var index)) _vm.KeyboardModeIndex = index;
     }
 
     // ───────────────────────────── Yaşam döngüsü ─────────────────────────────
