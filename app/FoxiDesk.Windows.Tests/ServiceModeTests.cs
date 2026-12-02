@@ -305,6 +305,17 @@ public sealed class ServiceModeTests
             Assert.False(status!.UnattendedEnabled); // varsayılan KAPALI
             Assert.True(status.IsFresh(DateTimeOffset.UtcNow));
             Assert.DoesNotContain("service failed", svcLog, StringComparison.Ordinal);
+            if (hasConsole)
+            {
+                // S4-4: konsol oturumu varsa SYSTEM yakalama ajanı ve (kullanıcı oturum açmışsa) kullanıcı arayüz ajanı bağlanır.
+                Assert.Contains("capture agent connected", svcLog, StringComparison.Ordinal);
+                Assert.Contains("capture agent:", agents, StringComparison.Ordinal);
+                if (SessionAgentLauncher.ActiveConsoleSession() is { } console && SessionAgentLauncher.IsUserLoggedOn(console))
+                {
+                    Assert.Contains("ui agent connected", svcLog, StringComparison.Ordinal);
+                    Assert.Contains("ui agent:", agents, StringComparison.Ordinal);
+                }
+            }
 
             // Ayar dosyası dizini kullanıcılara kapalı.
             var rules = new DirectoryInfo(ServicePaths.DataDir).GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier))
