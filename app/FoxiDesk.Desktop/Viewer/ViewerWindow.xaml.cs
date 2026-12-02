@@ -151,8 +151,10 @@ public partial class ViewerWindow : Window, IViewerView
     // ───────────────────────────── Araç çubuğu yoğunluğu (§4.7) ─────────────────────────────
 
     /// <summary>
-    /// Araç çubuğu sığmıyorsa kademeli sıkıştırır: 1) "Pano paylaş"/"Dosya gönder…" metinleri gizlenir, 2) kalite metni gizlenir ve
-    /// ad alanı daralır, 3) ölçek, klavye modu ve yenile "⋯" menüsüne taşınır. "Bağlantıyı kes" ve güvenlik kodu asla taşınmaz.
+    /// Araç çubuğu sığmıyorsa kademeli sıkıştırır (§4.7 "önce metinler, sonra ⋯ menüsü"):
+    /// 1) "Pano paylaş"/"Dosya gönder…" metinleri, 2) kalite metni gizlenir, ad ve monitör listesi daralır,
+    /// 3) ölçek, klavye modu ve yenile "⋯" menüsüne, 4) kalite çipi ve "Yalnızca izleme" metni gizlenir (göz simgesi kalır),
+    /// 5) tam ekran da menüye, her zaman pasif Ctrl+Alt+Del gizlenir. "Bağlantıyı kes" ve güvenlik kodu asla taşınmaz.
     /// </summary>
     private void UpdateToolbarDensity()
     {
@@ -160,10 +162,10 @@ public partial class ViewerWindow : Window, IViewerView
         {
             var available = Toolbar.ActualWidth - Toolbar.Padding.Left - Toolbar.Padding.Right;
             if (available <= 0) return;
-            for (var level = 0; level <= 3; level++)
+            for (var level = 0; level <= MaxDensity; level++)
             {
                 ApplyDensity(level);
-                if (level == 3 || RequiredToolbarWidth() <= available) break;
+                if (level == MaxDensity || RequiredToolbarWidth() <= available) break;
             }
         }
         catch (InvalidOperationException e)
@@ -172,18 +174,29 @@ public partial class ViewerWindow : Window, IViewerView
         }
     }
 
+    private const int MaxDensity = 5;
+
     private void ApplyDensity(int level)
     {
-        var labels = level >= 1 ? Visibility.Collapsed : Visibility.Visible;
-        ClipLabel.Visibility = labels;
-        FileLabel.Visibility = labels;
-        QualityLabel.Visibility = level >= 2 ? Visibility.Collapsed : Visibility.Visible;
-        IdentityText.MaxWidth = level >= 2 ? 150 : 240;
+        static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        ClipLabel.Visibility = Show(level < 1);
+        FileLabel.Visibility = Show(level < 1);
+        QualityLabel.Visibility = Show(level < 2);
+        IdentityText.MaxWidth = level >= 4 ? 110 : level >= 2 ? 150 : 240;
+        MonitorBox.MaxWidth = level >= 2 ? 140 : double.PositiveInfinity;
         var overflow = level >= 3;
-        ScaleBox.Visibility = overflow ? Visibility.Collapsed : Visibility.Visible;
-        KeyboardBox.Visibility = overflow ? Visibility.Collapsed : Visibility.Visible;
-        RefreshButton.Visibility = overflow ? Visibility.Collapsed : Visibility.Visible;
-        OverflowButton.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+        ScaleBox.Visibility = Show(!overflow);
+        KeyboardBox.Visibility = Show(!overflow);
+        RefreshButton.Visibility = Show(!overflow);
+        OverflowButton.Visibility = Show(overflow);
+        // Kalite çipinin görünürlüğü bağlı (ShowQuality): bağlamayı ezmemek için genişlikle gizlenir.
+        QualityChip.MaxWidth = level >= 4 ? 0 : double.PositiveInfinity;
+        QualityChip.Margin = new Thickness(level >= 4 ? 0 : 8, 0, 0, 0);
+        ViewOnlyLabel.Visibility = Show(level < 4);
+        FullscreenButton.Visibility = Show(level < 5);
+        MenuFullscreen.Visibility = Show(level >= 5);
+        CadButton.Visibility = Show(level < 5);
+        SepMid.Visibility = Show(level < 5);
     }
 
     private double RequiredToolbarWidth()

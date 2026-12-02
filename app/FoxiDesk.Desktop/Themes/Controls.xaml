@@ -403,10 +403,14 @@
             <Border x:Name="Glow" CornerRadius="10" Margin="-3" BorderThickness="3" BorderBrush="{DynamicResource Brush.AccentGlow}" Visibility="Collapsed"/>
             <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{StaticResource Radius.Control}">
-              <Grid Margin="{TemplateBinding Padding}">
-                <TextBlock x:Name="Ph" Text="{Binding Path=(c:Field.Placeholder), RelativeSource={RelativeSource TemplatedParent}}"
-                           Foreground="{DynamicResource Brush.Text3}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                           FontWeight="Normal" Visibility="Collapsed" IsHitTestVisible="False" Margin="2,0,0,0"/>
+              <!-- TextBox, Padding'i metne kendisi uygular (PART_ContentHost); yalnızca yer tutucu elle aynı yere hizalanır
+                   (S3-11: önceki şablon dolguyu iki kez uyguluyordu, metin 22 px içeride başlıyordu). -->
+              <Grid>
+                <Border Padding="{TemplateBinding Padding}" IsHitTestVisible="False">
+                  <TextBlock x:Name="Ph" Text="{Binding Path=(c:Field.Placeholder), RelativeSource={RelativeSource TemplatedParent}}"
+                             Foreground="{DynamicResource Brush.Text3}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                             FontWeight="Normal" Visibility="Collapsed" Margin="2,0,0,0"/>
+                </Border>
                 <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"
                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
               </Grid>

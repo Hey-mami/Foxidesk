@@ -264,7 +264,7 @@
               <TextBlock Text="{Binding SecurityCode}" VerticalAlignment="Center" FontFamily="{DynamicResource Viewer.MonoFont}"/>
             </StackPanel>
           </Border>
-          <ToggleButton x:Name="QualityChip" Margin="8,0,0,0" ToolTip="Bağlantı kalitesi"
+          <ToggleButton x:Name="QualityChip" Margin="8,0,0,0" Height="28" VerticalAlignment="Center" ToolTip="Bağlantı kalitesi"
                         Visibility="{Binding ShowQuality, Converter={StaticResource Viewer.BoolVis}}"
                         WindowChrome.IsHitTestVisibleInChrome="True" FocusVisualStyle="{x:Null}">
             <ToggleButton.Template>
@@ -321,7 +321,7 @@
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Eye}" Width="13" Height="13" Margin="0,0,6,0"
                     Stroke="{DynamicResource Brush.Info}"/>
-              <TextBlock Text="Yalnızca izleme" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Info}"/>
+              <TextBlock x:Name="ViewOnlyLabel" Text="Yalnızca izleme" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Info}"/>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -355,26 +355,11 @@
         </StackPanel>
 
         <!-- Görüntü + girdi araçları -->
-        <StackPanel x:Name="Tools" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+        <StackPanel x:Name="Tools" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" ClipToBounds="True"
                     WindowChrome.IsHitTestVisibleInChrome="True"
                     Visibility="{Binding IsConnected, Converter={StaticResource Viewer.BoolVis}}">
           <!-- Dar pencerede (ViewerWindow.UpdateToolbarDensity) önce metinler gizlenir, sonra ölçek/klavye/yenile "⋯" menüsüne taşınır
                (§4.7); "Bağlantıyı kes" asla taşınmaz. -->
-          <Button x:Name="OverflowButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="Diğer araçlar" AutomationProperties.Name="Diğer araçlar"
-                  Visibility="Collapsed" Click="OnOverflowClick">
-            <Path Style="{StaticResource Viewer.Ico}" Data="M5,12 H5.01 M12,12 H12.01 M19,12 H19.01" StrokeThickness="2.5"/>
-            <Button.ContextMenu>
-              <ContextMenu>
-                <MenuItem Header="Sığdır" IsCheckable="True" IsChecked="{Binding FitToWindow, Mode=TwoWay}"/>
-                <MenuItem Header="Gerçek boyut (1:1)" IsCheckable="True" IsChecked="{Binding OneToOne, Mode=TwoWay}"/>
-                <Separator/>
-                <MenuItem x:Name="MenuKeyPhysical" Header="Klavye: Fiziksel (tuş konumu)" Click="OnMenuKeyboard" Tag="0" IsEnabled="{Binding CanChangeKeyboard}"/>
-                <MenuItem x:Name="MenuKeyText" Header="Klavye: Metin (farklı düzenler)" Click="OnMenuKeyboard" Tag="1" IsEnabled="{Binding CanChangeKeyboard}"/>
-                <Separator/>
-                <MenuItem Header="Ekranı yeniden iste" Command="{Binding RefreshCommand}"/>
-              </ContextMenu>
-            </Button.ContextMenu>
-          </Button>
           <Border x:Name="ScaleBox" Background="{DynamicResource Brush.SegBg}" CornerRadius="8" Padding="2" Margin="0,0,6,0" VerticalAlignment="Center"
                   ToolTip="{x:Static v:ViewerViewModel.ScaleTip}">
             <StackPanel Orientation="Horizontal">
@@ -384,7 +369,7 @@
                            IsChecked="{Binding OneToOne, Mode=TwoWay}"/>
             </StackPanel>
           </Border>
-          <ComboBox MinWidth="150" MinHeight="30" Margin="2,0" VerticalContentAlignment="Center"
+          <ComboBox x:Name="MonitorBox" MinWidth="150" MinHeight="30" Margin="2,0" VerticalContentAlignment="Center"
                     ToolTip="{Binding MonitorTip}" ToolTipService.ShowOnDisabled="True"
                     ItemsSource="{Binding Monitors}" ItemTemplate="{StaticResource Viewer.MonitorItem}"
                     SelectedIndex="{Binding SelectedMonitor}"
@@ -392,10 +377,10 @@
           <Button x:Name="RefreshButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.RefreshTip}" Command="{Binding RefreshCommand}">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Refresh}"/>
           </Button>
-          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.FullscreenTip}" Command="{Binding FullscreenCommand}">
+          <Button x:Name="FullscreenButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.FullscreenTip}" Command="{Binding FullscreenCommand}">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Expand}"/>
           </Button>
-          <Border Style="{StaticResource Viewer.Separator}"/>
+          <Border x:Name="SepMid" Style="{StaticResource Viewer.Separator}"/>
           <ComboBox x:Name="KeyboardBox" MinWidth="118" MinHeight="30" Margin="2,0" VerticalContentAlignment="Center" SelectedIndex="{Binding KeyboardModeIndex}"
                     IsEnabled="{Binding CanChangeKeyboard}" ToolTip="{Binding KeyboardTip}" ToolTipService.ShowOnDisabled="True">
             <ComboBoxItem ToolTip="Fiziksel (tuş konumu): iki tarafta aynı klavye düzeni.">
@@ -424,10 +409,26 @@
               <TextBlock x:Name="FileLabel" Text="Dosya gönder…" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.CadTip}" IsEnabled="False">
+          <Button x:Name="CadButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.CadTip}" IsEnabled="False">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Cad}"/>
           </Button>
-          <Border Style="{StaticResource Viewer.Separator}"/>
+          <Button x:Name="OverflowButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="Diğer araçlar" AutomationProperties.Name="Diğer araçlar"
+                  Visibility="Collapsed" Click="OnOverflowClick">
+            <Path Style="{StaticResource Viewer.Ico}" Data="M5,12 H5.01 M12,12 H12.01 M19,12 H19.01" StrokeThickness="2.5"/>
+            <Button.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Sığdır" IsCheckable="True" IsChecked="{Binding FitToWindow, Mode=TwoWay}"/>
+                <MenuItem Header="Gerçek boyut (1:1)" IsCheckable="True" IsChecked="{Binding OneToOne, Mode=TwoWay}"/>
+                <Separator/>
+                <MenuItem x:Name="MenuKeyPhysical" Header="Klavye: Fiziksel (tuş konumu)" Click="OnMenuKeyboard" Tag="0" IsEnabled="{Binding CanChangeKeyboard}"/>
+                <MenuItem x:Name="MenuKeyText" Header="Klavye: Metin (farklı düzenler)" Click="OnMenuKeyboard" Tag="1" IsEnabled="{Binding CanChangeKeyboard}"/>
+                <Separator/>
+                <MenuItem Header="Ekranı yeniden iste" Command="{Binding RefreshCommand}"/>
+                <MenuItem x:Name="MenuFullscreen" Header="Tam ekran (F11)" Command="{Binding FullscreenCommand}" Visibility="Collapsed"/>
+              </ContextMenu>
+            </Button.ContextMenu>
+          </Button>
+          <Border x:Name="SepEnd" Style="{StaticResource Viewer.Separator}"/>
         </StackPanel>
       </DockPanel>
     </Border>

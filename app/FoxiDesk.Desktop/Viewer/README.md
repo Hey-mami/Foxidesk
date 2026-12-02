@@ -32,6 +32,10 @@ Boyut 1100×700; `Show()` edip görüntüsünü alın, sonra `Close()`.
 - Klavye `ComponentDispatcher.ThreadFilterMessage` ile WPF'ten **önce** alınır: WPF tuşları WndProc kancasına
   (`HwndSource.AddHook`) varmadan yönlendirilmiş olaylara çevirip Tab/ok/Alt'ı tüketir. Kanca yatay tekerlek ve
   `SC_KEYMENU` için kullanılır.
-- `Button.*` stilleri henüz yok: yerel `Viewer.Button.*` (aynı görünüm). Mica (BackdropService) Ajan A'da; araç
-  çubuğu düz yedek rengini kullanır.
+- Düğmeler paylaşılan `Button.*` stillerinden türer (`Viewer.Button.*` yalnızca `WindowChrome` tıklanabilirliği ekler);
+  `Themes/Controls.xaml` pencere kaynaklarında da birleştirilir (uygulama nesnesi olmadan testlerde yüklenebilsin).
+  Açılır listeler/menüler örtük `ComboBox`/`ContextMenu` stillerini kullanır.
+- Mica: `Services.Backdrop.Attach`; etkinse pencere zemini saydam, araç çubuğu `Brush.ToolbarMaterial`; değilse düz yedek.
+- Dar pencerede araç çubuğu kademeli sıkışır (`UpdateToolbarDensity`): metinler gizlenir → kalite metni/ad daralır →
+  ölçek, klavye modu ve yenile "⋯" menüsüne taşınır. "Bağlantıyı kes" ve güvenlik kodu asla taşınmaz.
 - Gecikme (RTT) viewer API'sinde yok: kalite çipi kare hızını gösterir.

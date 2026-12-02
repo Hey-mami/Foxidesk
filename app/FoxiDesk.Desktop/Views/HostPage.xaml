@@ -20,7 +20,7 @@
       <!-- Güvenlik duvarı ön bilgisi (yerel ağ, bir kez) -->
       <c:Callout Kind="Warning" Margin="0,0,0,12" Visibility="{Binding ShowFirewallHint, Converter={x:Static c:VisibleIf.Instance}}">
         <DockPanel>
-          <Button DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" Content="Anladım" MinHeight="28" Command="{Binding DismissFirewallHintCommand}"/>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" Content="Anladım" MinHeight="28" Height="28" VerticalAlignment="Center" Command="{Binding DismissFirewallHintCommand}"/>
           <TextBlock Text="Windows Güvenlik Duvarı sorarsa 'Özel ağlar' için İzin ver'e tıklayın." VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
         </DockPanel>
       </c:Callout>
