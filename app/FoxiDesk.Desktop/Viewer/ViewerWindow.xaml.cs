@@ -182,7 +182,13 @@ public partial class ViewerWindow : Window, IViewerView
         ClipLabel.Visibility = Show(level < 1);
         FileLabel.Visibility = Show(level < 1);
         QualityLabel.Visibility = Show(level < 2);
-        IdentityText.MaxWidth = level >= 4 ? 110 : level >= 2 ? 150 : 240;
+        IdentityText.MaxWidth = level >= 2 ? 150 : 240;
+        // §8 kural 9: ad kırpılsa da ilk ~40 karakter görünsün — dar çubukta ID satırı gizlenir (pencere başlığında var),
+        // ad iki satıra sarılır.
+        var tight = level >= 4;
+        PeerSubtitleText.Visibility = Show(!tight);
+        PeerTitleText.TextWrapping = tight ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        PeerTitleText.MaxHeight = tight ? 34 : double.PositiveInfinity;
         MonitorBox.MaxWidth = level >= 2 ? 140 : double.PositiveInfinity;
         var overflow = level >= 3;
         ScaleBox.Visibility = Show(!overflow);
@@ -197,6 +203,7 @@ public partial class ViewerWindow : Window, IViewerView
         MenuFullscreen.Visibility = Show(level >= 5);
         CadButton.Visibility = Show(level < 5);
         SepMid.Visibility = Show(level < 5);
+        SepEnd.Visibility = Show(level < 5);
     }
 
     private double RequiredToolbarWidth()

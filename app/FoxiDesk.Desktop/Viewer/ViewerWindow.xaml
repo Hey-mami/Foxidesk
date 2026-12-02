@@ -224,7 +224,7 @@
       </DataTemplate>
 
       <DataTemplate x:Key="Viewer.MonitorItem" DataType="{x:Type v:MonitorItem}">
-        <TextBlock Text="{Binding Text}"/>
+        <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis"/>
       </DataTemplate>
     </ResourceDictionary>
   </Window.Resources>
@@ -253,8 +253,9 @@
         <!-- Kimlik bölgesi (sürükleme alanı: başlık çubuğu) -->
         <StackPanel x:Name="IdentityArea" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
           <StackPanel x:Name="IdentityText" VerticalAlignment="Center" MaxWidth="240">
-            <TextBlock Text="{Binding PeerTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Text="{Binding PeerSubtitle}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="PeerTitleText" Text="{Binding PeerTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                       LineHeight="17" ToolTip="{Binding PeerTitle}"/>
+            <TextBlock x:Name="PeerSubtitleText" Text="{Binding PeerSubtitle}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
           <Border Style="{StaticResource Viewer.Chip}" Margin="12,0,0,0" ToolTip="{x:Static v:ViewerViewModel.SecurityCodeTip}"
                   WindowChrome.IsHitTestVisibleInChrome="True"

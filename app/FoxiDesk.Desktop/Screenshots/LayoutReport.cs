@@ -82,7 +82,8 @@ public static class LayoutReport
         var meaningful = fe is TextBlock { Text.Length: > 0 } or Control or Image;
 
         // Sıfır boyut
-        if (meaningful && (w < 1 || h < 1) && fe is not ContentControl { Content: null })
+        // MaxWidth/MaxHeight 0 = bilerek gizlendi (ör. dar araç çubuğunda kalite çipi; görünürlüğü bağlı olduğu için).
+        if (meaningful && (w < 1 || h < 1) && fe is not ContentControl { Content: null } && fe.MaxWidth > 0 && fe.MaxHeight > 0)
         {
             issues.Add(new("zero", PathOf(fe), $"{w:0.#}×{h:0.#}"));
             return;
