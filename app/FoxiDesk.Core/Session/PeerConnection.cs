@@ -51,6 +51,12 @@ internal sealed class PeerConnection : IAsyncDisposable
 
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
+    /// <summary>Faz 7: bizim PING'lerimizin RTT ölçümü (PONG gelince güncellenir).</summary>
+    public RttTracker Rtt { get; } = new();
+
+    /// <summary>Faz 7: bir RTT ölçüldüğünde (okuma iş parçacığından) çağrılır.</summary>
+    public Action<TimeSpan>? RoundTripMeasured { get; set; }
+
     /// <summary>Bir çerçeve okur (EOF → null). Her başarılı okuma sessizlik sayacını sıfırlar.</summary>
     public async ValueTask<Frame?> ReadAsync(CancellationToken ct)
     {
@@ -116,7 +122,8 @@ internal sealed class PeerConnection : IAsyncDisposable
                 await SendAsync(MessageType.Pong, Messages.EncodeU64(v)).ConfigureAwait(false);
                 return true;
             case MessageType.Pong:
-                Messages.DecodeU64(f.Payload);
+                if (Rtt.TryOnPong(Messages.DecodeU64(f.Payload), out var rtt))
+                    CoreLog.Raise(RoundTripMeasured, rtt, nameof(RoundTripMeasured));
                 return true;
             default:
                 return false;
@@ -124,13 +131,14 @@ internal sealed class PeerConnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Her <see cref="Timings.PingInterval"/>'da PING gönderir; <see cref="Timings.SilenceTimeout"/> boyunca
-    /// çerçeve gelmezse <see cref="SilenceTimeoutException"/> fırlatır.
+    /// Her <see cref="Timings.PingInterval"/>'da (veya daha sık: <paramref name="interval"/>, RTT ölçümü için)
+    /// PING gönderir; <see cref="Timings.SilenceTimeout"/> boyunca çerçeve gelmezse <see cref="SilenceTimeoutException"/> fırlatır.
     /// </summary>
-    public async Task PingLoopAsync(CancellationToken ct)
+    public async Task PingLoopAsync(CancellationToken ct, TimeSpan? interval = null)
     {
         Volatile.Write(ref _lastReceived, Environment.TickCount64);
-        var tick = _t.PingInterval < _t.SilenceTimeout / 3 ? _t.PingInterval : _t.SilenceTimeout / 3;
+        var pingInterval = interval is { } iv && iv > TimeSpan.Zero && iv < _t.PingInterval ? iv : _t.PingInterval;
+        var tick = pingInterval < _t.SilenceTimeout / 3 ? pingInterval : _t.SilenceTimeout / 3;
         using var timer = new PeriodicTimer(tick);
         long lastPing = 0;
         while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
@@ -138,10 +146,12 @@ internal sealed class PeerConnection : IAsyncDisposable
             long now = Environment.TickCount64;
             if (now - Volatile.Read(ref _lastReceived) > (long)_t.SilenceTimeout.TotalMilliseconds)
                 throw new SilenceTimeoutException();
-            if (now - lastPing >= (long)_t.PingInterval.TotalMilliseconds - 5)
+            if (now - lastPing >= (long)pingInterval.TotalMilliseconds - 5)
             {
                 lastPing = now;
-                await SendAsync(MessageType.Ping, Messages.EncodeU64((ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), ct)
+                ulong stamp = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                Rtt.OnPingSent(stamp);
+                await SendAsync(MessageType.Ping, Messages.EncodeU64(stamp), ct)
                     .ConfigureAwait(false);
             }
         }

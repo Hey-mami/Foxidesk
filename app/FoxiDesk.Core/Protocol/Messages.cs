@@ -10,6 +10,10 @@ internal sealed record HelloMessage(string Name, string Role, IReadOnlyList<stri
 {
     public static HelloMessage Create(string name, string role) =>
         new(name, role, [ProtocolLimits.CodecJpegTiles], ["scancode", "unicode"]);
+
+    /// <summary>Faz 7: kodek listesiyle (tercih sırası; "jpeg-tiles" her zaman sonda).</summary>
+    public static HelloMessage Create(string name, string role, IEnumerable<string>? codecs) =>
+        new(name, role, VideoMessages.AdvertisedCodecs(codecs), ["scancode", "unicode"]);
 }
 
 internal sealed record ConsentMessage(bool Accepted, Permissions Permissions, string? Reason);

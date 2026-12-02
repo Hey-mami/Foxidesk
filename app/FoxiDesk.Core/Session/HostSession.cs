@@ -15,7 +15,7 @@ namespace FoxiDesk.Core.Session;
 /// İzinsiz gelen INPUT_* / CLIPBOARD mesajları yok sayılır; izinsiz FILE_OFFER "no_permission" ile reddedilir
 /// (dosya aktarımı: <see cref="HostFileTransfer"/>).
 /// </summary>
-internal sealed class HostSession
+internal sealed partial class HostSession
 {
     private readonly PeerConnection _conn;
     private readonly SecureChannelResult _channel;
@@ -57,6 +57,9 @@ internal sealed class HostSession
         _agentToken = agentToken;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(agentToken);
         _files = new HostFileTransfer(conn, platform.Files, (evt, detail) => Audit(evt, detail: detail));
+        _adaptive = new AdaptiveQuality(timings.Adaptive with { StartJpegQuality = timings.JpegQuality });
+        _hostCodecs = HostCodecs(platform);
+        conn.RoundTripMeasured = _adaptive.OnRtt; // Faz 7: PING RTT, uyarlanabilir kalitenin taban gecikmesi
     }
 
     public Action<SessionInfo>? Started { get; init; }
@@ -89,7 +92,7 @@ internal sealed class HostSession
         try
         {
             await _conn.SendAsync(MessageType.Hello,
-                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(_platform.LocalName), ProtocolLimits.RoleHost)), ct)
+                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(_platform.LocalName), ProtocolLimits.RoleHost, _hostCodecs)), ct)
                 .ConfigureAwait(false);
             var first = await _conn.ReadWithTimeoutAsync(_t.HelloTimeout, ct).ConfigureAwait(false);
             if (first.Type != MessageType.Hello)
@@ -98,6 +101,7 @@ internal sealed class HostSession
             if (hello.Role != ProtocolLimits.RoleViewer)
                 throw new ProtocolException("Karşı taraf viewer değil.");
             _peerName = hello.Name;
+            _codec = VideoMessages.Negotiate(hello.Codecs, _hostCodecs) ?? ProtocolLimits.CodecJpegTiles;
             Audit("request");
 
             reader = ReadLoopAsync();
@@ -145,7 +149,7 @@ internal sealed class HostSession
             var running = new List<Task> { reader, pinger, Task.Delay(Timeout.Infinite, ct) };
             if (perms.View)
             {
-                capture = Task.Factory.StartNew(() => CaptureLoop(ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                capture = Task.Factory.StartNew(() => CaptureLoopWithVideo(ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 running.Add(capture);
             }
             if (perms.Clipboard)
@@ -311,6 +315,11 @@ internal sealed class HostSession
                 if (perms?.View == true)
                     Volatile.Write(ref _refresh, 1);
                 break;
+            case MessageType.KeyframeReq:
+                Messages.DecodeEmpty(p);
+                if (perms?.View == true)
+                    Volatile.Write(ref _keyframeRequested, 1);
+                break;
             case MessageType.InputKey:
                 var key = Messages.DecodeKey(p);
                 if (perms?.Control == true)
@@ -341,6 +350,8 @@ internal sealed class HostSession
             case MessageType.ScreenInfo:
             case MessageType.Tiles:
             case MessageType.Cursor:
+            case MessageType.VideoConfig:
+            case MessageType.VideoFrame:
             case MessageType.FileAccept:
             case MessageType.FileResult:
             case MessageType.FileAck:
@@ -366,6 +377,7 @@ internal sealed class HostSession
             if (frameNo > _lastAcked)
                 _lastAcked = frameNo;
         }
+        _adaptive.OnAck(frameNo);
     }
 
     // ── Yakalama ve gönderme (ayrı iş parçacığı) ─────────────────────────────
@@ -390,6 +402,7 @@ internal sealed class HostSession
                 differ.Reset();
                 dirty.Clear();
                 lastCursor = null;
+                OnVideoSourceChanged();
             }
             if (Interlocked.Exchange(ref _refresh, 0) == 1 && differ.Buffer is not null)
             {
@@ -397,7 +410,7 @@ internal sealed class HostSession
                 dirty.AddAll();
             }
 
-            var frame = capturer.Capture(_t.CaptureTimeout);
+            var frame = capturer.Capture(NextCaptureTimeout(dirty));
             if (frame is not null)
             {
                 if (frame.Width is < 1 or > ushort.MaxValue || frame.Height is < 1 or > ushort.MaxValue)
@@ -427,8 +440,10 @@ internal sealed class HostSession
                 }
             }
 
-            if (!dirty.IsEmpty && differ.Buffer is not null && CanSendFrame())
-                SendTiles(differ, dirty, ct);
+            if (VideoActive)
+                PumpVideo(differ, dirty, ct);
+            else if (!dirty.IsEmpty && differ.Buffer is not null && CanSendFrame())
+                SendTiles(differ, dirty, _adaptive.JpegQuality, ProtocolLimits.MaxPayload, ct);
         }
     }
 
@@ -471,18 +486,20 @@ internal sealed class HostSession
             return _lastSent - _lastAcked < (uint)_t.MaxUnackedFrames;
     }
 
-    private void SendTiles(TileDiffer differ, DirtyTileMap dirty, CancellationToken ct)
+    /// <param name="quality">JPEG kalitesi (uyarlanabilir; hibrit yenilemede yüksek).</param>
+    /// <param name="maxBytes">Mesajın yaklaşık üst sınırı; sığmayan karolar <paramref name="dirty"/>'ye geri konur.</param>
+    private void SendTiles(TileDiffer differ, DirtyTileMap dirty, int quality, int maxBytes, CancellationToken ct)
     {
         var rects = dirty.Take();
         var tiles = new List<(PixelRect Rect, byte[] Data)>(rects.Count);
         long size = ProtocolLimits.TilesHeaderBytes;
         for (int i = 0; i < rects.Count; i++)
         {
-            byte[] jpeg = _platform.Encoder.EncodeJpeg(differ.Buffer, differ.Stride, rects[i], _t.JpegQuality);
+            byte[] jpeg = _platform.Encoder.EncodeJpeg(differ.Buffer, differ.Stride, rects[i], quality);
             if (jpeg.Length == 0)
                 continue;
             long add = ProtocolLimits.TileHeaderBytes + jpeg.Length;
-            if (size + add > ProtocolLimits.MaxPayload)
+            if (size + add > Math.Min(maxBytes, ProtocolLimits.MaxPayload) && (tiles.Count > 0 || size + add > ProtocolLimits.MaxPayload))
             {
                 if (tiles.Count == 0)
                 {
@@ -508,7 +525,9 @@ internal sealed class HostSession
             if (inFlight > _maxInFlight)
                 _maxInFlight = inFlight;
         }
-        SendSync(MessageType.Tiles, Messages.EncodeTiles(frameNo, differ.Width, differ.Height, tiles), ct);
+        var payload = Messages.EncodeTiles(frameNo, differ.Width, differ.Height, tiles);
+        _adaptive.OnSent(frameNo, payload.Length);
+        SendSync(MessageType.Tiles, payload, ct);
         Interlocked.Increment(ref _framesSent);
     }
 

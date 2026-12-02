@@ -11,6 +11,12 @@ internal enum MessageType : byte
     Ack = 0x13,
     SelectMonitor = 0x14,
     Refresh = 0x15,
+    /// <summary>Faz 7: H→V JSON — video akışı başlıyor/yeniden başlıyor (kodek, boyut, profil, bit hızı).</summary>
+    VideoConfig = 0x16,
+    /// <summary>Faz 7: H→V ikili — u32 frameNo, u8 flags (bit0 anahtar kare), u32 len, Annex-B NAL baytları.</summary>
+    VideoFrame = 0x17,
+    /// <summary>Faz 7: V→H boş — çözücü hatası/yenileme: host bir sonraki kareyi anahtar kare kodlar.</summary>
+    KeyframeReq = 0x18,
     InputKey = 0x20,
     InputMouse = 0x21,
     InputText = 0x22,
@@ -60,6 +66,15 @@ internal static class ProtocolLimits
     /// <summary>Dosya adı üst sınırı (UTF-16 karakter).</summary>
     public const int MaxFileNameChars = 200;
     public const string CodecJpegTiles = "jpeg-tiles";
+    public const string CodecH264 = "h264";
+    /// <summary>VIDEO_CONFIG genişlik/yükseklik üst sınırı.</summary>
+    public const int MaxVideoDimension = 16384;
+    /// <summary>VIDEO_FRAME başlığı: u32 frameNo + u8 flags + u32 len.</summary>
+    public const int VideoFrameHeaderBytes = 9;
+    /// <summary>VIDEO_FRAME NAL verisinin üst sınırı (8 MiB çerçeve sınırı içinde).</summary>
+    public const int MaxVideoFrameBytes = MaxPayload - VideoFrameHeaderBytes;
+    /// <summary>VIDEO_CONFIG bit hızı üst sınırı (bilgi amaçlı alan; saçma değerler reddedilir).</summary>
+    public const int MaxVideoBitrate = 1_000_000_000;
     public const string RoleViewer = "viewer";
     public const string RoleHost = "host";
 }

@@ -80,6 +80,18 @@ internal sealed class SelectMonitorDto
     public int? Index { get; set; }
 }
 
+/// <summary>Faz 7: VIDEO_CONFIG (0x16).</summary>
+internal sealed class VideoConfigDto
+{
+    public string? Codec { get; set; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+    public string? Profile { get; set; }
+    public int? Bitrate { get; set; }
+    /// <summary>İsteğe bağlı: host donanım kodlayıcı kullanıyor (yalnızca gösterim).</summary>
+    public bool? Hw { get; set; }
+}
+
 internal sealed class CloseDto
 {
     public string? Reason { get; set; }
@@ -125,6 +137,7 @@ internal sealed class AuditLineDto
 [JsonSerializable(typeof(ScreenInfoDto))]
 [JsonSerializable(typeof(SelectMonitorDto))]
 [JsonSerializable(typeof(CloseDto))]
+[JsonSerializable(typeof(VideoConfigDto))]
 [JsonSerializable(typeof(FileOfferDto))]
 [JsonSerializable(typeof(FileOffsetDto))]
 [JsonSerializable(typeof(FileResultDto))]

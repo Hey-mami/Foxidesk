@@ -12,7 +12,16 @@
       "IDXGIFactory1.EnumAdapters1",
       "IDXGIAdapter.EnumOutputs",
       "IDXGIOutput1.DuplicateOutput",
-      "ID3D11DeviceContext.Map"
+      "ID3D11DeviceContext.Map",
+      "IMFTransform.ProcessInput",
+      "IMFTransform.ProcessOutput",
+      "IMFTransform.GetOutputAvailableType",
+      "IMFTransform.SetInputType",
+      "IMFTransform.SetOutputType",
+      "IMFTransform.GetStreamIDs",
+      "IMFTransform.GetAttributes",
+      "IMFMediaEventGenerator.GetEvent",
+      "ICodecAPI.SetValue"
     ]
   }
 }
