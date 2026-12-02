@@ -191,4 +191,23 @@ internal static class ViewerText
         if (seconds < 3600) return string.Format(Tr, "~{0:0} dk", Math.Ceiling(seconds / 60));
         return string.Format(Tr, "~{0:0.#} sa", seconds / 3600);
     }
+
+    // ── Faz 7: ölçüm metinleri ──
+    /// <summary>"38 ms"; ölçüm yoksa "Ölçülüyor…".</summary>
+    public static string FormatLatency(TimeSpan? rtt) =>
+        rtt is { } r ? string.Format(Tr, "{0:0} ms", Math.Clamp(r.TotalMilliseconds, 0, 99_999)) : "Ölçülüyor…";
+
+    /// <summary>"H.264 (donanım)", "H.264 (yazılım)" veya "JPEG".</summary>
+    public static string CodecLabel(string? codec, bool hardware) =>
+        codec == "h264" ? (hardware ? "H.264 (donanım)" : "H.264 (yazılım)") : "JPEG";
+
+    /// <summary>Kalite çubuğu: 3 iyi, 2 orta, 1 zayıf, 0 = görüntü akmıyor. Yüksek gecikme seviyeyi düşürür.</summary>
+    public static int QualityLevel(int fps, TimeSpan? rtt)
+    {
+        var level = fps >= 15 ? 3 : fps >= 5 ? 2 : fps > 0 ? 1 : 0;
+        if (level == 0 || rtt is not { } r) return level;
+        if (r.TotalMilliseconds > 600) return Math.Min(level, 1);
+        if (r.TotalMilliseconds > 250) return Math.Min(level, 2);
+        return level;
+    }
 }
