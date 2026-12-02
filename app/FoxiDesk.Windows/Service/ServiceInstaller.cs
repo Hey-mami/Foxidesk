@@ -296,6 +296,18 @@ public static class ServiceInstaller
                         foreach (var asset in rts.EnumerateObject())
                             files.Add(asset.Name.Replace('/', Path.DirectorySeparatorChar));
                     }
+                    // S4-4: yerelleştirilmiş uydu derlemeleri (ör. WPF "tr\PresentationFramework.resources.dll").
+                    // Yayında <kültür>\<dosya> olarak durur; kültür adı yalnızca harf/rakam/tire olabilir.
+                    if (lib.Value.TryGetProperty("resources", out var res))
+                    {
+                        foreach (var asset in res.EnumerateObject())
+                        {
+                            if (asset.Value.ValueKind == System.Text.Json.JsonValueKind.Object
+                                && asset.Value.TryGetProperty("locale", out var loc) && loc.GetString() is { Length: > 0 and <= 32 } locale
+                                && locale.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+                                files.Add(Path.Combine(locale, Path.GetFileName(asset.Name)));
+                        }
+                    }
                 }
             }
         }

@@ -29,6 +29,12 @@ public enum AgentRole
     Ui = 2,
 }
 
+public static class AgentRoleExtensions
+{
+    /// <summary>HELLO'daki rol adı ("capture" | "ui"); loglarda da kullanılır.</summary>
+    public static string WireName(this AgentRole role) => AgentCodec.RoleName(role);
+}
+
 internal enum AgentMessage : byte
 {
     /// <summary>A→S (ilk mesaj): JSON {v, pid, session, role}.</summary>

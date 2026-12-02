@@ -6,6 +6,11 @@ using Microsoft.Extensions.Hosting.WindowsServices;
 
 // S4-2: FoxiDesk servisi. DLL'ler yalnızca uygulama dizininden, System32'den ve .NET çerçeve dizinlerinden yüklenir.
 DllHardening.Apply(DllHardening.RuntimeDirs(typeof(System.Drawing.Bitmap)));
+
+// S4-4: yakalama ajanı (SYSTEM, arayüzsüz; servis tarafından kullanıcının oturumunda başlatılır).
+if (args is ["--session-capture", var pipeName])
+    return CaptureAgent.Run(pipeName);
+
 ServiceLog.Start(ServicePaths.LogFile);
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -21,3 +26,4 @@ builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSe
 
 using var host = builder.Build();
 host.Run();
+return 0;

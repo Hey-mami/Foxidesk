@@ -10,26 +10,28 @@ using FoxiDesk.Windows.Service;
 namespace FoxiDesk.Desktop.Services;
 
 /// <summary>
-/// S4-2: oturum ajanı modu (<c>FoxiDesk.exe --session-agent &lt;kanal&gt;</c>). Servis tarafından kullanıcının konsol
-/// oturumunda SYSTEM olarak başlatılır; ana pencere, bildirim alanı menüsü veya dosya iletişim kutusu YOKTUR (SYSTEM
-/// yetkisiyle kullanıcıya süreç başlatma yolu açmamak için). Yalnızca:
+/// S4-4: servis modunun arayüz ajanı (<c>FoxiDesk.exe --session-ui &lt;kanal&gt;</c>). Servis tarafından oturum açmış
+/// KULLANICININ belirteciyle (<c>WTSQueryUserToken</c> + <c>CreateProcessAsUser</c>) başlatılır; SYSTEM yetkisi yoktur.
+/// SYSTEM olarak çalıştırılırsa reddeder (zengin arayüz SYSTEM'de çalışmaz). Ana pencere, ayarlar veya dosya iletişim
+/// kutusu yoktur. Yalnızca:
 /// <list type="bullet">
-/// <item>giriş masaüstünü izleyerek ekran yakalama (DXGI/GDI) ve girdi (SendInput) — oturum açma ekranı ve UAC dahil,</item>
-/// <item>onay paneli (normal uygulamadaki ile aynı kurallar),</item>
-/// <item>oturum boyunca her monitörde her zaman üstte bant (PLAN.md §5 kural 1: gizli mod yok).</item>
+/// <item>onay paneli (normal uygulamadaki ile aynı kurallar: varsayılan ret, 30 sn zaman aşımı, engelleme listesi),</item>
+/// <item>oturum boyunca her monitörde her zaman üstte bant + bildirim alanı simgesi (PLAN.md §5 kural 1),</item>
+/// <item>pano (kullanıcının panosu kullanıcının sürecinde okunur/yazılır).</item>
 /// </list>
-/// Ayrı bir exe yerine aynı uygulama: onay paneli ve bant kodu tek yerde kalır (aynı imzalı ikili, aynı görünüm).
+/// Ekran yakalama ve girdi ayrı, arayüzsüz SYSTEM sürecindedir (<c>FoxiDesk.Service.exe --session-capture</c>).
+/// Kanal sunucusu doğrulanır: sahibi SYSTEM/Administrators ve sunucu süreci oturum 0'da (<see cref="AgentPipe.ConnectAsync"/>).
 /// </summary>
-public static class SessionAgentMode
+public static class SessionUiMode
 {
-    public static int Run(App app, string pipeName)
+    public static int Run(App app, string pipeName, AppSettings settings)
     {
-        if (!SecureDirectory.IsLocalSystem())
+        if (SecureDirectory.IsLocalSystem())
         {
-            AppLog.Info("--session-agent yalnızca servis tarafından (SYSTEM) başlatılabilir.");
+            AppLog.Info("--session-ui SYSTEM olarak çalıştırılamaz (kullanıcı belirteciyle başlatılır).");
             return 5;
         }
-        AppSettings.Persist = false; // SYSTEM profiline kullanıcı ayarı yazılmaz
+        AppSettings.Persist = false; // kullanıcının normal uygulamasının ayar dosyasıyla yarışma; engelleme bu süreçte geçerli
         System.IO.Pipes.NamedPipeClientStream pipe;
         try
         {
@@ -37,24 +39,21 @@ public static class SessionAgentMode
         }
         catch (Exception ex)
         {
-            AppLog.Error("Ajan kanalına bağlanılamadı", ex);
+            AppLog.Error("Arayüz ajanı kanalına bağlanılamadı", ex);
             return 3;
         }
 
         int session = Process.GetCurrentProcess().SessionId;
         var indicator = new BannerIndicator(app.Dispatcher);
         using var clipboard = new WinClipboard();
-        var services = new AgentServices
+        var services = new UiAgentServices
         {
-            CreateCapturer = () => new DesktopFollowingCapturer(),
-            Input = new DesktopFollowingInput(),
             Clipboard = clipboard,
-            Consent = new ConsentPromptAdapter(app.Dispatcher, new AppSettings()),
+            Consent = new ConsentPromptAdapter(app.Dispatcher, settings),
             Indicator = indicator,
-            WorkerThreadInit = () => InputDesktop.SyncCurrentThread(),
         };
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var server = new AgentServer(pipe, services, Environment.ProcessId, session);
+        var server = new UiAgentServer(pipe, services, Environment.ProcessId, session);
         app.Startup += (_, _) => _ = Task.Run(async () =>
         {
             try
@@ -63,7 +62,7 @@ public static class SessionAgentMode
             }
             catch (Exception ex)
             {
-                AppLog.Error("Ajan kanalı hata ile kapandı", ex);
+                AppLog.Error("Arayüz ajanı kanalı hata ile kapandı", ex);
             }
             finally
             {
@@ -72,8 +71,10 @@ public static class SessionAgentMode
                 catch (InvalidOperationException) { }
             }
         });
-        AppLog.Info($"Oturum ajanı başladı (oturum {session}).");
-        return app.Run();
+        AppLog.Info($"Arayüz ajanı başladı (oturum {session}).");
+        int code = app.Run();
+        TrayIcon.DisposeAll(); // bildirim alanında hayalet simge kalmasın
+        return code;
     }
 
     /// <summary>Bant: servis "oturum başladı" deyince her monitörde gösterilir; "Bağlantıyı kes" servise iletilir.</summary>

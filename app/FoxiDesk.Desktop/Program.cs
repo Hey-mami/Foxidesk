@@ -20,7 +20,9 @@ public static class Program
         if (args.Length > 0 && args[0] is "--screenshots" or "--layout-report")
             return Screenshots.ScreenshotRunner.Run(args);
         // S4-2: servis modu komutları (tek örnek kilidinden önce: kullanıcı uygulaması açıkken de çalışmalı).
-        if (args.Length > 0 && args[0] is "--session-agent" or "--install-service" or "--uninstall-service" or "--unattended-admin")
+        // S4-4: --session-ui = servisin kullanıcı belirteciyle başlattığı arayüz ajanı (onay paneli, bant). Eski SYSTEM
+        // "--session-agent" modu kaldırıldı: SYSTEM'de WPF çalışmaz (yakalama FoxiDesk.Service.exe --session-capture'da).
+        if (args.Length > 0 && args[0] is "--session-ui" or "--install-service" or "--uninstall-service" or "--unattended-admin")
             return RunServiceCommand(args);
 
         var product = Brand.ProductName;
@@ -133,7 +135,7 @@ public static class Program
                 return ServiceCommands.Uninstall(args);
         }
 
-        // Oturum ajanı (SYSTEM) ve yönetici penceresi: DLL'ler yalnızca uygulama dizini, System32 ve .NET çerçeve dizinlerinden.
+        // Arayüz ajanı ve yönetici penceresi: DLL'ler yalnızca uygulama dizini, System32 ve .NET çerçeve dizinlerinden.
         FoxiDesk.Windows.Service.DllHardening.Apply(FoxiDesk.Windows.Service.DllHardening.RuntimeDirs(typeof(Window), typeof(System.Windows.Forms.Form)));
         FoxiDesk.Core.Diagnostics.CoreDiagnostics.Warning += CoreWarningLog.Write;
         var app = new App();
@@ -147,11 +149,11 @@ public static class Program
         var settings = AppSettings.Load();
         ThemeManager.Initialize(app, settings.Theme, settings.EffectiveAccent, watchSystem: false);
 
-        if (args[0] == "--session-agent")
+        if (args[0] == "--session-ui")
         {
             if (args.Length != 2)
                 return 2;
-            return SessionAgentMode.Run(app, args[1]);
+            return SessionUiMode.Run(app, args[1], settings);
         }
 
         // --unattended-admin

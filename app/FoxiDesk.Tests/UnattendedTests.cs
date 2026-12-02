@@ -187,7 +187,7 @@ public sealed class UnattendedTests : IDisposable
         {
             var lk = Store().Read().Unattended.Lockout;
             _time.Advance(UnattendedAccess.RetryAfter(lk, _time.GetUtcNow()));
-            Assert.Equal(UnattendedOutcome.Denied, ua.Authenticate(Spki(2), "yanlis-sifre-000").Outcome);
+            Assert.Equal(UnattendedOutcome.Denied, ua.Authenticate(Spki(1), "yanlis-sifre-000").Outcome);
         }
         var state = Store().Read().Unattended.Lockout;
         Assert.Equal(10, state.Failures);
@@ -200,6 +200,67 @@ public sealed class UnattendedTests : IDisposable
         _time.Advance(TimeSpan.FromMinutes(1.1));
         Assert.Equal(UnattendedOutcome.Granted, restarted.Authenticate(Spki(1), Password).Outcome);
         Assert.Null(Store().Read().Unattended.Lockout.LockedUntil);
+    }
+
+    [Fact]
+    public void Device_not_on_allowlist_cannot_lock_out_the_owner()
+    {
+        // S4-4: yabancı cihaz (doğru şifreyi bilse bile) ortak sayacı artırmaz; sahibin cihazı etkilenmez.
+        var ua = Enabled(Spki(1));
+        byte[] before = File.ReadAllBytes(ConfigPath);
+        for (int i = 0; i < 50; i++)
+        {
+            var d = ua.Authenticate(Spki(2), i % 2 == 0 ? "yanlis-sifre-000" : Password);
+            Assert.Equal(UnattendedOutcome.Denied, d.Outcome);
+            Assert.StartsWith("device_not_allowed", d.Detail, StringComparison.Ordinal);
+        }
+        var lk = Store().Read().Unattended.Lockout;
+        Assert.Equal(0, lk.Failures);
+        Assert.Null(lk.LockedUntil);
+        Assert.Null(lk.LastFailure);
+        Assert.Equal(before, File.ReadAllBytes(ConfigPath)); // diske yazılmadı
+        Assert.Equal(50, ua.DeviceFailures(Spki(2)));
+        Assert.Equal("device_not_allowed;repeated", ua.Authenticate(Spki(2), Password).Detail);
+        Assert.Equal(UnattendedOutcome.Granted, ua.Authenticate(Spki(1), Password).Outcome);
+    }
+
+    [Fact]
+    public void Device_not_on_allowlist_is_rejected_without_running_pbkdf2()
+    {
+        // Gerçek tekrar sayısıyla (600 000): izinli cihazın denemesi PBKDF2 çalıştırır, yabancı cihazınki çalıştırmaz.
+        var store = Store();
+        store.Update(c =>
+        {
+            c.Unattended.Enabled = true;
+            c.Unattended.Password = UnattendedAccess.HashPassword(Password);
+            UnattendedAccess.AddAllowed(c, Hex.Lower(Spki(1)), "T", _time.GetUtcNow());
+        });
+        var ua = new UnattendedAccess(store, _time);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 10; i++)
+            Assert.Equal(UnattendedOutcome.Denied, ua.Authenticate(Spki(2), Password).Outcome);
+        var stranger = sw.Elapsed;
+        sw.Restart();
+        Assert.Equal(UnattendedOutcome.Granted, ua.Authenticate(Spki(1), Password).Outcome);
+        var owner = sw.Elapsed;
+        Assert.True(stranger < owner, $"10 yabancı deneme {stranger.TotalMilliseconds} ms, 1 izinli deneme {owner.TotalMilliseconds} ms");
+    }
+
+    [Fact]
+    public void Per_device_failure_table_is_bounded_lru()
+    {
+        var ua = Enabled(Spki(1));
+        for (int i = 0; i < UnattendedAccess.MaxTrackedDevices + 200; i++)
+            ua.Authenticate(SHA256.HashData(BitConverter.GetBytes(i)), "x-yanlis-sifre");
+        Assert.Equal(UnattendedAccess.MaxTrackedDevices, ua.TrackedDevices);
+        Assert.Equal(0, ua.DeviceFailures(SHA256.HashData(BitConverter.GetBytes(0)))); // en eski atıldı
+        Assert.Equal(1, ua.DeviceFailures(SHA256.HashData(BitConverter.GetBytes(UnattendedAccess.MaxTrackedDevices + 199))));
+        // Allowlisted cihazın yanlış şifresi hem cihaz hem ortak sayaçta; başarı cihaz sayacını siler.
+        ua.Authenticate(Spki(1), "yanlis-sifre-000");
+        Assert.Equal(1, ua.DeviceFailures(Spki(1)));
+        Assert.Equal(1, Store().Read().Unattended.Lockout.Failures);
+        Assert.Equal(UnattendedOutcome.Granted, ua.Authenticate(Spki(1), Password).Outcome);
+        Assert.Equal(0, ua.DeviceFailures(Spki(1)));
     }
 
     [Fact]

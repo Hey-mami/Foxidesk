@@ -120,6 +120,23 @@ internal static unsafe partial class ServiceNative
     [LibraryImport("wtsapi32.dll")]
     public static partial void WTSFreeMemory(nint memory);
 
+    /// <summary>Oturumdaki kullanıcının birincil belirteci (yalnızca LocalSystem; SeTcbPrivilege). Kullanıcı yoksa
+    /// ERROR_NO_TOKEN (1008).</summary>
+    [LibraryImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool WTSQueryUserToken(uint sessionId, out nint token);
+
+    public const int ERROR_NO_TOKEN = 1008;
+
+    // ── userenv ──────────────────────────────────────────────────────────────
+    [LibraryImport("userenv.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CreateEnvironmentBlock(out nint environment, nint token, [MarshalAs(UnmanagedType.Bool)] bool inherit);
+
+    [LibraryImport("userenv.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DestroyEnvironmentBlock(nint environment);
+
     // ── user32: giriş masaüstü ───────────────────────────────────────────────
     /// <summary>DESKTOP_READOBJECTS … DESKTOP_SWITCHDESKTOP (0x01FF) + GENERIC_ALL değil: yalnızca gereken haklar.</summary>
     public const uint DESKTOP_ACCESS = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0020 | 0x0040 | 0x0080 | 0x0100;

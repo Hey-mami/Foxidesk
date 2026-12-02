@@ -49,7 +49,10 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
         var sas = new SasSender();
         var audit = new JsonLinesAuditLog(ServicePaths.AuditFile);
         AgentManager? agents = null;
-        var hub = new AgentHub(() => agents?.UserLoggedOn == true, "", new GdiJpegEncoder());
+        // S4-4: H.264 servis sürecinde kodlanır (yakalama ajanından gelen BGRA farkları birleştirilir); kodlayıcı yoksa JPEG.
+        using var hub = new AgentHub(() => agents?.UserLoggedOn == true, "", new GdiJpegEncoder(), VideoFactory());
+        hub.AgentChanged += (role, up) => ServiceLog.Write($"{role.WireName()} agent {(up ? "connected" : "disconnected")}");
+        hub.BannerUnavailable += () => ServiceLog.Write("session ended: banner (ui agent) unavailable");
         agents = new AgentManager(hub, changes);
         var agentsTask = agents.RunAsync(stop);
         using var status = new StatusWriter(store, sas, hub);
@@ -121,6 +124,13 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
             agents.Dispose();
             ServiceLog.Write("service stopped");
         }
+    }
+
+    private static FoxiDesk.Core.Platform.IVideoEncoderFactory? VideoFactory()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(8))
+            return null;
+        return FoxiDesk.Windows.Encode.MfVideoEncoderFactory.Shared;
     }
 
     /// <summary>Ayarların bağlantı kısmı değişene kadar bekler; arada durum dosyasını yeniler.</summary>

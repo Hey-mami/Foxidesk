@@ -1,5 +1,5 @@
-using System.IO.Pipes;
 using System.ServiceProcess;
+using System.IO.Pipes;
 using FoxiDesk.Core;
 using FoxiDesk.Core.Service;
 using FoxiDesk.Windows.Service;
@@ -7,21 +7,36 @@ using FoxiDesk.Windows.Service;
 namespace FoxiDesk.Service;
 
 /// <summary>
-/// S4-2: oturum ajanının yaşam döngüsü. Etkin konsol oturumunda tek bir ajan çalışır:
-/// rastgele adlı, yalnızca SYSTEM'e açık bir kanal oluşturulur → ajan <c>CreateProcessAsUser</c> ile o oturumda
-/// SYSTEM olarak başlatılır → bağlanan istemcinin süreç kimliği ve oturumu doğrulanır → <see cref="AgentHub"/>.
-/// Ajan çıkarsa, kanal koparsa veya etkin konsol oturumu değişirse (kullanıcı değiştirme, oturum kapatma) ajan
-/// yeniden başlatılır. Oturum açma/kilit aynı oturumda olur: ajan giriş masaüstünü kendisi izler.
+/// S4-2/S4-4: yardımcı süreçlerin yaşam döngüsü. Etkin konsol oturumunda iki süreç çalışır (en az yetki):
+/// <list type="bullet">
+/// <item><b>Yakalama</b> — <c>FoxiDesk.Service.exe --session-capture</c>, SYSTEM, arayüzsüz (WPF yok): ekran yakalama +
+///   girdi; oturum açma ekranında da çalışır. Kanal ACL'i yalnızca SYSTEM.</item>
+/// <item><b>Arayüz</b> — <c>FoxiDesk.exe --session-ui</c>, oturum açmış KULLANICI olarak (<c>WTSQueryUserToken</c> +
+///   <c>CreateProcessAsUser</c>): onay paneli, bant, bildirim alanı, pano. Kanal ACL'i SYSTEM + yalnızca o kullanıcının
+///   SID'i. Kullanıcı yoksa (oturum açma ekranı) başlatılmaz; kullanıcı oturum açınca başlar.</item>
+/// </list>
+/// Her biri için: rastgele adlı kanal (FirstPipeInstance) → süreç başlatılır → bağlanan istemcinin süreç kimliği ve
+/// oturumu (<c>GetNamedPipeClientProcessId/SessionId</c>) doğrulanır → HELLO'daki rol/pid/oturum doğrulanır →
+/// <see cref="AgentHub"/>. Süreç çıkarsa, kanal koparsa veya etkin konsol oturumu değişirse yeniden başlatılır.
 /// </summary>
 internal sealed class AgentManager(AgentHub hub, SessionChanges changes) : IDisposable
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
-    private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
+    private readonly Lock _lock = new();
+    private readonly List<SemaphoreSlim> _signals = [];
     private volatile int _sessionId = -1;
 
-    public void Dispose() => _signal.Dispose();
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            foreach (var s in _signals)
+                s.Dispose();
+            _signals.Clear();
+        }
+    }
 
-    /// <summary>Ajanın çalıştığı oturumda kullanıcı oturum açmış mı (onay penceresi gösterilebilir mi).</summary>
+    /// <summary>Yakalama ajanının çalıştığı oturumda kullanıcı oturum açmış mı (onay penceresi gösterilebilir mi).</summary>
     public bool UserLoggedOn
     {
         get
@@ -34,25 +49,11 @@ internal sealed class AgentManager(AgentHub hub, SessionChanges changes) : IDisp
     public async Task RunAsync(CancellationToken stop)
     {
         changes.Changed += OnSessionChanged;
-        int failures = 0;
         try
         {
-            while (!stop.IsCancellationRequested)
-            {
-                uint? sid = SessionAgentLauncher.ActiveConsoleSession();
-                if (sid is null)
-                {
-                    await WaitSignalAsync(TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
-                    continue;
-                }
-                bool ok = await RunOneAsync(sid.Value, stop).ConfigureAwait(false);
-                failures = ok ? 0 : failures + 1;
-                if (!stop.IsCancellationRequested)
-                {
-                    var delay = TimeSpan.FromSeconds(Math.Min(30, failures == 0 ? 1 : 1 << Math.Min(failures, 5)));
-                    await WaitSignalAsync(delay, stop).ConfigureAwait(false);
-                }
-            }
+            await Task.WhenAll(
+                SuperviseAsync(AgentRole.Capture, stop),
+                SuperviseAsync(AgentRole.Ui, stop)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -66,28 +67,81 @@ internal sealed class AgentManager(AgentHub hub, SessionChanges changes) : IDisp
     private void OnSessionChanged(SessionChangeReason reason, int sessionId)
     {
         ServiceLog.Write($"session change: {reason} (session {sessionId})");
-        _signal.Release();
+        lock (_lock)
+        {
+            foreach (var s in _signals)
+            {
+                try { s.Release(); }
+                catch (ObjectDisposedException) { }
+            }
+        }
     }
 
-    /// <returns>true: ajan en az bir kez bağlandı (sağlıklı çalıştı).</returns>
-    private async Task<bool> RunOneAsync(uint sid, CancellationToken stop)
+    private async Task SuperviseAsync(AgentRole role, CancellationToken stop)
     {
-        string exe = Path.Combine(AppContext.BaseDirectory, ServicePaths.AppExe);
+        var signal = new SemaphoreSlim(0, int.MaxValue);
+        lock (_lock)
+            _signals.Add(signal);
+        int failures = 0;
+        while (!stop.IsCancellationRequested)
+        {
+            uint? sid = SessionAgentLauncher.ActiveConsoleSession();
+            if (sid is null)
+            {
+                await WaitSignalAsync(signal, TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
+                continue;
+            }
+            var result = await RunOneAsync(role, sid.Value, signal, stop).ConfigureAwait(false);
+            if (result == RunResult.NoUser)
+            {
+                // Oturum açma ekranı: arayüz süreci yok. Oturum açma bildirimi veya 2 sn yoklama ile tekrar denenir.
+                failures = 0;
+                await WaitSignalAsync(signal, TimeSpan.FromSeconds(2), stop).ConfigureAwait(false);
+                continue;
+            }
+            failures = result == RunResult.Healthy ? 0 : failures + 1;
+            if (!stop.IsCancellationRequested)
+            {
+                var delay = TimeSpan.FromSeconds(Math.Min(30, failures == 0 ? 1 : 1 << Math.Min(failures, 5)));
+                await WaitSignalAsync(signal, delay, stop).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private enum RunResult { Healthy, Failed, NoUser }
+
+    private async Task<RunResult> RunOneAsync(AgentRole role, uint sid, SemaphoreSlim signal, CancellationToken stop)
+    {
+        string name = role.WireName();
+        string exe = Path.Combine(AppContext.BaseDirectory, role == AgentRole.Capture ? ServicePaths.ServiceExe : ServicePaths.AppExe);
         if (!File.Exists(exe))
         {
-            ServiceLog.Write("agent exe missing: " + ServicePaths.AppExe);
-            return false;
+            ServiceLog.Write($"{name} agent exe missing: {Path.GetFileName(exe)}");
+            return RunResult.Failed;
         }
-        string pipeName = AgentPipe.NewName(new string([.. Brand.ProductName.Where(char.IsAsciiLetterOrDigit)]));
+        string product = new([.. Brand.ProductName.Where(char.IsAsciiLetterOrDigit)]);
+        string pipeName = AgentPipe.NewName(product, role == AgentRole.Capture ? "capture" : "ui");
         NamedPipeServerStream? pipe = null;
         AgentProcess? proc = null;
+        UserToken? user = null;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
         try
         {
-            pipe = AgentPipe.CreateServer(pipeName);
-            proc = SessionAgentLauncher.Launch(sid, exe, "--session-agent " + pipeName, AppContext.BaseDirectory);
-            _sessionId = (int)sid;
-            ServiceLog.Write($"agent started: pid {proc.Id}, session {sid}");
+            if (role == AgentRole.Ui)
+            {
+                user = SessionAgentLauncher.OpenUserToken(sid);
+                if (user is null)
+                    return RunResult.NoUser;
+                pipe = AgentPipe.CreateServer(pipeName, user.Sid);
+                proc = SessionAgentLauncher.LaunchAsUser(user, exe, "--session-ui " + pipeName, AppContext.BaseDirectory);
+            }
+            else
+            {
+                pipe = AgentPipe.CreateServer(pipeName);
+                proc = SessionAgentLauncher.Launch(sid, exe, "--session-capture " + pipeName, AppContext.BaseDirectory);
+                _sessionId = (int)sid;
+            }
+            ServiceLog.Write($"{name} agent started: pid {proc.Id}, session {sid}");
 
             using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
             {
@@ -96,63 +150,66 @@ internal sealed class AgentManager(AgentHub hub, SessionChanges changes) : IDisp
                 var connect = pipe.WaitForConnectionAsync(connectCts.Token);
                 if (await Task.WhenAny(connect, exited).ConfigureAwait(false) != connect || !connect.IsCompletedSuccessfully)
                 {
-                    ServiceLog.Write("agent did not connect");
-                    return false;
+                    ServiceLog.Write($"{name} agent did not connect");
+                    return RunResult.Failed;
                 }
             }
             int clientPid = AgentPipe.ClientProcessId(pipe);
-            if (clientPid != proc.Id)
+            int clientSession = AgentPipe.ClientSessionId(pipe);
+            if (clientPid != proc.Id || clientSession != (int)sid)
             {
-                // Başka bir SYSTEM süreci bağlandı: kabul etme.
-                ServiceLog.Write("agent pipe client mismatch");
-                return false;
+                // Başka bir süreç (ör. aynı kullanıcının başka bir programı) önce bağlandı: kabul etme.
+                ServiceLog.Write($"{name} agent pipe client mismatch");
+                return RunResult.Failed;
             }
             var expectedPid = proc.Id;
-            var link = hub.RunLinkAsync(pipe, (pid, session) => pid == expectedPid && session == (int)sid, cts.Token);
+            var link = hub.RunLinkAsync(pipe, role, (pid, session) => pid == expectedPid && session == (int)sid, cts.Token);
             pipe = null; // artık bağlantının
             var exit = proc.WaitForExitAsync(cts.Token);
-            var sessionMoved = WatchConsoleSessionAsync(sid, cts.Token);
+            var sessionMoved = WatchConsoleSessionAsync(sid, signal, cts.Token);
             var done = await Task.WhenAny(link, exit, sessionMoved).ConfigureAwait(false);
-            ServiceLog.Write(done == link ? "agent link ended" : done == exit ? "agent exited" : "console session changed");
+            ServiceLog.Write($"{name} agent: " + (done == link ? "link ended" : done == exit ? "exited" : "console session changed"));
             await cts.CancelAsync().ConfigureAwait(false);
             try { await link.ConfigureAwait(false); }
             catch (Exception ex) when (ex is OperationCanceledException or IOException) { }
-            return true;
+            return RunResult.Healthy;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ServiceLog.Write("agent launch failed: " + ex.GetType().Name + " " + ex.Message);
-            return false;
+            ServiceLog.Write($"{name} agent launch failed: " + ex.GetType().Name + " " + ex.Message);
+            return RunResult.Failed;
         }
         finally
         {
-            _sessionId = -1;
+            if (role == AgentRole.Capture)
+                _sessionId = -1;
             if (proc is not null)
             {
                 try { proc.Kill(); }
-                catch (Exception ex) { ServiceLog.Write("agent kill failed: " + ex.GetType().Name); }
+                catch (Exception ex) { ServiceLog.Write($"{name} agent kill failed: " + ex.GetType().Name); }
                 proc.Dispose();
             }
             if (pipe is not null)
                 await pipe.DisposeAsync().ConfigureAwait(false);
+            user?.Dispose();
         }
     }
 
     /// <summary>Etkin konsol oturumu <paramref name="sid"/>'den farklı olunca tamamlanır (oturum değişikliği sinyali veya 2 sn yoklama).</summary>
-    private async Task WatchConsoleSessionAsync(uint sid, CancellationToken ct)
+    private static async Task WatchConsoleSessionAsync(uint sid, SemaphoreSlim signal, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
-            await WaitSignalAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+            await WaitSignalAsync(signal, TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
             if (SessionAgentLauncher.ActiveConsoleSession() is { } now && now != sid)
                 return;
         }
         ct.ThrowIfCancellationRequested();
     }
 
-    private async Task WaitSignalAsync(TimeSpan timeout, CancellationToken ct)
+    private static async Task WaitSignalAsync(SemaphoreSlim signal, TimeSpan timeout, CancellationToken ct)
     {
-        try { await _signal.WaitAsync(timeout, ct).ConfigureAwait(false); }
+        try { await signal.WaitAsync(timeout, ct).ConfigureAwait(false); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
     }
 }

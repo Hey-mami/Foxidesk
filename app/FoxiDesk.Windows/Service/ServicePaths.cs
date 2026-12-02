@@ -18,10 +18,10 @@ public static class ServicePaths
         $"{Brand.ProductName} uzaktan destek servisi: oturum açma ekranı ve UAC dahil bağlantı kabul eder. " +
         "Her bağlantıda onay sorulur; katılımsız erişim yalnızca yönetici açarsa çalışır. Bağlantı sırasında ekranda her zaman bir bant görünür.";
 
-    /// <summary>Servis exe'sinin adı (kurulum dizininde).</summary>
+    /// <summary>Servis exe'sinin adı (kurulum dizininde). S4-4: yakalama ajanı da budur (<c>--session-capture</c>; WPF yok).</summary>
     public const string ServiceExe = "FoxiDesk.Service.exe";
 
-    /// <summary>Kullanıcı uygulaması exe'si (oturum ajanı da budur).</summary>
+    /// <summary>Kullanıcı uygulaması exe'si. S4-4: arayüz ajanı da budur (<c>--session-ui</c>; kullanıcı belirteciyle).</summary>
     public const string AppExe = "FoxiDesk.exe";
 
     /// <summary>C:\Program Files\&lt;Ürün&gt;</summary>
@@ -39,6 +39,8 @@ public static class ServicePaths
     public static string ConfigFile => Path.Combine(DataDir, "service.json");
     public static string AuditFile => Path.Combine(DataDir, "audit.log");
     public static string LogFile => Path.Combine(DataDir, "service.log");
+    /// <summary>S4-4: yakalama ajanının (SYSTEM) tanılama logu; yalnızca meta veri.</summary>
+    public static string CaptureLogFile => Path.Combine(DataDir, "capture.log");
     public static string DeviceCertFile => Path.Combine(DataDir, "service-device.cer");
     public static string StatusFile => Path.Combine(StatusDir, "status.json");
 }

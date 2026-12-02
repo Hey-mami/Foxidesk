@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     S4-2: Windows servisi (LocalSystem). Host kimliğini (makine CNG anahtarı) taşır, HostAgent'ı (LAN/relay) çalıştırır ve
-    etkin konsol oturumunda oturum ajanını (FoxiDesk.exe, session-agent modu) başlatır. Arayüzü yoktur.
+    etkin konsol oturumunda yakalama ajanını (bu exe, session-capture modu; SYSTEM, WPF yok) ve kullanıcı belirteciyle
+    arayüz ajanını (FoxiDesk.exe, session-ui modu) başlatır (S4-4). Arayüzü yoktur.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -12,6 +13,8 @@
     <AssemblyName>FoxiDesk.Service</AssemblyName>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <Version>0.2.0</Version>
+    <!-- S4-4: yalnızca Türkçe (ve nötr İngilizce) uydu kaynakları yayımlanır/kurulur (WPF/WinForms çerçeve iletileri). -->
+    <SatelliteResourceLanguages>en;tr</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />

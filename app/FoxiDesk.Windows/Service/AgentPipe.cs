@@ -6,9 +6,11 @@ using System.Security.Principal;
 namespace FoxiDesk.Windows.Service;
 
 /// <summary>
-/// S4-2: servis ↔ oturum ajanı adlandırılmış kanalı (named pipe). Güvenlik:
+/// S4-2/S4-4: servis ↔ yardımcı süreç adlandırılmış kanalları (named pipe). Güvenlik:
 /// <list type="bullet">
-/// <item>ACL yalnızca SYSTEM'e izin verir (Administrators dahil başka kimse bağlanamaz/okuyamaz).</item>
+/// <item>Yakalama kanalı: ACL yalnızca SYSTEM'e izin verir (Administrators dahil başka kimse bağlanamaz/okuyamaz).</item>
+/// <item>Arayüz kanalı (S4-4): SYSTEM + yalnızca o oturumda oturum açmış kullanıcının SID'i, yalnızca okuma/yazma
+///   (ACL değiştirme, sahiplenme, yeni örnek oluşturma yok). Sahibi servis (SYSTEM).</item>
 /// <item>Ad her başlatmada rastgeledir ve <see cref="PipeOptions.FirstPipeInstance"/> ile açılır: önceden aynı adla
 ///   kanal açan (squatting) olursa oluşturma başarısız olur.</item>
 /// <item>Uzak istemciler reddedilir (<see cref="PipeOptions.CurrentUserOnly"/> değil: istemci başka oturumdaki SYSTEM;
@@ -21,18 +23,31 @@ public static class AgentPipe
 {
     public static readonly SecurityIdentifier LocalSystem = new(WellKnownSidType.LocalSystemSid, null);
 
-    /// <summary>Tahmin edilemez kanal adı (ör. "FoxiDesk-agent-3f9a…").</summary>
-    public static string NewName(string product) =>
-        $"{product}-agent-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}";
+    /// <summary>Arayüz kanalında kullanıcıya verilen haklar: bağlan, oku, yaz. FullControl/ChangePermissions/TakeOwnership/
+    /// CreateNewInstance YOK.</summary>
+    public const PipeAccessRights UserRights = PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize;
 
-    /// <summary>Yalnızca SYSTEM'in bağlanabildiği tek örnekli sunucu kanalı.</summary>
-    public static NamedPipeServerStream CreateServer(string name)
+    /// <summary>Tahmin edilemez kanal adı (ör. "FoxiDesk-agent-3f9a…", "FoxiDesk-ui-…").</summary>
+    public static string NewName(string product, string kind = "agent") =>
+        $"{product}-{kind}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}";
+
+    /// <summary>
+    /// Tek örnekli sunucu kanalı. <paramref name="user"/> null: yalnızca SYSTEM bağlanabilir (yakalama ajanı).
+    /// Verilirse ayrıca yalnızca o SID okuma/yazma ile bağlanabilir (arayüz ajanı; S4-4).
+    /// </summary>
+    public static NamedPipeServerStream CreateServer(string name, SecurityIdentifier? user = null)
     {
         ValidateName(name);
+        if (user is not null && (user.Equals(LocalSystem) || user.IsWellKnown(WellKnownSidType.WorldSid)
+                                 || user.IsWellKnown(WellKnownSidType.BuiltinUsersSid) || user.IsWellKnown(WellKnownSidType.AuthenticatedUserSid)
+                                 || user.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)))
+            throw new ArgumentException("Arayüz kanalı yalnızca tek bir kullanıcı SID'ine açılabilir.", nameof(user));
         // Sahip belirtilmez: belirtecin varsayılan sahibi (SYSTEM veya Administrators) kullanılır.
         var security = new PipeSecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.AddAccessRule(new PipeAccessRule(LocalSystem, PipeAccessRights.FullControl, AccessControlType.Allow));
+        if (user is not null)
+            security.AddAccessRule(new PipeAccessRule(user, UserRights, AccessControlType.Allow));
         return NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, maxNumberOfServerInstances: 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance,
             inBufferSize: 64 * 1024, outBufferSize: 1024 * 1024, security);
@@ -43,6 +58,13 @@ public static class AgentPipe
     {
         ArgumentNullException.ThrowIfNull(pipe);
         return ServiceNative.GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid) ? (int)pid : -1;
+    }
+
+    /// <summary>Bağlanan istemcinin Windows oturum kimliği; okunamazsa -1.</summary>
+    public static int ClientSessionId(NamedPipeServerStream pipe)
+    {
+        ArgumentNullException.ThrowIfNull(pipe);
+        return ServiceNative.GetNamedPipeClientSessionId(pipe.SafePipeHandle.DangerousGetHandle(), out uint sid) ? (int)sid : -1;
     }
 
     /// <summary>Ajan tarafı: kanala bağlanır ve sahibinin SYSTEM olduğunu doğrular.</summary>
