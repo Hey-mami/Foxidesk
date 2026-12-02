@@ -137,18 +137,34 @@ func (s *Server) registerDigest(nonce []byte) []byte {
 // closing any older control connection for the same ID (newest wins: it
 // proved possession of the same key). The write happens under the host's
 // write lock so no "incoming" can overtake "registered".
+//
+// h is published BEFORE "registered" is written (S3-10): once the host reads
+// "registered" it may hand its ID to a viewer at once, and that viewer's
+// connect must find the host. Publishing afterwards left a window in which
+// the connect got "offline". Holding h.wm across both steps still keeps any
+// "incoming" (host.send) behind "registered".
 func (s *Server) activateHost(h *hostCtl) error {
 	h.wm.Lock()
 	defer h.wm.Unlock()
 	// The handshake deadline ends here; from now on the idle rule applies.
 	_ = h.c.raw.SetDeadline(time.Time{})
-	if err := h.c.writeMsg(&proto.Message{T: proto.TypeRegistered, ID: h.id}); err != nil {
-		return err
-	}
 	s.mu.Lock()
 	old := s.hosts[h.id]
 	s.hosts[h.id] = h
 	s.mu.Unlock()
+	if err := h.c.writeMsg(&proto.Message{T: proto.TypeRegistered, ID: h.id}); err != nil {
+		// Undo: the older connection (if any) stays the host for this ID.
+		s.mu.Lock()
+		if s.hosts[h.id] == h {
+			if old != nil {
+				s.hosts[h.id] = old
+			} else {
+				delete(s.hosts, h.id)
+			}
+		}
+		s.mu.Unlock()
+		return err
+	}
 	if old != nil {
 		s.log.Info("host_replaced", "ip", old.c.ip, "id", h.id)
 		_ = old.c.raw.Close()

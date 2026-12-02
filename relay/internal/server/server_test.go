@@ -499,6 +499,20 @@ func TestVersionAndBadFirstLine(t *testing.T) {
 	}
 }
 
+// S3-10: a host may hand out its ID the moment it reads "registered"; a
+// connect sent right then must find the host (it used to get "offline"
+// because the host was published only after "registered" was written).
+func TestConnectRightAfterRegisteredFindsHost(t *testing.T) {
+	r := startRelay(t, testConfig(), t.TempDir())
+	for i := 0; i < 20; i++ {
+		ctl, id := r.register(newHostKey(t))
+		viewer, data, _ := r.pair(ctl, id)
+		_ = viewer.c.Close()
+		_ = data.c.Close()
+		_ = ctl.c.Close()
+	}
+}
+
 func TestOffline(t *testing.T) {
 	r := startRelay(t, testConfig(), t.TempDir())
 	c := r.dial()
