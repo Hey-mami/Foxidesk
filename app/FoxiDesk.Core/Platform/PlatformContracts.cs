@@ -81,14 +81,23 @@ public sealed record Permissions(bool View, bool Control, bool Clipboard, bool F
     public static readonly Permissions None = new(false, false, false, false);
 }
 
+/// <param name="OfferUnattendedAllowlist">
+/// S4-2: host servis modunda ve katılımsız erişim yönetilebiliyor; onay panelinde "Bu cihaza katılımsız erişim izni ver"
+/// seçeneği (varsayılan işaretsiz) gösterilebilir.
+/// </param>
 public sealed record ConsentRequest(
     string PeerName,
     string PeerFingerprintHex,
     string SecurityCode,
     bool PeerVerified,
-    string? PeerOrganization);
+    string? PeerOrganization,
+    bool OfferUnattendedAllowlist = false);
 
-public sealed record ConsentResult(bool Accepted, Permissions Permissions);
+/// <param name="AllowUnattended">
+/// S4-2: kullanıcı onay panelinde bu cihazı katılımsız erişim izin listesine eklemeyi açıkça seçti (yalnızca
+/// <see cref="ConsentRequest.OfferUnattendedAllowlist"/> true iken anlamlıdır; kabul edilmeyen istekte yok sayılır).
+/// </param>
+public sealed record ConsentResult(bool Accepted, Permissions Permissions, bool AllowUnattended = false);
 
 public interface IConsentPrompt
 {
@@ -136,4 +145,47 @@ public interface IFileSink : IDisposable
     string Commit();
     /// <summary>İptal / hata / bağlantı kopması: geçici veriyi siler. İstisna fırlatmamalı.</summary>
     void Abort();
+}
+
+/// <summary>S4-2: katılımsız erişim denemesinin sonucu.</summary>
+public enum UnattendedOutcome
+{
+    /// <summary>İki koşul da sağlandı (izin listesindeki cihaz + doğru şifre): onay penceresi açılmadan oturum başlar.</summary>
+    Granted,
+    /// <summary>Katılımsız erişim kapalı veya şifre ayarlanmamış.</summary>
+    Disabled,
+    /// <summary>Cihaz izin listesinde değil ve/veya şifre yanlış (hangisi olduğu karşı tarafa söylenmez).</summary>
+    Denied,
+    /// <summary>Çok fazla yanlış deneme: bekleme süresi veya 1 saatlik kilit. Şifre denetlenmedi.</summary>
+    LockedOut,
+}
+
+/// <param name="Permissions">Granted ise oturumun izinleri; aksi hâlde <see cref="Permissions.None"/>.</param>
+/// <param name="Detail">Denetim logu için kısa kod (ör. "ok", "disabled", "denied", "locked"); şifre içermez.</param>
+public sealed record UnattendedDecision(UnattendedOutcome Outcome, Permissions Permissions, string Detail);
+
+/// <summary>
+/// S4-2: katılımsız erişim (PLAN.md §5 kural 2: varsayılan kapalı, yalnızca makine sahibi yönetici yetkisiyle açar).
+/// Yalnızca servis modunda (SYSTEM) sağlanır; kullanıcı uygulamasındaki host bu arayüzü hiç almaz.
+/// </summary>
+public interface IUnattendedAccess
+{
+    /// <summary>
+    /// İki koşulu birden denetler: <paramref name="viewerSpkiSha256"/> izin listesinde VE şifre doğru. Engelleyebilir
+    /// (PBKDF2); oturumun okuma iş parçacığından değil, ayrı bir görevden çağrılır. Her çağrı kilitleme sayacını günceller.
+    /// </summary>
+    UnattendedDecision Authenticate(byte[] viewerSpkiSha256, string password);
+
+    /// <summary>Makine sahibi gözetimli bir oturumda bu cihaza izin verdi: izin listesine ekler.</summary>
+    void AllowDevice(byte[] viewerSpkiSha256, string displayName);
+}
+
+/// <summary>S4-2: Ctrl+Alt+Del (güvenli dikkat dizisi). Servis modunda <c>SendSAS</c> ile uygulanır.</summary>
+public interface ISecureAttention
+{
+    /// <summary>Şu an gönderilebilir mi (servis + <c>SoftwareSASGeneration</c> ilkesi). HELLO'da <c>caps.sas</c> olarak bildirilir.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Ctrl+Alt+Del gönderir. Hata durumunda istisna fırlatabilir (çağıran loglar).</summary>
+    void Send();
 }

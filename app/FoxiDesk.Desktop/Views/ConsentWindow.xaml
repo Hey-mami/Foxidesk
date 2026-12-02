@@ -114,6 +114,18 @@
             </DockPanel>
           </StackPanel>
         </Border>
+        <!-- S4-2: yalnızca servis modunda; varsayılan işaretsiz. -->
+        <Border Style="{StaticResource Group}" Margin="0,8,0,0" Visibility="{Binding OfferUnattended, Converter={x:Static c:VisibleIf.Instance}}">
+          <DockPanel Margin="14,0" MinHeight="44">
+            <c:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.lock}" Width="16" Height="16" Foreground="{DynamicResource Brush.Text3}"/>
+            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding AllowUnattended}">
+              <StackPanel>
+                <TextBlock Text="Bu cihaza katılımsız erişim izni ver"/>
+                <TextBlock Text="Bu cihaz ileride, yöneticinin belirlediği şifreyle onay sormadan bağlanabilir. Emin değilseniz işaretlemeyin." Style="{StaticResource Text.Hint}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </CheckBox>
+          </DockPanel>
+        </Border>
         <StackPanel Orientation="Horizontal" Margin="4,8,0,0" Visibility="{Binding ViewOnly, Converter={x:Static c:VisibleIf.Instance}}">
           <c:Icon Data="{StaticResource Icon.eye}" Width="15" Height="15" Foreground="{DynamicResource Brush.Info}" Margin="0,0,6,0"/>
           <TextBlock Text="Yalnızca izleyebilir; bilgisayarınızda hiçbir şeye dokunamaz." FontSize="12.5" Foreground="{DynamicResource Brush.Info}"/>

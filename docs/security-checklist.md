@@ -17,7 +17,7 @@ dotnet list FoxiDesk.sln package --vulnerable --include-transitive
 | # | Kural | Nasıl doğrulandı | Durum |
 |---|---|---|---|
 | 1 | Gizli mod yok; her zaman görünür gösterge | Kod incelemesi: `SessionBanner.cs` (her zaman üstte, kapatılamaz, saniyede bir yeniden gösterilir), bildirim alanı balonu `MainForm.cs:286`; elle: `app/FoxiDesk.App/TESTING.md` §3. W-4 düzeltildi: her monitörde bant (`SessionBanners`), elle 3.7–3.9. | ✅ |
-| 2 | Varsayılan: her bağlantıda onay | `HostSession.AskConsentAsync`; testler `Rejected_consent_closes_viewer_with_reason_and_audits`, `Consent_timeout_rejects`, `Input_clipboard_and_monitor_selection_before_consent_are_ignored`. Katılımsız erişim kodu yok. | ✅ |
+| 2 | Varsayılan: her bağlantıda onay | `HostSession.AskConsentAsync`; testler `Rejected_consent_closes_viewer_with_reason_and_audits`, `Consent_timeout_rejects`, `Input_clipboard_and_monitor_selection_before_consent_are_ignored`. S4-2 katılımsız erişim: varsayılan kapalı (`Default_config_is_disabled`), yalnızca servis modunda (`Unattended_denial_never_prompts_and_reports_one_reason` "no_service"), açmak yönetici ister (`--unattended-admin` yükseltilmiş değilse açılmaz; ayar dizini SYSTEM + Administrators), iki koşul (`Both_factors_are_required`), kilitleme (`Three_free_attempts_then_exponential_backoff`, `Ten_failures_lock_for_one_hour_and_survive_restart`), ajan yokken sessiz kabul yok (`Without_agent_consent_is_rejected_and_never_silently_granted`). | ✅ |
 | 3 | Kendi kripto algoritması/protokolü yok | Kanal: `SslStream` (iç + dış TLS); imza: .NET/Go standart ECDSA; kod incelemesi (S1-4): elle birleştirilmiş şifreleme yok. | ✅ |
 | 4 | Relay/kontrol düzlemi içerik görmez, loglamaz | İç TLS (`SecureChannel.cs`); testler `TestPairAndRelay1MiB` (yük logda yok), `TestUntrustedStringsAreNeverLogged`; `CoreLog` yalnızca istisna türü yazar. | ✅ |
 | 5 | Başkasının kodu kopyalanmaz; bağımlılıklar ADR-006'ya uyar | `packages.lock.json` yalnızca ADR-006 listesindeki paketler; Go: yalnızca standart kütüphane (`relay/go.mod` require yok). Kaynak kökeni beyana dayalı. | ✅ |
@@ -72,3 +72,22 @@ dotnet list FoxiDesk.sln package --vulnerable --include-transitive
 | **Toplam (41)** | **34** | **6** | **1** |
 
 Açık ❌ satır: **B-1** (güvenlik kodu, protokol kararı gerekiyor). W-1, W-3, W-4, W-5, W-6, W-7 App tarafında düzeltildi; Windows'ta elle doğrulama `TESTING.md` adımlarıyla.
+
+## S4-2 — Servis modu ve katılımsız erişim
+
+| Özellik | Nasıl doğrulandı | Durum |
+|---|---|---|
+| Parola PBKDF2-SHA256 600 000, 16 bayt salt, 32 bayt | `Production_hash_is_pbkdf2_sha256_600k_with_16_byte_salt` (bağımsız PBKDF2 ile karşılaştırma) | ✅ |
+| Sabit zamanlı karşılaştırma | Kod: `CryptographicOperations.FixedTimeEquals` (`UnattendedAccess.VerifyPassword`, `IsAllowed`); iki koşul her zaman hesaplanır | ✅ |
+| Parola ≥ 12 karakter, loglanmaz/saklanmaz | `New_password_rules`, `Config_never_contains_the_password`, `Unattended_grant_skips_prompt_but_session_is_announced_and_audited` (denetimde parola yok), `Admin_view_model_enforces_password_and_both_factors` | ✅ |
+| Kilit kalıcı | `Ten_failures_lock_for_one_hour_and_survive_restart` | ✅ |
+| Katılımsız oturumda da bant | `SessionInfo.Unattended` → ajan bandı (`Service_proxy_runs_a_full_session_through_the_agent`: bant gösterilir/gizlenir); elle `docs/SERVIS-TEST.md` §4 | ⚠️ elle |
+| SAS yalnızca kontrol izniyle ve host desteğiyle | `Sas_requires_host_capability_and_control_permission` | ✅ |
+| UNATTENDED_AUTH yalnızca HELLO'da duyurulduysa | `Unattended_auth_without_announcing_it_is_a_protocol_violation` | ✅ |
+| Kanal ACL'i yalnızca SYSTEM; SYSTEM olmayan istemci reddedilir | `Agent_pipe_acl_allows_only_system` (Windows CI) | ✅ |
+| Ajan kimlik doğrulaması (pid/oturum) | `Agent_with_wrong_identity_is_dropped`; Windows: `AgentManager` `GetNamedPipeClientProcessId` | ✅ / ⚠️ elle |
+| Makine kapsamlı CNG anahtarı, kullanıcı anahtarından ayrı ad, dışa aktarılamaz | `Machine_scope_cng_key_is_created_persisted_and_deleted`, `Machine_key_name_is_separate_from_user_key` | ✅ |
+| Servis kur/başlat/durum/durdur/kaldır | `Service_install_start_status_stop_uninstall_smoke` (Windows CI, `FOXIDESK_SERVICE_SMOKE=1`) | ✅ |
+| Veri dizini ACL'i | `Secure_directory_grants_only_system_and_admins`, duman testinde Users kuralı yok | ✅ |
+| Oturum açma ekranı / UAC güvenli masaüstü görülebilir ve kontrol edilebilir | CI'da test edilemez → `docs/SERVIS-TEST.md` §3 | ⚠️ elle |
+| UAC kapatılmaz | Kod incelemesi: `EnableLUA`/`ConsentPromptBehavior*` değerlerine dokunan kod yok; yalnızca `SoftwareSASGeneration` (kullanıcı onayıyla) | ✅ |

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Threading;
 using System.Windows;
 using FoxiDesk.Core;
@@ -18,6 +19,9 @@ public static class Program
     {
         if (args.Length > 0 && args[0] is "--screenshots" or "--layout-report")
             return Screenshots.ScreenshotRunner.Run(args);
+        // S4-2: servis modu komutları (tek örnek kilidinden önce: kullanıcı uygulaması açıkken de çalışmalı).
+        if (args.Length > 0 && args[0] is "--session-agent" or "--install-service" or "--uninstall-service" or "--unattended-admin")
+            return RunServiceCommand(args);
 
         var product = Brand.ProductName;
         // WinForms uygulamasıyla aynı ad: ikisi aynı anda çalışmaz (aynı cihaz kimliği / portlar).
@@ -117,6 +121,58 @@ public static class Program
         AppLog.Info("Uygulama kapandı.");
         GC.KeepAlive(mutex);
         return code;
+    }
+
+    private static int RunServiceCommand(string[] args)
+    {
+        switch (args[0])
+        {
+            case "--install-service":
+                return ServiceCommands.Install(args);
+            case "--uninstall-service":
+                return ServiceCommands.Uninstall(args);
+        }
+
+        // Oturum ajanı (SYSTEM) ve yönetici penceresi: DLL'ler yalnızca uygulama dizini, System32 ve .NET çerçeve dizinlerinden.
+        FoxiDesk.Windows.Service.DllHardening.Apply(FoxiDesk.Windows.Service.DllHardening.RuntimeDirs(typeof(Window), typeof(System.Windows.Forms.Form)));
+        FoxiDesk.Core.Diagnostics.CoreDiagnostics.Warning += CoreWarningLog.Write;
+        var app = new App();
+        app.InitializeComponent();
+        app.InstallBrandResources();
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            AppLog.Error("Arayüz hatası (servis modu)", e.Exception);
+            e.Handled = true;
+        };
+        var settings = AppSettings.Load();
+        ThemeManager.Initialize(app, settings.Theme, settings.EffectiveAccent, watchSystem: false);
+
+        if (args[0] == "--session-agent")
+        {
+            if (args.Length != 2)
+                return 2;
+            return SessionAgentMode.Run(app, args[1]);
+        }
+
+        // --unattended-admin
+        if (!FoxiDesk.Windows.Service.SecureDirectory.IsElevated())
+        {
+            MessageBox.Show("Katılımsız erişim ayarları yönetici izni gerektirir.", Brand.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return 5;
+        }
+        try
+        {
+            FoxiDesk.Windows.Service.SecureDirectory.Ensure(FoxiDesk.Windows.Service.ServicePaths.DataDir, usersCanRead: false);
+            var store = new FoxiDesk.Core.Service.ServiceConfigStore(FoxiDesk.Windows.Service.ServicePaths.ConfigFile);
+            var window = new Views.UnattendedAdminWindow(new Views.UnattendedAdminViewModel(store)) { Icon = AppIcons.Window };
+            return app.Run(window);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            AppLog.Error("Katılımsız erişim ayarları açılamadı", ex);
+            MessageBox.Show("Servis ayarları okunamadı: " + ex.Message, Brand.ProductName, MessageBoxButton.OK, MessageBoxImage.Error);
+            return 1;
+        }
     }
 
     private static void ShowFriendlyError(Exception e)

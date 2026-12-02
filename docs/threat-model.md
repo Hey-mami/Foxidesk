@@ -204,6 +204,27 @@ arasına konan bir vekil ile TLS uçuşlarının bayt sayılarını ölçtü:
 | R | Denetim logunun silinmesi/değiştirilmesi (A6, ayrıca kontrol izni olan viewer) | JSON Lines, ekleme modu | **Orta:** W-7 ara çözümüyle log `%LocalAppData%` altında (başka yerel kullanıcı önceden oluşturamaz, 242cc8c); kontrol izni olan uzak kişi silebilir (Faz 8 kurulum ACL'leri, merkezi log Faz 6) |
 | I | Log dosyalarında içerik | `CoreLog` yalnızca istisna türü; `AppLog` olay + istisna mesajı; denetim logu yalnızca meta veri | Düşük |
 
+### 4.7 Servis modu (S4-2: SYSTEM servisi, oturum ajanı, katılımsız erişim)
+
+Bileşenler: `FoxiDesk.Service.exe` (oturum 0, LocalSystem; makine CNG anahtarı, HostAgent, SendSAS) ↔ adlandırılmış kanal ↔
+`FoxiDesk.exe --session-agent <kanal>` (kullanıcının konsol oturumunda **SYSTEM**; yakalama, girdi, onay paneli, bant).
+Ayarlar `%ProgramData%\<Ürün>\Service\service.json` (SYSTEM + Administrators), durum `...\ServiceStatus\status.json` (Users okur, sır yok).
+
+| STRIDE | Tehdit | Önlem | Kalan risk |
+|---|---|---|---|
+| E | **Standart kullanıcı, SYSTEM ajanına komut verir** (kanala bağlanır veya sahte kanal açar) | Kanal ACL'i yalnızca SYSTEM (koruma açık, kalıtım yok); ad her başlatmada 128 bit rastgele, `FirstPipeInstance` (önceden açılmış aynı adlı kanal → oluşturma başarısız); servis bağlanan istemcinin süreç kimliğini (`GetNamedPipeClientProcessId`) başlattığı ajanla ve ajanın HELLO'sundaki pid/oturumla karşılaştırır; ajan kanal sahibinin SYSTEM/Administrators ve sunucu sürecinin oturum 0'da olduğunu doğrular. Testler: `Agent_pipe_acl_allows_only_system` (Windows), `Agent_with_wrong_identity_is_dropped` | Düşük |
+| T/E | Kanaldan bozuk/kötü niyetli mesaj (ör. servis ele geçirilmiş relay oturumundan dev kare/JSON iletir) | Her iki yönde uzunluk/biçim doğrulaması (`AgentCodec`, `FrameAssembler`: 8K sınırı, dikdörtgen sınırları, tam uzunluk); beklenmeyen tür → kanal kapanır. Testler: `Frame_assembler_rejects_hostile_input`, `Agent_codec_validates_messages`, `Agent_rejects_unexpected_service_messages` | Düşük |
+| E | **SYSTEM yetkili arayüz** kullanıcının masaüstünde (ör. dosya iletişim kutusundan komut istemi açma) | Ajan modunda ana pencere, ayarlar, dosya iletişim kutusu, bağlantı/URL açma YOK; yalnızca onay paneli + bant + "Bağlantıyı kes" menüsü. UIPI: daha düşük bütünlükteki süreçler SYSTEM penceresine mesaj gönderemez | Orta (WPF denetimlerinin kendisi saldırı yüzeyi; Faz 8'de ajan arayüzünü kullanıcı belirteciyle ayrı sürece taşımayı değerlendir) |
+| E | DLL arama sırası kaçırma (SYSTEM süreci) | `SetDllDirectory("")` + `SetDefaultDllDirectories(APPLICATION_DIR \| SYSTEM32 \| USER_DIRS)`; kullanıcı dizinleri yalnızca .NET çerçeve dizinleri (Program Files, yönetici yazabilir). Kurulum yalnızca `.deps.json`'da listelenen dosyaları Program Files'a kopyalar (`Installer_copies_only_files_listed_in_deps_json`) | Düşük |
+| T | Ayar/izin listesi dosyasını değiştirme | Dizin ACL'i SYSTEM + Administrators (kalıtım kapalı); dizin SYSTEM/Administrators dışında birine aitse servis başlamaz (önceden yerleştirme). Bozuk dosya → katılımsız erişim çalışmaz (kapalı başarısızlık, `Corrupt_config_fails_closed`) | Düşük (yönetici zaten sahiptir) |
+| S | **Katılımsız erişimde parola tahmini** | Varsayılan kapalı; açmak yönetici ister (UAC'li yönetici penceresi); **iki koşul**: iç TLS'te kanıtlanan viewer SPKI'si izin listesinde VE parola doğru; ≥ 12 karakter; PBKDF2-SHA256 600 000 + 16 bayt salt; `FixedTimeEquals`; iki koşul her zaman hesaplanır (zamanlama izin listesini sızdırmaz); 3 yanlıştan sonra üstel bekleme, 10'da 1 saat kilit, diskte kalıcı; viewer yalnızca `unattended_denied` görür. Testler: `UnattendedTests` | Düşük |
+| D | Kilitleme ile sahibin katılımsız erişimini engelleme (izin listesinde olmayan saldırgan da sayaç artırır) | Bilinçli tercih (parola tahminine karşı); kilit yalnızca katılımsız erişimi etkiler, onaylı bağlantı çalışır; yönetici penceresinde "Kilidi sıfırla" | Orta (kabul) |
+| R | Katılımsız oturum iz bırakmaz | Her deneme denetim kaydında (`unattended_request/ok/fail`, ayrıntı kodu; parola asla); oturum boyunca bant + bildirim balonu ("katılımsız erişimle bağlandı") | Düşük |
+| E | Onay paneli yokken (oturum açılmamış / ajan yok) sessiz kabul | Ajan yoksa veya konsolda oturum açmış kullanıcı yoksa onay isteği **reddedilir**; tek yol katılımsız erişim. Testler: `Without_agent_consent_is_rejected_and_never_silently_granted`, `No_interactive_user_means_reject_without_prompt` | Düşük |
+| I | Kullanıcı oturumu kapalıyken (oturum açma ekranı) bant görünmez | Güvenli masaüstünde WPF penceresi gösterilmiyor; kullanıcı oturum açınca ajan etkin oturumu yeniden alır ve bant hemen görünür; denetim kaydı | Orta (kabul: o anda bilgilendirilecek kullanıcı yok) |
+| E | Ctrl+Alt+Del kötüye kullanımı | Yalnızca `perms.control` ile, host `caps.sas` bildirdiyse; saniyede en fazla 1; `SoftwareSASGeneration` ilkesi kurulumda yalnızca kullanıcı açıkça izin verirse açılır; UAC asla kapatılmaz. Test: `Sas_requires_host_capability_and_control_permission` | Düşük |
+| I | Servis modunda dosya SYSTEM adına yazılır | Servis modunda dosya aktarımı kapalı (`Files = null` → `rejected`); katılımsız izinler `file=false` | — (Faz 5.4 kullanıcı belirteciyle yardımcı süreç) |
+
 ## 5. Açık bulgular (S1-4)
 
 | ID | Önem | Bulgu | Durum |
@@ -224,8 +245,7 @@ S1-4'te **düzeltilenler**: AIA ile ağ isteği (iç TLS iki yön + dış TLS), 
 
 | Konu | Neden kapsam dışı | Ne zaman / ön koşul |
 |---|---|---|
-| **Servis modu** (SYSTEM servisi, oturum açma ekranı, UAC güvenli masaüstü) | Yetki yükseltme yüzeyi çok büyür (SYSTEM süreci ağdan girdi alır) | Faz 5: servis ↔ ajan IPC'si için ayrı tehdit modeli, adlandırılmış kanal ACL'leri |
-| **Katılımsız erişim** | Kural 2: varsayılan her bağlantıda onay | Faz 5: yönetici onayı, PBKDF2 ≥ 600 000, izin listesi + parola, kilitleme, denetim |
+| ~~Servis modu~~, ~~katılımsız erişim~~ | S4-2'de eklendi | §4.7 |
 | **Dosya transferi** | Dizin dışına çıkma, büyük dosya DoS | Faz 5 |
 | **Otomatik güncelleme / kod imzalama** | En değerli varlık (Kural 8); henüz anahtar yok | Faz 8: imzalı manifest (ECDSA P-256), Authenticode yayıncı denetimi, geri düşme koruması, HSM'de anahtar |
 | **Kontrol düzlemi** (hesaplar, 2FA, doğrulanmış firma) | Henüz yok; v0.1'de viewer kimliği kendinden imzalıdır | Faz 6 (B-1'in asıl çözümü) |

@@ -42,6 +42,12 @@ internal sealed partial class HostSession
     private string _peerName = "?";
     private Channel<string>? _clipboardOut;
     private readonly HostFileTransfer _files;
+    /// <summary>S4-2: viewer HELLO'da <c>caps.unattended</c> dedi (okuma döngüsü başlamadan önce yazılır).</summary>
+    private bool _viewerUnattended;
+    private int _authReceived;
+    private bool _unattendedGranted;
+    private long _lastSasTicks = long.MinValue / 2;
+    private readonly TaskCompletionSource<string> _unattendedAuth = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public HostSession(
         PeerConnection conn, SecureChannelResult channel, string sessionId, IHostPlatform platform,
@@ -63,6 +69,13 @@ internal sealed partial class HostSession
     }
 
     public Action<SessionInfo>? Started { get; init; }
+
+    /// <summary>S4-2: katılımsız erişim (yalnızca servis modunda). null: UNATTENDED_AUTH her zaman reddedilir.</summary>
+    public IUnattendedAccess? Unattended { get; init; }
+
+    /// <summary>S4-2: Ctrl+Alt+Del. null veya kullanılamıyorsa HELLO'da <c>caps.sas</c> bildirilmez, SAS_REQ yok sayılır.</summary>
+    public ISecureAttention? Sas { get; init; }
+
     public Action<SessionInfo, string>? Ended { get; init; }
 
     // Test/tanılama istatistikleri.
@@ -92,7 +105,8 @@ internal sealed partial class HostSession
         try
         {
             await _conn.SendAsync(MessageType.Hello,
-                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(_platform.LocalName), ProtocolLimits.RoleHost, _hostCodecs)), ct)
+                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(_platform.LocalName), ProtocolLimits.RoleHost, _hostCodecs)
+                    with { Sas = SasAvailable() }), ct)
                 .ConfigureAwait(false);
             var first = await _conn.ReadWithTimeoutAsync(_t.HelloTimeout, ct).ConfigureAwait(false);
             if (first.Type != MessageType.Hello)
@@ -102,7 +116,8 @@ internal sealed partial class HostSession
                 throw new ProtocolException("Karşı taraf viewer değil.");
             _peerName = hello.Name;
             _codec = VideoMessages.Negotiate(hello.Codecs, _hostCodecs) ?? ProtocolLimits.CodecJpegTiles;
-            Audit("request");
+            _viewerUnattended = hello.Unattended;
+            Audit(_viewerUnattended ? "unattended_request" : "request");
 
             reader = ReadLoopAsync();
             pinger = _conn.PingLoopAsync(ct);
@@ -114,6 +129,8 @@ internal sealed partial class HostSession
                 reject = CloseReasons.Busy;
             else if (!hello.Codecs.Contains(ProtocolLimits.CodecJpegTiles))
                 reject = CloseReasons.Unsupported;
+            else if (_viewerUnattended)
+                (consent, reject, endedBy) = await UnattendedConsentAsync(reader, pinger, ct).ConfigureAwait(false);
             else
                 (consent, reject, endedBy) = await AskConsentAsync(reader, pinger, ct).ConfigureAwait(false);
 
@@ -141,8 +158,13 @@ internal sealed partial class HostSession
             await _conn.SendAsync(MessageType.Consent,
                 Messages.EncodeConsent(new ConsentMessage(true, perms, null)), ct).ConfigureAwait(false);
             startedTicks = Environment.TickCount64;
-            info = new SessionInfo(_sessionId, _peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, perms, DateTimeOffset.UtcNow);
-            Audit("accept", perms);
+            info = new SessionInfo(_sessionId, _peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, perms, DateTimeOffset.UtcNow)
+            {
+                Unattended = _unattendedGranted,
+            };
+            Audit("accept", perms, detail: _unattendedGranted ? "unattended" : null);
+            if (consent.AllowUnattended && !_unattendedGranted && Unattended is { } ua)
+                AllowUnattendedDevice(ua);
             Audit("start", perms);
             CoreLog.Raise(Started, info, nameof(Started));
 
@@ -214,11 +236,107 @@ internal sealed partial class HostSession
         }
     }
 
+    // ── Katılımsız erişim (S4-2) ─────────────────────────────────────────────
+    private bool SasAvailable()
+    {
+        try { return Sas?.IsAvailable == true; }
+        catch (Exception ex)
+        {
+            CoreLog.Warn("SAS availability check failed", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Viewer HELLO'da <c>caps.unattended</c> dedi: onay penceresi AÇILMAZ; UNATTENDED_AUTH beklenir ve iki koşul
+    /// (izin listesi + şifre) denetlenir. Başarısızlığın nedeni viewer'a söylenmez (<c>unattended_denied</c>).
+    /// </summary>
+    private async Task<(ConsentResult? Accepted, string? Reject, Task? EndedBy)> UnattendedConsentAsync(
+        Task reader, Task pinger, CancellationToken ct)
+    {
+        var timeout = Task.Delay(_t.HelloTimeout, ct);
+        var done = await Task.WhenAny(_unattendedAuth.Task, reader, pinger, timeout).ConfigureAwait(false);
+        if (done != _unattendedAuth.Task)
+        {
+            if (done == timeout && !timeout.IsCanceled)
+                return (null, CloseReasons.Timeout, null);
+            return (null, null, done);
+        }
+        string password = await _unattendedAuth.Task.ConfigureAwait(false);
+        var access = Unattended;
+        if (access is null)
+        {
+            Audit("unattended_fail", detail: "unavailable");
+            return (null, CloseReasons.UnattendedDenied, null);
+        }
+
+        UnattendedDecision decision;
+        try
+        {
+            byte[] spki = (byte[])_channel.PeerSpkiSha256.Clone();
+            decision = await Task.Run(() => access.Authenticate(spki, password), ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            CoreLog.Warn("unattended authentication failed", ex);
+            decision = new UnattendedDecision(UnattendedOutcome.Denied, Permissions.None, "error");
+        }
+
+        bool granted = decision.Outcome == UnattendedOutcome.Granted;
+        Audit(granted ? "unattended_ok" : "unattended_fail", detail: decision.Detail);
+        if (reader.IsCompleted)
+            return (null, null, reader);
+        if (!granted)
+            return (null, CloseReasons.UnattendedDenied, null);
+        _unattendedGranted = true;
+        return (new ConsentResult(true, decision.Permissions), null, null);
+    }
+
+    private void HandleUnattendedAuth(ReadOnlySpan<byte> payload)
+    {
+        // Yalnızca HELLO'da duyurulduysa ve yalnızca bir kez; aksi protokol ihlalidir (bağlantı kapanır).
+        if (!_viewerUnattended || Interlocked.Exchange(ref _authReceived, 1) != 0)
+            throw new ProtocolException("Beklenmeyen UNATTENDED_AUTH.");
+        _unattendedAuth.TrySetResult(Messages.DecodeUnattendedAuth(payload));
+    }
+
+    private void AllowUnattendedDevice(IUnattendedAccess access)
+    {
+        try
+        {
+            access.AllowDevice((byte[])_channel.PeerSpkiSha256.Clone(), _peerName);
+            Audit("unattended_allow");
+        }
+        catch (Exception ex)
+        {
+            CoreLog.Warn("unattended allowlist update failed", ex);
+            Audit("error", detail: "unattended_allow");
+        }
+    }
+
+    private void HandleSas(Permissions? perms)
+    {
+        if (perms?.Control != true || !SasAvailable())
+            return; // izinsiz/desteklenmeyen: diğer girdiler gibi yok sayılır
+        long now = Environment.TickCount64;
+        if (now - Interlocked.Read(ref _lastSasTicks) < 1000)
+            return; // saniyede en fazla bir SAS
+        Interlocked.Exchange(ref _lastSasTicks, now);
+        Audit("sas");
+        var sas = Sas!;
+        Inject(sas.Send);
+    }
+
     // ── Onay ─────────────────────────────────────────────────────────────────
     private async Task<(ConsentResult? Accepted, string? Reject, Task? EndedBy)> AskConsentAsync(
         Task reader, Task pinger, CancellationToken ct)
     {
-        var request = new ConsentRequest(_peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, false, null);
+        var request = new ConsentRequest(_peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, false, null,
+            OfferUnattendedAllowlist: Unattended is not null);
         using var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task<ConsentResult> ask;
         try
@@ -289,7 +407,9 @@ internal sealed partial class HostSession
                 continue;
             if (f.Type == MessageType.Close)
                 return _peerReason = Messages.DecodeClose(f.Payload);
-            if (f.Type is MessageType.FileOffer or MessageType.FileChunk or MessageType.FileDone or MessageType.FileCancel)
+            if (f.Type == MessageType.UnattendedAuth)
+                HandleUnattendedAuth(f.Payload);
+            else if (f.Type is MessageType.FileOffer or MessageType.FileChunk or MessageType.FileDone or MessageType.FileCancel)
                 await _files.HandleAsync(f, _perms).ConfigureAwait(false); // izin denetimi içeride (no_permission)
             else
                 Dispatch(f);
@@ -344,6 +464,10 @@ internal sealed partial class HostSession
                 string clip = Messages.DecodeText(p, ProtocolLimits.MaxClipboardBytes);
                 if (perms?.Clipboard == true)
                     Inject(() => _platform.Clipboard.SetText(clip));
+                break;
+            case MessageType.SasRequest:
+                Messages.DecodeEmpty(p);
+                HandleSas(perms);
                 break;
             case MessageType.Hello:
             case MessageType.Consent:

@@ -183,6 +183,32 @@
 
         <!-- ── Güvenlik ── -->
         <StackPanel Visibility="{Binding Section, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Security}">
+          <!-- S4-2: katılımsız erişim (varsayılan kapalı; değişiklik yalnızca yönetici penceresinde) -->
+          <StackPanel Visibility="{Binding Unattended, Converter={x:Static c:VisibleIf.Instance}}">
+            <TextBlock Text="Katılımsız erişim" Style="{StaticResource Text.GroupLabel}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="{Binding Unattended.Title}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Unattended.Body}" Style="{StaticResource Text.Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <ItemsControl ItemsSource="{Binding Unattended.Devices}" Margin="0,8,0,0"
+                              Visibility="{Binding Unattended.HasDevices, Converter={x:Static c:VisibleIf.Instance}}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding}" Style="{StaticResource Text.Mono}" Margin="0,2"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                  <Button Style="{StaticResource Button.Secondary}" Content="Yönet… (yönetici)" Command="{Binding ManageUnattendedCommand}"
+                          Visibility="{Binding Unattended.CanManage, Converter={x:Static c:VisibleIf.Instance}}"/>
+                  <Button Style="{StaticResource Button.Secondary}" Content="Servisi kur… (yönetici)" Command="{Binding InstallServiceCommand}"
+                          Visibility="{Binding Unattended.CanInstall, Converter={x:Static c:VisibleIf.Instance}}"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource Text.Hint}" Margin="4,8,4,16" TextWrapping="Wrap"
+                       Text="Katılımsız erişim için iki koşul birden gerekir: bağlanan cihaz izin listesinde olmalı VE şifre doğru olmalı. 10 yanlış denemeden sonra 1 saat kilitlenir."/>
+          </StackPanel>
           <TextBlock Text="Engellenen cihazlar" Style="{StaticResource Text.GroupLabel}"/>
           <Border Style="{StaticResource Group}" Visibility="{Binding HasBlocked, Converter={x:Static c:VisibleIf.Instance}}">
             <ItemsControl ItemsSource="{Binding Blocked}">

@@ -1,0 +1,189 @@
+using System.Collections.ObjectModel;
+using FoxiDesk.Core.Service;
+using FoxiDesk.Desktop.Mvvm;
+using FoxiDesk.Desktop.Services;
+
+namespace FoxiDesk.Desktop.Views;
+
+/// <summary>İzin listesindeki bir cihaz (yönetici penceresi).</summary>
+public sealed class AdminDeviceItem(string spki, string name, DateTimeOffset added)
+{
+    public string Spki { get; } = spki;
+    public string Name { get; } = string.IsNullOrWhiteSpace(name) ? "Adsız cihaz" : name;
+    public string ShortFingerprint { get; } = UiText.ShortFingerprint(spki);
+    public string Added { get; } = added.ToLocalTime().ToString("d MMMM yyyy HH:mm", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
+}
+
+/// <summary>
+/// S4-2: katılımsız erişim yönetimi (yalnızca yükseltilmiş yönetici penceresinde; <c>FoxiDesk.exe --unattended-admin</c>).
+/// Varsayılan kapalı. Açmak için şifre (≥ 12 karakter) gerekir; şifre PBKDF2 ile özetlenir, kendisi saklanmaz.
+/// Şifre değişince kilitleme sayacı sıfırlanır. İzin listesine cihaz parmak iziyle (64 hex) elle de eklenebilir.
+/// </summary>
+public sealed class UnattendedAdminViewModel : ObservableObject
+{
+    private readonly ServiceConfigStore _store;
+    private bool _enabled;
+    private bool _passwordSet;
+    private string _newFingerprint = "";
+    private string _newName = "";
+    private string? _error;
+    private string? _info;
+    private string _lockText = "";
+
+    public UnattendedAdminViewModel(ServiceConfigStore store)
+    {
+        _store = store;
+        RemoveCommand = new RelayCommand(p =>
+        {
+            if (p is AdminDeviceItem d) Devices.Remove(d);
+        });
+        AddCommand = new RelayCommand(AddDevice);
+        ResetLockCommand = new RelayCommand(ResetLock);
+        Reload();
+    }
+
+    public ObservableCollection<AdminDeviceItem> Devices { get; } = [];
+
+    public bool Enabled
+    {
+        get => _enabled;
+        set => Set(ref _enabled, value);
+    }
+
+    public bool PasswordSet
+    {
+        get => _passwordSet;
+        private set
+        {
+            if (Set(ref _passwordSet, value)) OnPropertyChanged(nameof(PasswordHint));
+        }
+    }
+
+    public string PasswordHint => PasswordSet
+        ? "Şifre ayarlı. Değiştirmek için yeni şifreyi iki kez girin; boş bırakırsanız şifre değişmez."
+        : $"Şifre ayarlanmamış. En az {UnattendedAccess.MinPasswordLength} karakter.";
+
+    public string NewFingerprint
+    {
+        get => _newFingerprint;
+        set => Set(ref _newFingerprint, value);
+    }
+
+    public string NewName
+    {
+        get => _newName;
+        set => Set(ref _newName, value);
+    }
+
+    public string? Error
+    {
+        get => _error;
+        private set => Set(ref _error, value);
+    }
+
+    public string? Info
+    {
+        get => _info;
+        private set => Set(ref _info, value);
+    }
+
+    public string LockText
+    {
+        get => _lockText;
+        private set => Set(ref _lockText, value);
+    }
+
+    public RelayCommand RemoveCommand { get; }
+    public RelayCommand AddCommand { get; }
+    public RelayCommand ResetLockCommand { get; }
+
+    public void Reload()
+    {
+        var c = _store.Read();
+        Enabled = c.Unattended.Enabled;
+        PasswordSet = c.Unattended.Password is not null;
+        Devices.Clear();
+        foreach (var d in c.Unattended.AllowedDevices)
+            Devices.Add(new AdminDeviceItem(d.Spki, d.Name, d.Added));
+        var lk = c.Unattended.Lockout;
+        LockText = lk.LockedUntil is { } until && until > DateTimeOffset.UtcNow
+            ? $"Kilitli: {until.ToLocalTime():HH:mm} saatine kadar ({lk.Failures} yanlış deneme)."
+            : lk.Failures > 0 ? $"Son başarılı denemeden beri {lk.Failures} yanlış deneme." : "";
+    }
+
+    private void AddDevice()
+    {
+        Error = null;
+        var hex = new string([.. NewFingerprint.Where(Uri.IsHexDigit)]).ToLowerInvariant();
+        if (!ServiceConfigJson.IsSpkiHex(hex))
+        {
+            Error = "Parmak izi 64 onaltılık karakter olmalı (bağlanan cihazın onay panelindeki \"Ayrıntılar\" bölümünde görünür).";
+            return;
+        }
+        if (Devices.Any(d => d.Spki == hex))
+        {
+            Error = "Bu cihaz zaten listede.";
+            return;
+        }
+        if (Devices.Count >= ServiceConfigJson.MaxAllowedDevices)
+        {
+            Error = "İzin listesi dolu.";
+            return;
+        }
+        Devices.Add(new AdminDeviceItem(hex, NewName.Trim(), DateTimeOffset.UtcNow));
+        NewFingerprint = "";
+        NewName = "";
+    }
+
+    private void ResetLock()
+    {
+        _store.Update(c =>
+        {
+            c.Unattended.Lockout = new LockoutState();
+        });
+        Reload();
+        Info = "Kilit sıfırlandı.";
+    }
+
+    /// <summary>Kaydeder. Hata metni döner (null = başarılı). Şifreler çağırandan (PasswordBox) gelir ve saklanmaz.</summary>
+    public string? Save(string newPassword, string confirm)
+    {
+        Error = null;
+        Info = null;
+        PasswordHashRecord? hash = null;
+        if (newPassword.Length > 0 || confirm.Length > 0)
+        {
+            if (!string.Equals(newPassword, confirm, StringComparison.Ordinal))
+                return Error = "Şifreler aynı değil.";
+            if (UnattendedAccess.ValidateNewPassword(newPassword) is { } rule)
+                return Error = rule;
+            hash = UnattendedAccess.HashPassword(newPassword);
+        }
+        if (Enabled && !PasswordSet && hash == null)
+            return Error = "Katılımsız erişimi açmak için bir şifre belirleyin.";
+        if (Enabled && Devices.Count == 0)
+            return Error = "Katılımsız erişimi açmak için en az bir izinli cihaz gerekir (iki koşul birden aranır).";
+
+        var devices = Devices.Select(d => new AllowedDevice { Spki = d.Spki, Name = d.Name == "Adsız cihaz" ? "" : d.Name, Added = DateTimeOffset.UtcNow }).ToList();
+        _store.Update(c =>
+        {
+            var u = c.Unattended;
+            u.Enabled = Enabled;
+            if (hash != null)
+            {
+                u.Password = hash;
+                u.Lockout = new LockoutState(); // yeni şifre: sayaç sıfırdan
+            }
+            // Var olan kayıtların eklenme zamanını koru.
+            var old = u.AllowedDevices.ToDictionary(d => d.Spki, d => d.Added);
+            foreach (var d in devices)
+            {
+                if (old.TryGetValue(d.Spki, out var added)) d.Added = added;
+            }
+            u.AllowedDevices = devices;
+        });
+        Reload();
+        Info = Enabled ? "Kaydedildi. Katılımsız erişim AÇIK." : "Kaydedildi. Katılımsız erişim kapalı.";
+        return null;
+    }
+}

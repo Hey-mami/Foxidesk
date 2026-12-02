@@ -124,9 +124,13 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x44 | FILE_RESULT | H→V | JSON `{"id":..,"ok":true/false,"reason":"rejected\|hash_mismatch\|too_large\|io\|cancelled\|no_permission\|bad_name\|busy"}` |
 | 0x45 | FILE_CANCEL | ↔ | `u32 id` |
 | 0x46 | FILE_ACK | H→V | JSON `{"id":..,"offset":<u64>}` — host'un o ana kadar aldığı bayt (akış denetimi) |
+| 0x50 | SAS_REQ | V→H | boş — Ctrl+Alt+Del (S4-2). Yalnızca host HELLO'da `caps.sas=true` dediyse ve `perms.control=true` ise; aksi hâlde host **yok sayar**. Host saniyede en fazla bir SAS işler |
+| 0x51 | UNATTENDED_AUTH | V→H | JSON `{"password":"..."}` (1–256 karakter) — katılımsız erişim (S4-2). Yalnızca viewer HELLO'da `caps.unattended=true` dediyse, HELLO'dan sonra **bir kez**; aksi protokol ihlali |
 | 0x7D | PONG | ↔ | `u64` (PING'deki değer) |
 | 0x7E | PING | ↔ | `u64` gönderenin zaman damgası (ms) |
 | 0x7F | CLOSE | ↔ | JSON `{"reason":"user"}` |
+
+**HELLO yetenekleri (S4-2):** `caps.sas` (host → viewer, bool): uzaktan Ctrl+Alt+Del destekleniyor (servis modu + `SoftwareSASGeneration` ilkesi). `caps.unattended` (viewer → host, bool): viewer HELLO'dan hemen sonra UNATTENDED_AUTH gönderecek. İkisi de yalnızca `true` iken yazılır; eksik = `false` (eski sürümlerle uyumlu).
 
 ### 4.1 Akış
 
@@ -142,6 +146,23 @@ V: ACK(1) →           ← H: TILES(2) ...
 - Viewer izinsiz mesaj gönderirse (control=false iken INPUT_*, clipboard=false iken CLIPBOARD) host mesajı **yok sayar**.
 - Herhangi bir ayrıştırma hatası → bağlantı kapatılır.
 - Taraflardan biri 30 sn boyunca hiçbir çerçeve almazsa kapatır (PING her 10 sn).
+
+### 4.1.1 Katılımsız erişim (S4-2)
+
+```
+V: HELLO {caps.unattended:true} →     ← H: HELLO {caps.sas?}
+V: UNATTENDED_AUTH {password} →
+                      (host onay penceresi AÇMAZ; iki koşulu denetler)
+                      ← H: CONSENT accepted=true, perms {view, control, clipboard}   (file=false)
+                   ya ← H: CONSENT accepted=false, reason="unattended_denied"
+```
+- Yalnızca servis modunda; varsayılan **kapalı** (makine sahibi yönetici yetkisiyle açar).
+- **İki koşul birden:** viewer'ın iç TLS'te kanıtladığı SPKI izin listesinde **ve** şifre doğru (PBKDF2-SHA256 600.000, 16 bayt salt, sabit zamanlı karşılaştırma).
+- Kapalı, şifre yok, cihaz izinli değil, şifre yanlış, kilitli — hepsi aynı yanıt: `unattended_denied` (hangisi olduğu söylenmez). Ret durumunda onay penceresine **düşülmez**.
+- Kilitleme: 3 yanlıştan sonra her deneme için bekleme 1, 2, 4 … sn; 10 yanlışta 1 saat. Sayaç diskte. Bekleme/kilitte şifre denetlenmez.
+- UNATTENDED_AUTH 10 sn (HELLO zaman aşımı) içinde gelmezse `timeout`.
+- Onay verilse bile oturum boyunca bant gösterilir (PLAN.md §5 kural 1); denetim kaydı: `unattended_request`, `unattended_ok`/`unattended_fail` (ayrıntı kodu; şifre asla).
+- Şifre yalnızca iç TLS içinde gider; relay görmez. Viewer şifreyi saklamaz.
 
 ### 4.3 Video (Faz 7, H.264)
 

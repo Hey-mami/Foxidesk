@@ -14,6 +14,12 @@ internal sealed record HelloMessage(string Name, string Role, IReadOnlyList<stri
     /// <summary>Faz 7: kodek listesiyle (tercih sırası; "jpeg-tiles" her zaman sonda).</summary>
     public static HelloMessage Create(string name, string role, IEnumerable<string>? codecs) =>
         new(name, role, VideoMessages.AdvertisedCodecs(codecs), ["scancode", "unicode"]);
+
+    /// <summary>S4-2 (host → viewer): uzaktan Ctrl+Alt+Del destekleniyor (<c>caps.sas</c>).</summary>
+    public bool Sas { get; init; }
+
+    /// <summary>S4-2 (viewer → host): HELLO'dan sonra UNATTENDED_AUTH gelecek (<c>caps.unattended</c>).</summary>
+    public bool Unattended { get; init; }
 }
 
 internal sealed record ConsentMessage(bool Accepted, Permissions Permissions, string? Reason);
@@ -36,7 +42,13 @@ internal static class Messages
         V = ProtocolLimits.Version,
         Name = m.Name,
         Role = m.Role,
-        Caps = new CapsDto { Codecs = [.. m.Codecs], Keyboard = [.. m.Keyboard] },
+        Caps = new CapsDto
+        {
+            Codecs = [.. m.Codecs], Keyboard = [.. m.Keyboard],
+            // Yalnızca true iken yazılır: eski sürümlerle bayt düzeyinde aynı HELLO.
+            Sas = m.Sas ? true : null,
+            Unattended = m.Unattended ? true : null,
+        },
     }, CoreJsonContext.Default.HelloDto);
 
     public static HelloMessage DecodeHello(ReadOnlySpan<byte> p)
@@ -52,7 +64,11 @@ internal static class Messages
             throw new ProtocolException("Çok fazla yetenek.");
         if (codecs.Any(c => c is null) || keyboard.Any(c => c is null))
             throw new ProtocolException("Geçersiz yetenek.");
-        return new HelloMessage(TextSanitizer.DisplayName(d.Name), d.Role, codecs, keyboard);
+        return new HelloMessage(TextSanitizer.DisplayName(d.Name), d.Role, codecs, keyboard)
+        {
+            Sas = d.Caps?.Sas == true,
+            Unattended = d.Caps?.Unattended == true,
+        };
     }
 
     // ── CONSENT ──────────────────────────────────────────────────────────────
@@ -348,6 +364,24 @@ internal static class Messages
     {
         var d = CoreJsonContext.Parse(p, CoreJsonContext.Default.SelectMonitorDto);
         return d.Index is int i and >= 0 ? i : throw new ProtocolException("Geçersiz monitör indeksi.");
+    }
+
+    // ── UNATTENDED_AUTH (S4-2) ───────────────────────────────────────────────
+    public static byte[] EncodeUnattendedAuth(string password)
+    {
+        if (string.IsNullOrEmpty(password) || password.Length > ProtocolLimits.MaxUnattendedPasswordChars)
+            throw new ArgumentOutOfRangeException(nameof(password), "Şifre uzunluğu geçersiz.");
+        return JsonSerializer.SerializeToUtf8Bytes(new UnattendedAuthDto { Password = password }, CoreJsonContext.Default.UnattendedAuthDto);
+    }
+
+    public static string DecodeUnattendedAuth(ReadOnlySpan<byte> p)
+    {
+        if (p.Length > 4 * 1024)
+            throw new ProtocolException("UNATTENDED_AUTH çok büyük.");
+        var d = CoreJsonContext.Parse(p, CoreJsonContext.Default.UnattendedAuthDto);
+        return d.Password is { Length: > 0 and <= ProtocolLimits.MaxUnattendedPasswordChars } pw
+            ? pw
+            : throw new ProtocolException("UNATTENDED_AUTH şifresi geçersiz.");
     }
 
     public static byte[] EncodeClose(string reason) =>

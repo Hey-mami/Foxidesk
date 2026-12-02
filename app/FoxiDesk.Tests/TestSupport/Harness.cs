@@ -54,10 +54,17 @@ internal sealed class Harness : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private Task? _run;
 
-    public Harness(IConsentPrompt consent, Timings? hostTimings = null)
+    /// <param name="wrapPlatform">S4-2: host'a sahte platform yerine verilecek platform (ör. servis vekili).</param>
+    public Harness(IConsentPrompt consent, Timings? hostTimings = null, IUnattendedAccess? unattended = null,
+        ISecureAttention? sas = null, Func<FakePlatform, IHostPlatform>? wrapPlatform = null)
     {
         Platform = new FakePlatform(consent);
-        Agent = new HostAgent(Relay.Endpoint, HostIdentity, Platform, Audit) { Timings = hostTimings ?? TestTimings.Fast };
+        Agent = new HostAgent(Relay.Endpoint, HostIdentity, wrapPlatform?.Invoke(Platform) ?? Platform, Audit)
+        {
+            Timings = hostTimings ?? TestTimings.Fast,
+            Unattended = unattended,
+            Sas = sas,
+        };
         Agent.SessionCreated = s => Sessions.Enqueue(s);
         Agent.SessionStarted += s => Started.Enqueue(s);
         Agent.SessionEnded += (s, r) => Ended.Enqueue((s, r));
@@ -78,9 +85,11 @@ internal sealed class Harness : IAsyncDisposable
     public string HostId => FakeRelay.IdFor(HostIdentity.SubjectPublicKeyInfo);
 
     /// <param name="hostTimings">Host ajanının zamanlamaları (varsayılan <see cref="TestTimings.Fast"/>).</param>
-    public static async Task<Harness> StartAsync(IConsentPrompt consent, Timings? hostTimings = null)
+    public static Task<Harness> StartAsync(IConsentPrompt consent, Timings? hostTimings = null) =>
+        StartAsync(new Harness(consent, hostTimings));
+
+    public static async Task<Harness> StartAsync(Harness h)
     {
-        var h = new Harness(consent, hostTimings);
         var id = Wait.ForEventAsync<string>(a => h.Agent.IdAssigned += a);
         h._run = h.Agent.RunAsync(h._cts.Token);
         await id;
@@ -95,6 +104,11 @@ internal sealed class Harness : IAsyncDisposable
     public Task<ViewerSession> ConnectAsync(ViewerOptions options, string name = "Ali") =>
         ViewerConnector.ConnectAsync(Relay.Endpoint, ViewerIdentity, HostId, name,
             KnownHosts, options, TestTimings.Fast, CancellationToken.None);
+
+    /// <summary>S4-2: katılımsız erişim şifresiyle bağlanır.</summary>
+    public Task<ViewerSession> ConnectUnattendedAsync(string password, string name = "Ali") =>
+        ViewerConnector.ConnectAsync(Relay.Endpoint, ViewerIdentity, HostId, name, KnownHosts, ViewerOptions.Default with { UnattendedPassword = password },
+            TestTimings.Fast, CancellationToken.None);
 
     public async ValueTask DisposeAsync()
     {

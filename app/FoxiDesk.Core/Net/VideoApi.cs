@@ -25,4 +25,11 @@ public sealed record ViewerOptions
     /// sona eklenir (yedek her zaman çalışır); bilinmeyen adlar atılır.
     /// </summary>
     public IReadOnlyList<string> Codecs { get; init; } = [Platform.VideoCodecs.JpegTiles];
+
+    /// <summary>
+    /// S4-2: katılımsız erişim şifresi (null = normal, onaylı bağlantı). Verilirse HELLO'da <c>caps.unattended</c> ve
+    /// ardından iç TLS içinde UNATTENDED_AUTH gönderilir (relay görmez); host onay penceresi açmaz, iki koşul
+    /// sağlanmazsa oturum <c>"unattended_denied"</c> ile kapanır. 1–256 karakter. Saklanmaz.
+    /// </summary>
+    public string? UnattendedPassword { get; init; }
 }

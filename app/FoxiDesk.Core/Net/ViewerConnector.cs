@@ -28,6 +28,13 @@ public static class ViewerConnector
         IKnownHosts knownHosts, ViewerOptions options, CancellationToken ct) =>
         ConnectAsync(relay, identity, targetId, localName, knownHosts, options, Timings.Default, ct);
 
+    /// <summary>S4-2: katılımsız erişim şifresiyle (bkz. <see cref="ViewerOptions.UnattendedPassword"/>).</summary>
+    public static Task<ViewerSession> ConnectAsync(
+        RelayEndpoint relay, IDeviceIdentity identity, string targetId, string localName,
+        IKnownHosts knownHosts, string? unattendedPassword, CancellationToken ct) =>
+        ConnectAsync(relay, identity, targetId, localName, knownHosts,
+            ViewerOptions.Default with { UnattendedPassword = unattendedPassword }, Timings.Default, ct);
+
     internal static Task<ViewerSession> ConnectAsync(
         RelayEndpoint relay, IDeviceIdentity identity, string targetId, string localName,
         IKnownHosts knownHosts, Timings timings, CancellationToken ct) =>
@@ -38,6 +45,7 @@ public static class ViewerConnector
         IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ValidatePassword(options.UnattendedPassword);
         ArgumentNullException.ThrowIfNull(relay);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(targetId);
@@ -93,6 +101,13 @@ public static class ViewerConnector
         IKnownHosts knownHosts, ViewerOptions options, CancellationToken ct) =>
         ConnectLanAsync(endpoint, expectedId, identity, localName, knownHosts, options, Timings.Default, ct);
 
+    /// <summary>S4-2: yerel ağ + katılımsız erişim şifresi (bkz. <see cref="ViewerOptions.UnattendedPassword"/>).</summary>
+    public static Task<ViewerSession> ConnectLanAsync(
+        IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, string? unattendedPassword, CancellationToken ct) =>
+        ConnectLanAsync(endpoint, expectedId, identity, localName, knownHosts,
+            ViewerOptions.Default with { UnattendedPassword = unattendedPassword }, Timings.Default, ct);
+
     internal static Task<ViewerSession> ConnectLanAsync(
         IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
         IKnownHosts knownHosts, Timings timings, CancellationToken ct) =>
@@ -103,6 +118,7 @@ public static class ViewerConnector
         IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ValidatePassword(options.UnattendedPassword);
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(knownHosts);
@@ -166,6 +182,12 @@ public static class ViewerConnector
         return await HelloAsync(lanChannel, actualId, localName, options, timings, ct).ConfigureAwait(false);
     }
 
+    private static void ValidatePassword(string? password)
+    {
+        if (password is not null && (password.Length == 0 || password.Length > ProtocolLimits.MaxUnattendedPasswordChars))
+            throw new ArgumentOutOfRangeException(nameof(password), "Katılımsız erişim şifresi 1–256 karakter olmalı.");
+    }
+
     private static async Task<ViewerSession> HelloAsync(
         SecureChannelResult channel, string id, string localName, ViewerOptions options, Timings timings, CancellationToken ct)
     {
@@ -175,7 +197,8 @@ public static class ViewerConnector
         {
             var codecs = VideoMessages.AdvertisedCodecs(options.Codecs);
             await conn.SendAsync(MessageType.Hello,
-                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(localName), ProtocolLimits.RoleViewer, codecs)), ct)
+                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(localName), ProtocolLimits.RoleViewer, codecs)
+                    with { Unattended = options.UnattendedPassword is not null }), ct)
                 .ConfigureAwait(false);
             var f = await conn.ReadWithTimeoutAsync(timings.HelloTimeout, ct).ConfigureAwait(false);
             if (f.Type != MessageType.Hello)
@@ -183,11 +206,18 @@ public static class ViewerConnector
             var hello = Messages.DecodeHello(f.Payload);
             if (hello.Role != ProtocolLimits.RoleHost)
                 throw new ProtocolException("Karşı taraf host değil.");
+            if (options.UnattendedPassword is { } pw)
+            {
+                // Yalnızca iç TLS kurulup host'un HELLO'su alındıktan sonra (doğru cihaz, TOFU denetlendi).
+                await conn.SendAsync(MessageType.UnattendedAuth, Messages.EncodeUnattendedAuth(pw), ct).ConfigureAwait(false);
+            }
             ok = true;
             return new ViewerSession(conn, id, channel, hello.Name, timings)
             {
                 LocalCodecs = codecs,
                 PeerCodecs = hello.Codecs,
+                HostSupportsSas = hello.Sas,
+                UnattendedRequested = options.UnattendedPassword is not null,
             };
         }
         catch (ProtocolException)

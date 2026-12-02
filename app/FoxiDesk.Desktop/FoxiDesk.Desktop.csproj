@@ -12,6 +12,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Kendi Main'imiz (Program.cs): tek örnek, ekran görüntüsü modu ve komut satırı App nesnesinden önce işlenir. -->
     <StartupObject>FoxiDesk.Desktop.Program</StartupObject>
+    <!-- S4-2: FoxiDesk.Service (çerçeveye bağlı exe) referansı tek dosya/self-contained yayında hata vermesin; servis kurulumu çerçeveye bağlı çıktıdan yapılır. -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
     <Version>0.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
@@ -26,5 +28,7 @@
   <ItemGroup>
     <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />
     <ProjectReference Include="..\FoxiDesk.Windows\FoxiDesk.Windows.csproj" />
+    <!-- S4-2: servis exe'si uygulamanın yanına kopyalanır (servis kurulum komutu ikisini birlikte Program Files'a kurar). -->
+    <ProjectReference Include="..\FoxiDesk.Service\FoxiDesk.Service.csproj" />
   </ItemGroup>
 </Project>

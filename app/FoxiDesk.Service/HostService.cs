@@ -1,0 +1,202 @@
+using FoxiDesk.Core.Identity;
+using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Service;
+using FoxiDesk.Windows.Identity;
+using FoxiDesk.Windows.Imaging;
+using FoxiDesk.Windows.Service;
+using Microsoft.Extensions.Hosting;
+
+namespace FoxiDesk.Service;
+
+/// <summary>
+/// S4-2: servisin ana döngüsü. Ayarları (<see cref="ServicePaths.ConfigFile"/>) okur, makine kimliğiyle
+/// <see cref="HostAgent"/>'ı (LAN veya relay) çalıştırır, oturum ajanını yönetir ve herkesin okuyabildiği durum dosyasını
+/// yazar. Ayarlarda mod/relay/ad değişirse host ajanı yeniden başlatılır. Katılımsız erişim ayarları her denemede
+/// dosyadan okunur (yönetici değiştirince servis yeniden başlatılmadan geçerli olur).
+/// </summary>
+internal sealed class HostService(SessionChanges changes) : BackgroundService
+{
+    private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(5);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Yield();
+        try
+        {
+            await RunAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            ServiceLog.Write("service failed: " + ex.GetType().Name + " " + ex.Message);
+            throw; // SCM hata eylemleri (yeniden başlatma) devreye girer
+        }
+    }
+
+    private async Task RunAsync(CancellationToken stop)
+    {
+        if (!SecureDirectory.IsLocalSystem())
+            ServiceLog.Write("warning: not running as LocalSystem; session agent cannot be started");
+        SecureDirectory.Ensure(ServicePaths.DataDir, usersCanRead: false);
+        SecureDirectory.Ensure(ServicePaths.StatusDir, usersCanRead: true);
+        ServiceLog.Write("service starting");
+
+        var store = new ServiceConfigStore(ServicePaths.ConfigFile);
+        using var identity = new CngDeviceIdentity(ServicePaths.DeviceCertFile, machineKey: true);
+        var unattended = new UnattendedAccess(store);
+        var sas = new SasSender();
+        var audit = new JsonLinesAuditLog(ServicePaths.AuditFile);
+        AgentManager? agents = null;
+        var hub = new AgentHub(() => agents?.UserLoggedOn == true, "", new GdiJpegEncoder());
+        agents = new AgentManager(hub, changes);
+        var agentsTask = agents.RunAsync(stop);
+        using var status = new StatusWriter(store, sas, hub);
+        unattended.Changed += status.Poke;
+
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                ServiceConfig config;
+                try
+                {
+                    config = store.Read();
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    ServiceLog.Write("config unreadable: " + ex.GetType().Name);
+                    status.Write(null, ServiceConfig.ModeLan, "error");
+                    await Task.Delay(TimeSpan.FromSeconds(10), stop).ConfigureAwait(false);
+                    continue;
+                }
+                var key = (config.Mode, config.RelayHost, config.RelayPort, config.RelayPin, config.DisplayName);
+                if (!config.IsLanMode && !config.IsRelayConfigured)
+                {
+                    status.Write(null, config.Mode, "needs_setup");
+                    await WaitConfigChangeAsync(store, key, status, null, stop).ConfigureAwait(false);
+                    continue;
+                }
+
+                var platform = hub.ReplacePlatform(config.DisplayName);
+                await using var agent = config.IsLanMode
+                    ? new HostAgent(new LanHostOptions(), identity, platform, audit) { Unattended = unattended, Sas = sas }
+                    : new HostAgent(config.ToEndpoint(), identity, platform, audit) { Unattended = unattended, Sas = sas };
+                hub.Bind(agent);
+                agent.StatusChanged += _ => status.Poke();
+                LanDiscovery? discovery = null;
+                if (config.IsLanMode)
+                {
+                    discovery = new LanDiscovery(LanId.For(identity));
+                    discovery.Error += code => ServiceLog.Write("lan discovery: " + code);
+                    discovery.Start();
+                }
+                using var runCts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                var run = agent.RunAsync(runCts.Token);
+                ServiceLog.Write("host agent started: " + config.Mode);
+                try
+                {
+                    await WaitConfigChangeAsync(store, key, status, () =>
+                    {
+                        discovery?.SetAnnounce(agent.Status is HostAgentStatus.Online or HostAgentStatus.InSession ? agent.LanPort : null);
+                        return agent;
+                    }, stop).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await runCts.CancelAsync().ConfigureAwait(false);
+                    try { await run.ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is OperationCanceledException) { }
+                    if (discovery is not null)
+                        await discovery.DisposeAsync().ConfigureAwait(false);
+                }
+                ServiceLog.Write("host agent restarting (config changed)");
+            }
+        }
+        finally
+        {
+            try { await agentsTask.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            agents.Dispose();
+            ServiceLog.Write("service stopped");
+        }
+    }
+
+    /// <summary>Ayarların bağlantı kısmı değişene kadar bekler; arada durum dosyasını yeniler.</summary>
+    private static async Task WaitConfigChangeAsync(ServiceConfigStore store,
+        (string, string?, int, string?, string) key, StatusWriter status, Func<HostAgent>? tick, CancellationToken stop)
+    {
+        while (true)
+        {
+            var agent = tick?.Invoke();
+            status.Write(agent);
+            await status.WaitAsync(StatusInterval, stop).ConfigureAwait(false);
+            try
+            {
+                var c = store.Read();
+                if ((c.Mode, c.RelayHost, c.RelayPort, c.RelayPin, c.DisplayName) != key)
+                    return;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                return; // bozuk ayar: dış döngü hata durumunu yazar
+            }
+        }
+    }
+
+    /// <summary>Durum dosyası (herkes okur; sır yok).</summary>
+    private sealed class StatusWriter(ServiceConfigStore store, SasSender sas, AgentHub hub) : IDisposable
+    {
+        private readonly SemaphoreSlim _poke = new(0, int.MaxValue);
+        private HostAgent? _last;
+
+        public void Poke() => _poke.Release();
+
+        public void Dispose() => _poke.Dispose();
+
+        public async Task WaitAsync(TimeSpan timeout, CancellationToken ct) =>
+            await _poke.WaitAsync(timeout, ct).ConfigureAwait(false);
+
+        public void Write(HostAgent? agent) => Write(agent, null, null);
+
+        public void Write(HostAgent? agent, string? mode, string? state)
+        {
+            _last = agent ?? _last;
+            var a = agent;
+            var s = new ServiceStatus { Updated = DateTimeOffset.UtcNow };
+            try
+            {
+                var c = store.Read();
+                s.Mode = mode ?? c.Mode;
+                s.UnattendedEnabled = c.Unattended.Enabled;
+                s.PasswordSet = c.Unattended.Password is not null;
+                s.LockedUntil = c.Unattended.Lockout.LockedUntil;
+                s.AllowedDevices = [.. c.Unattended.AllowedDevices.Select(d => new AllowedDeviceStatus { Spki = d.Spki, Name = d.Name, Added = d.Added })];
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                s.Mode = mode ?? ServiceConfig.ModeLan;
+                state ??= "error";
+            }
+            s.Id = a?.Id;
+            s.State = state ?? (a?.Status switch
+            {
+                HostAgentStatus.Online => hub.InSession ? "in_session" : "online",
+                HostAgentStatus.InSession => "in_session",
+                HostAgentStatus.Reconnecting => "reconnecting",
+                _ => "starting",
+            });
+            try { s.SasAvailable = sas.IsAvailable; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+            try
+            {
+                ServiceConfigStore.WriteAtomic(ServicePaths.StatusFile, ServiceConfigJson.SerializeStatus(s));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ServiceLog.Write("status write failed: " + ex.GetType().Name);
+            }
+        }
+    }
+}

@@ -22,14 +22,34 @@ public sealed class CngDeviceIdentity : IDeviceIdentity, IDisposable
     public byte[] SubjectPublicKeyInfo { get; }
     public byte[] SpkiSha256 { get; }
 
-    /// <summary>Anahtar adı (CNG deposunda).</summary>
+    /// <summary>Anahtar adı (CNG kullanıcı deposunda).</summary>
     public static string KeyName => $"{Brand.ProductName}-Device";
 
+    /// <summary>
+    /// S4-2: servis kimliğinin anahtar adı (CNG makine deposu). Kullanıcı anahtarından AYRI bir addır: servis ile
+    /// kullanıcı uygulaması farklı cihaz kimliklerine (farklı ID) sahiptir; kullanıcı, servisin anahtarını kullanamaz.
+    /// Makine deposundaki anahtar dosyasının ACL'i oluşturan sürece (LocalSystem) ve Administrators'a aittir.
+    /// </summary>
+    public static string MachineKeyName => $"{Brand.ProductName}-ServiceDevice";
+
     /// <param name="certCachePath">Açık sertifikanın önbellek dosyası (ör. %AppData%\Ürün\device.cer).</param>
-    /// <param name="machineKey">true: makine deposu (servis modu için, yönetici gerekir). Varsayılan: kullanıcı deposu.</param>
+    /// <param name="machineKey">true: makine deposu, <see cref="MachineKeyName"/> (servis modu, SYSTEM/yönetici gerekir). Varsayılan: kullanıcı deposu.</param>
     public CngDeviceIdentity(string certCachePath, bool machineKey = false)
-        : this(certCachePath, KeyName, machineKey)
+        : this(certCachePath, machineKey ? MachineKeyName : KeyName, machineKey)
     {
+    }
+
+    /// <summary>Servis kimliğinin makine anahtarını siler (kaldırmada "--purge"). Yoksa false.</summary>
+    public static bool DeleteMachineKey() => DeleteKey(MachineKeyName, machineKey: true);
+
+    internal static bool DeleteKey(string keyName, bool machineKey)
+    {
+        var opts = machineKey ? CngKeyOpenOptions.MachineKey : CngKeyOpenOptions.None;
+        if (!CngKey.Exists(keyName, Provider, opts))
+            return false;
+        using var key = CngKey.Open(keyName, Provider, opts);
+        key.Delete();
+        return true;
     }
 
     /// <summary>Testler için: gerçek cihaz anahtarına dokunmamak üzere farklı bir CNG anahtar adı.</summary>

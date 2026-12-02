@@ -415,7 +415,8 @@
               <TextBlock x:Name="FileLabel" Text="Dosya gönder…" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
-          <Button x:Name="CadButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.CadTip}" IsEnabled="False">
+          <Button x:Name="CadButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding SasTip}" ToolTipService.ShowOnDisabled="True"
+                  Command="{Binding SasCommand}" AutomationProperties.Name="Ctrl+Alt+Del gönder">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Cad}"/>
           </Button>
           <Button x:Name="OverflowButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="Diğer araçlar" AutomationProperties.Name="Diğer araçlar"

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    S4-2: Windows servisi (LocalSystem). Host kimliğini (makine CNG anahtarı) taşır, HostAgent'ı (LAN/relay) çalıştırır ve
+    etkin konsol oturumunda oturum ajanını (FoxiDesk.exe, session-agent modu) başlatır. Arayüzü yoktur.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- GDI+ JPEG kodlayıcı (FoxiDesk.Windows) System.Drawing'e ihtiyaç duyar. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>FoxiDesk.Service</RootNamespace>
+    <AssemblyName>FoxiDesk.Service</AssemblyName>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <Version>0.2.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- ADR-006: onaylı paket (MIT, Microsoft). Servis yaşam döngüsü + SERVICE_CONTROL_SESSIONCHANGE. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FoxiDesk.Core\FoxiDesk.Core.csproj" />
+    <ProjectReference Include="..\FoxiDesk.Windows\FoxiDesk.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FoxiDesk.Windows.Tests" />
+  </ItemGroup>
+</Project>

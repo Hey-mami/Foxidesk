@@ -121,6 +121,7 @@ internal static class ViewerText
     {
         "user" => "Bağlantı sonlandırıldı.",
         "rejected" => "Karşı taraf bağlantıyı reddetti.",
+        "unattended_denied" => "Katılımsız erişim reddedildi: şifre yanlış, bu cihaz izinli değil, katılımsız erişim kapalı veya çok fazla yanlış deneme nedeniyle geçici olarak kilitli.",
         "timeout" => "Bağlantı zaman aşımına uğradı.",
         "error" => "Bağlantı bir hata nedeniyle kapandı.",
         "closed" => "Bağlantı kapandı.",
@@ -131,6 +132,7 @@ internal static class ViewerText
     {
         "user" => "Bağlantı sonlandırıldı",
         "rejected" => "Bağlantı reddedildi",
+        "unattended_denied" => "Katılımsız erişim reddedildi",
         "timeout" => "Zaman aşımı",
         "error" => "Bağlantı hatası",
         _ => "Bağlantı kapandı",

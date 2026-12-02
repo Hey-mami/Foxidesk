@@ -64,6 +64,15 @@ public sealed partial class ViewerSession : IAsyncDisposable
     /// <summary>Faz 7: yumuşatılmış gidiş-dönüş süresi (PING/PONG, ~2 sn'de bir); henüz ölçülmediyse null.</summary>
     public TimeSpan? RoundTripTime => _conn.Rtt.Smoothed;
 
+    /// <summary>
+    /// S4-2: host HELLO'da <c>caps.sas=true</c> bildirdi (servis modu + <c>SoftwareSASGeneration</c> ilkesi).
+    /// Ctrl+Alt+Del düğmesi yalnızca bu true ve kontrol izni varken etkinleştirilmelidir.
+    /// </summary>
+    public bool HostSupportsSas { get; internal init; }
+
+    /// <summary>S4-2: bu oturum katılımsız erişim şifresiyle istendi.</summary>
+    public bool UnattendedRequested { get; internal init; }
+
     /// <summary>Test kancası: false ise izinsiz girdi de gönderilir (host'un yok saymasını sınamak için).</summary>
     internal bool EnforceLocalPermissions { get; set; } = true;
 
@@ -216,6 +225,8 @@ public sealed partial class ViewerSession : IAsyncDisposable
                     RequireAccepted();
                     HandleFileMessage(f);
                     break;
+                case MessageType.SasRequest:  // S4-2: yalnızca viewer → host
+                case MessageType.UnattendedAuth:
                 case MessageType.FileOffer:   // v1: yalnızca viewer → host
                 case MessageType.FileChunk:
                 case MessageType.FileDone:
@@ -262,6 +273,15 @@ public sealed partial class ViewerSession : IAsyncDisposable
 
     public ValueTask ReleaseAllAsync() =>
         Allowed(p => p.Control) ? SendAsync(MessageType.ReleaseAll, ReadOnlyMemory<byte>.Empty) : ValueTask.CompletedTask;
+
+    /// <summary>
+    /// S4-2: Ctrl+Alt+Del (SAS_REQ, 0x50). Yalnızca kontrol izni varken ve host desteklediğini bildirdiyse gönderilir;
+    /// host da ayrıca denetler (izinsizse yok sayar).
+    /// </summary>
+    public ValueTask SendSasAsync() =>
+        (HostSupportsSas || !EnforceLocalPermissions) && Allowed(p => p.Control)
+            ? SendAsync(MessageType.SasRequest, ReadOnlyMemory<byte>.Empty)
+            : ValueTask.CompletedTask;
 
     public ValueTask SelectMonitorAsync(int index)
     {

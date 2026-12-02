@@ -2,6 +2,14 @@
 
 ## [Yayınlanmadı]
 ### Eklendi
+- S4-2 (Faz 5 servis modu + katılımsız erişim): `FoxiDesk.Service` (LocalSystem Windows servisi; makine kapsamlı CNG kimliği,
+  LAN/relay HostAgent, `%ProgramData%` ayarları SYSTEM+Administrators ACL'li), kullanıcının konsol oturumunda SYSTEM olarak
+  çalışan oturum ajanı (`FoxiDesk.exe --session-agent`: giriş masaüstünü izleyerek yakalama/girdi — oturum açma ekranı ve UAC —,
+  onay paneli, her zaman bant), yalnızca SYSTEM'e açık named pipe + doğrulamalı kanal protokolü, Ctrl+Alt+Del (`SAS_REQ` 0x50,
+  `caps.sas`, `SendSAS` + `SoftwareSASGeneration`), katılımsız erişim (`UNATTENDED_AUTH` 0x51; varsayılan kapalı, yönetici açar,
+  izin listesi + PBKDF2 parola, üstel bekleme + 1 saat kilit, kalıcı sayaç, denetim kaydı), `--install-service` /
+  `--uninstall-service` / `--unattended-admin`, Ayarlar › Güvenlik › Katılımsız erişim, onay panelinde "Bu cihaza katılımsız
+  erişim izni ver" (işaretsiz), viewer'da "Katılımsız bağlan" ve etkin Ctrl+Alt+Del düğmesi; `docs/SERVIS-TEST.md`.
 - Faz 0: repo iskeleti, protokol sözleşmesi, ADR 001–006, CI.
 - Faz 1: Go relay sunucusu (host kaydı + imza kanıtı, kalıcı ID, eşleştirme, bayt aktarımı, hız sınırları, systemd birimi, testler ve fuzz).
 - Go relay ↔ C# entegrasyon testi.

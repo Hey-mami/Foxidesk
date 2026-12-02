@@ -18,6 +18,7 @@ public sealed class ConsentViewModel : ObservableObject
     private bool _allowControl;
     private bool _allowClipboard;
     private bool _allowFiles;
+    private bool _allowUnattended;
     private bool _acceptEnabled;
     private double _armProgress;
     private int _secondsLeft = TimeoutSeconds;
@@ -79,6 +80,16 @@ public sealed class ConsentViewModel : ObservableObject
         {
             if (Set(ref _allowFiles, value)) PermissionsChanged();
         }
+    }
+
+    /// <summary>S4-2: servis modunda "Bu cihaza katılımsız erişim izni ver" seçeneği gösterilir.</summary>
+    public bool OfferUnattended => Request.OfferUnattendedAllowlist;
+
+    /// <summary>S4-2: varsayılan işaretsiz; yalnızca kabulde ve seçenek sunulduysa geçerlidir.</summary>
+    public bool AllowUnattended
+    {
+        get => _allowUnattended;
+        set => Set(ref _allowUnattended, value && OfferUnattended);
     }
 
     /// <summary>Düğme metni seçili izni söyler (U-8).</summary>
@@ -160,7 +171,7 @@ public sealed class ConsentViewModel : ObservableObject
         var perms = accepted
             ? new Permissions(View: true, Control: AllowControl, Clipboard: AllowClipboard, FileTransfer: AllowFiles)
             : Permissions.None;
-        Decided?.Invoke(new ConsentResult(accepted, perms), block);
+        Decided?.Invoke(new ConsentResult(accepted, perms, accepted && AllowUnattended), block);
     }
 
     private void PermissionsChanged()

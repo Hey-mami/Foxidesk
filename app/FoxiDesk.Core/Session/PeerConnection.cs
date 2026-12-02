@@ -18,6 +18,8 @@ internal static class CloseReasons
     public const string Unsupported = "unsupported";
     /// <summary>Host ajanı durduruldu.</summary>
     public const string Stopped = "stopped";
+    /// <summary>S4-2: katılımsız erişim reddedildi (kapalı, cihaz izinli değil, şifre yanlış veya kilitli — ayrım yapılmaz).</summary>
+    public const string UnattendedDenied = "unattended_denied";
 
     /// <summary>Taşıma hatası nedeni (connection_lost/timeout), karşı tarafın açıkça bildirdiği nedene yenilir.</summary>
     public static string PreferPeer(string local, string? peer) =>

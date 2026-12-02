@@ -499,3 +499,51 @@ En kolay yol: VM'i 1.3'te aldığın **temiz anlık görüntüye geri döndürme
    ```powershell
    Remove-Item -Recurse -Force C:\FoxiDeskTest
    ```
+
+---
+
+## 9. Servis modu (S4-2): oturum açma ekranı, UAC, katılımsız erişim
+
+Servis kurulunca bağlantıları **Windows servisi** (SYSTEM) kabul eder: oturum açma ekranı ve UAC penceresi uzaktan
+görülebilir/kontrol edilebilir. Onay paneli ve üstteki bant yine kullanıcının ekranında görünür. **Katılımsız erişim kurulumdan
+sonra da KAPALIDIR.** Elle test adımları: `docs/SERVIS-TEST.md`.
+
+### 9.1 Kurulum (servis kurulacak bilgisayarda, yönetici)
+
+1. Actions → Artifacts → **FoxiDesk-Service-win-x64** → zip'i bir klasöre açın.
+   (Tek dosyalı `FoxiDesk-Desktop-win-x64` ile servis kurulamaz: servis exe'si içinde yok.)
+2. Başlat → "cmd" → sağ tık → **Yönetici olarak çalıştır**, sonra:
+   ```bat
+   cd /d "%USERPROFILE%\Downloads\FoxiDesk-Service-win-x64"
+   FoxiDesk.exe --install-service
+   ```
+   - Dosyalar `C:\Program Files\FoxiDesk`'e kopyalanır (yalnızca yöneticinin yazabildiği yer), servis "FoxiDesk Servisi" adıyla
+     **LocalSystem / otomatik başlatma / çökerse yeniden başlatma** ile kaydedilir ve başlatılır.
+   - "Uzaktan Ctrl+Alt+Del…" sorusu: **Evet** = `SoftwareSASGeneration` ilkesi servisler için açılır (Ctrl+Alt+Del düğmesi için gerekli).
+   - Sessiz kurulum: `FoxiDesk.exe --install-service --quiet` (Ctrl+Alt+Del ile: `--allow-sas` ekleyin).
+3. Ayarlar ve denetim kaydı: `%ProgramData%\FoxiDesk\Service\` (yalnızca SYSTEM + Administrators). Herkesin okuyabildiği durum
+   dosyası: `%ProgramData%\FoxiDesk\ServiceStatus\status.json` (ID, mod; sır içermez).
+4. Yerel ağ modunda (varsayılan) gelen bağlantılar için güvenlik duvarı kuralı (yönetici PowerShell):
+   ```powershell
+   New-NetFirewallRule -DisplayName "FoxiDesk servis (LAN)" -Direction Inbound -Program "C:\Program Files\FoxiDesk\FoxiDesk.Service.exe" -Action Allow -Profile Private
+   ```
+5. Relay modu: `%ProgramData%\FoxiDesk\Service\service.json` dosyasını yönetici olarak düzenleyin
+   (`"mode":"relay","relayHost":"…","relayPort":8443,"relayPin":"<64 hex>"`); servis birkaç saniye içinde yeniden bağlanır.
+
+### 9.2 Katılımsız erişimi açma (isteğe bağlı, yönetici)
+
+1. `FoxiDesk.exe` → **Ayarlar › Güvenlik › Katılımsız erişim** → **Yönet… (yönetici)** (UAC sorar).
+2. Önce izin verilecek cihaz gerekir: o cihazdan normal (onaylı) bağlanın ve onay panelinde
+   **"Bu cihaza katılımsız erişim izni ver"**i işaretleyin (ya da yönetici penceresine parmak izini elle girin).
+3. Yönetici penceresinde **Katılımsız erişimi aç** + en az 12 karakterlik şifre (iki kez) → **Kaydet**.
+4. Bağlanan tarafta: Bağlan sayfasında **"Katılımsız bağlan"** → şifre → Bağlan. Şifre saklanmaz.
+5. 3 yanlış denemeden sonra her denemede bekleme ikiye katlanır, 10 yanlışta 1 saat kilit (yönetici penceresinde "Kilidi sıfırla").
+
+### 9.3 Kaldırma (yönetici)
+
+```bat
+cd /d "%USERPROFILE%\Downloads\FoxiDesk-Service-win-x64"
+FoxiDesk.exe --uninstall-service --purge
+```
+`--purge` servis kimliğini (makine anahtarı `FoxiDesk-ServiceDevice`), ayarları ve denetim kaydını da siler; yazılmazsa yalnızca servis ve
+`Program Files\FoxiDesk` kaldırılır. Ctrl+Alt+Del ilkesi geri alınmaz (gerekirse `docs/SERVIS-TEST.md` §5).

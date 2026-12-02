@@ -49,6 +49,11 @@ public sealed class AppHost : IMainActions, IDisposable
     /// <summary>Bağlı ağların Windows profili (S3-12); null = okunamadı/henüz okunmadı (ipucu gizli).</summary>
     private IReadOnlyList<NetworkCategory>? _networkCategories;
     private int _profileToken;
+    /// <summary>S4-2: servis bu bilgisayarda bağlantı kabul ediyor (kullanıcı uygulaması host çalıştırmaz).</summary>
+    private FoxiDesk.Core.Service.ServiceStatus? _service;
+    /// <summary>Servis modunda yalnızca ağdaki cihazları bulmak için keşif (duyuru yapmaz; duyuruyu servis yapar).</summary>
+    private LanDiscovery? _serviceDiscovery;
+    private int _serviceTick;
 
     public AppHost(Application app, AppSettings settings, CngDeviceIdentity identity)
     {
@@ -141,6 +146,11 @@ public sealed class AppHost : IMainActions, IDisposable
     private void StartHost()
     {
         if (_host != null || _shuttingDown) return;
+        if (ServiceStatusReader.ReadFresh() is { } svc)
+        {
+            EnterServiceMode(svc);
+            return;
+        }
         var lan = _settings.IsLanMode;
         if (!lan && !_settings.IsRelayConfigured)
         {
@@ -236,8 +246,66 @@ public sealed class AppHost : IMainActions, IDisposable
         }
     }
 
+    // ───────────────────────────── Servis modu (S4-2) ─────────────────────────────
+
+    /// <summary>
+    /// Servis kurulu ve çalışıyor: bağlantıları servis kabul eder (onay paneli ve bant servis ajanı tarafından gösterilir).
+    /// Bu uygulama yalnızca servisin ID'sini gösterir ve viewer olarak çalışır.
+    /// </summary>
+    private void EnterServiceMode(FoxiDesk.Core.Service.ServiceStatus svc)
+    {
+        _service = svc;
+        _vm.MyId = svc.Id;
+        _vm.HostError = null;
+        _vm.HostState = svc.State switch
+        {
+            "online" or "in_session" when svc.Id != null => HostState.Ready,
+            "reconnecting" => HostState.Reconnecting,
+            "needs_setup" => HostState.NeedsSetup,
+            _ => HostState.Starting,
+        };
+        if (_settings.IsLanMode && _serviceDiscovery == null)
+        {
+            try
+            {
+                _serviceDiscovery = new LanDiscovery(UiText.ParseId(svc.Id ?? "") ?? LanId.For(_identity));
+                _serviceDiscovery.DevicesChanged += _ => _ui.BeginInvoke(RefreshDevices);
+                _serviceDiscovery.Start();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Yerel ağ keşfi başlatılamadı (servis modu)", ex);
+            }
+        }
+        RefreshDevices();
+    }
+
+    /// <summary>Servis durumu her 5 sn'de yeniden okunur; servis durduysa uygulama kendi host'unu başlatır.</summary>
+    private void PollService()
+    {
+        if (_service == null || ++_serviceTick % 5 != 0) return;
+        if (ServiceStatusReader.ReadFresh() is { } svc)
+        {
+            EnterServiceMode(svc);
+            return;
+        }
+        AppLog.Info("Servis artık çalışmıyor; uygulama bağlantıları kendisi kabul edecek.");
+        _service = null;
+        var d = _serviceDiscovery;
+        _serviceDiscovery = null;
+        if (d != null) _ = d.DisposeAsync().AsTask();
+        StartHost();
+    }
+
     private async Task StopHostAsync()
     {
+        if (_serviceDiscovery is { } sd)
+        {
+            _serviceDiscovery = null;
+            try { await sd.DisposeAsync(); }
+            catch (Exception ex) { AppLog.Error("Yerel ağ keşfi kapatılamadı", ex); }
+        }
+        _service = null;
         var h = _host;
         _host = null;
         CloseSessionUi();
@@ -315,6 +383,7 @@ public sealed class AppHost : IMainActions, IDisposable
     /// <summary>Host durumu + onay/bekleme/oturum → "Bu bilgisayar" kartı.</summary>
     private void UpdateHostState()
     {
+        if (_service != null) return; // servis modu: durum servis dosyasından (PollService)
         var agent = _host?.Agent;
         var cooldownLeft = _consent.CooldownUntilUtc - DateTime.UtcNow;
         _vm.CooldownMinutes = (int)Math.Ceiling(Math.Max(0, cooldownLeft.TotalMinutes));
@@ -380,6 +449,7 @@ public sealed class AppHost : IMainActions, IDisposable
     private void OnSecond()
     {
         _vm.Session?.Tick(DateTimeOffset.Now);
+        PollService();
         if (_settings.IsLanMode) RefreshDevices(); // "x sn önce"
         if (_vm.HostState == HostState.Cooldown || _consent.CooldownUntilUtc > DateTime.UtcNow) UpdateHostState();
     }
@@ -520,17 +590,23 @@ public sealed class AppHost : IMainActions, IDisposable
 
     public void RefreshDevices()
     {
-        var discovery = _host?.Discovery;
+        var discovery = Discovery;
         _vm.SetDevices(LanDeviceList.Build(discovery?.Devices ?? [], DateTimeOffset.UtcNow, _vm.MyId));
         _vm.IsScanning = discovery != null && _discoveryError == null;
         _vm.DiscoveryError = _discoveryError != null ? UiText.Error(_discoveryError, lan: true) : null;
         // UDP 45100 meşgul/engelli: bağlantı kabulü sürer, ama bu bilgisayar diğerlerini otomatik bulamayabilir (kartta bilgi).
-        _vm.HostWarning = _discoveryError != null ? UiText.HostDiscoveryWarning(_discoveryError, UiText.LocalIPv4()) : null;
+        _vm.HostWarning = _service != null
+            ? new ErrorText($"{UiText.Product} servisi bağlantıları kabul ediyor",
+                "Bu bilgisayara gelen bağlantılar servis tarafından kabul edilir: onay penceresi ve üstteki bant yine bu ekranda görünür."
+                + (_service.UnattendedEnabled ? " Katılımsız erişim AÇIK (Ayarlar › Güvenlik)." : ""))
+            : _discoveryError != null ? UiText.HostDiscoveryWarning(_discoveryError, UiText.LocalIPv4()) : null;
     }
+
+    private LanDiscovery? Discovery => _host?.Discovery ?? _serviceDiscovery;
 
     void IMainActions.RefreshDevices()
     {
-        _host?.Discovery?.Refresh();
+        Discovery?.Refresh();
         RefreshDevices();
     }
 
@@ -541,12 +617,30 @@ public sealed class AppHost : IMainActions, IDisposable
         _vm.ShowFirewallHint = false;
     }
 
+    /// <summary>S4-2: "Katılımsız bağlan" seçiliyse şifreyi bir kez alır. Seçili ama boşsa false (hata gösterilir).</summary>
+    private bool TryTakePassword(out string? password)
+    {
+        password = null;
+        if (!_vm.UnattendedConnect) return true;
+        password = _vm.TakeUnattendedPassword();
+        if (password != null) return true;
+        _vm.Page = MainPage.Connect;
+        _vm.TargetError = "Katılımsız bağlanmak için şifreyi girin (veya seçeneği kapatın).";
+        return false;
+    }
+
     public void Connect(string input)
+    {
+        if (!TryTakePassword(out var password)) return;
+        ConnectWith(input, password);
+    }
+
+    private void ConnectWith(string input, string? password)
     {
         _vm.ConnectError = null;
         if (_settings.IsLanMode)
         {
-            ConnectLan(input);
+            ConnectLan(input, password);
             return;
         }
         var id = UiText.ParseId(input);
@@ -572,14 +666,15 @@ public sealed class AppHost : IMainActions, IDisposable
         var identity = _identity;
         var name = _settings.DisplayName;
         OpenViewer(UiText.FormatId(id), known, lan: false, address: "",
-            async ct => await ViewerConnector.ConnectAsync(relay, identity, id, name, known, await Viewer.ViewerVideo.OptionsAsync(), ct));
+            async ct => await ViewerConnector.ConnectAsync(relay, identity, id, name, known,
+                (await Viewer.ViewerVideo.OptionsAsync()) with { UnattendedPassword = password }, ct));
     }
 
     /// <summary>Yerel ağ: girdi 9 haneli ID (listeden adres bulunur) veya IPv4 adresi[:port] olabilir (WinForms ConnectLan).</summary>
-    private void ConnectLan(string input)
+    private void ConnectLan(string input, string? password)
     {
         var text = input.Trim();
-        var devices = _host?.Discovery?.Devices ?? [];
+        var devices = Discovery?.Devices ?? [];
         var id = UiText.ParseId(text);
         if (id != null)
         {
@@ -594,7 +689,7 @@ public sealed class AppHost : IMainActions, IDisposable
                 _vm.TargetError = $"Bu ID ağda bulunamadı. Diğer bilgisayarda {UiText.Product}'in açık olduğundan emin olun ya da IP adresini yazın (ör. 192.168.1.20).";
                 return;
             }
-            StartLanViewer(dev.Endpoint, id, UiText.FormatId(id));
+            StartLanViewer(dev.Endpoint, id, UiText.FormatId(id), password);
             return;
         }
         if (!UiText.TryParseLanEndpoint(text, out var ep, out var portGiven))
@@ -605,13 +700,18 @@ public sealed class AppHost : IMainActions, IDisposable
         // Duyurudan bilinen ID varsa onu da doğrula; yoksa koruma güvenlik kodu + TOFU (türetilen ID bağlanınca gösterilir).
         var known = devices.FirstOrDefault(d => d.Endpoint.Address.Equals(ep.Address) && (!portGiven || d.Endpoint.Port == ep.Port));
         if (known != null && !portGiven) ep = known.Endpoint;
-        StartLanViewer(ep, known?.Id, ep.ToString());
+        StartLanViewer(ep, known?.Id, ep.ToString(), password);
     }
 
-    public void ConnectDevice(LanDeviceItem device) => StartLanViewer(device.Endpoint, device.Id, device.IdText);
+    public void ConnectDevice(LanDeviceItem device)
+    {
+        if (!TryTakePassword(out var password)) return;
+        StartLanViewer(device.Endpoint, device.Id, device.IdText, password);
+    }
 
     public void ConnectRecent(RecentItem item)
     {
+        if (!TryTakePassword(out var password)) return;
         var d = item.Device;
         if (d.Lan != _settings.IsLanMode)
         {
@@ -623,32 +723,33 @@ public sealed class AppHost : IMainActions, IDisposable
         }
         if (!d.Lan)
         {
-            Connect(d.Id);
+            ConnectWith(d.Id, password);
             return;
         }
-        var dev = (_host?.Discovery?.Devices ?? []).FirstOrDefault(x => x.Id == d.Id);
+        var dev = (Discovery?.Devices ?? []).FirstOrDefault(x => x.Id == d.Id);
         if (dev != null)
         {
-            StartLanViewer(dev.Endpoint, d.Id, UiText.FormatId(d.Id));
+            StartLanViewer(dev.Endpoint, d.Id, UiText.FormatId(d.Id), password);
             return;
         }
         if (UiText.TryParseLanEndpoint(d.Address, out var ep, out _))
         {
-            StartLanViewer(ep, d.Id, UiText.FormatId(d.Id)); // ID TLS'te doğrulanır (LanIdMismatch)
+            StartLanViewer(ep, d.Id, UiText.FormatId(d.Id), password); // ID TLS'te doğrulanır (LanIdMismatch)
             return;
         }
         _vm.Page = MainPage.Connect;
         _vm.TargetError = "Bu cihaz şu anda ağda görünmüyor. Diğer bilgisayarda uygulamanın açık olduğundan emin olun.";
     }
 
-    private void StartLanViewer(IPEndPoint endpoint, string? expectedId, string label)
+    private void StartLanViewer(IPEndPoint endpoint, string? expectedId, string label, string? password)
     {
         var known = OpenKnownHosts();
         if (known == null) return;
         var identity = _identity;
         var name = _settings.DisplayName;
         OpenViewer(label, known, lan: true, address: endpoint.ToString(),
-            async ct => await ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known, await Viewer.ViewerVideo.OptionsAsync(), ct));
+            async ct => await ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known,
+                (await Viewer.ViewerVideo.OptionsAsync()) with { UnattendedPassword = password }, ct));
     }
 
     private void OpenViewer(string label, IKnownHosts known, bool lan, string address, Func<CancellationToken, Task<ViewerSession>> connect)
@@ -733,8 +834,14 @@ public sealed class AppHost : IMainActions, IDisposable
 
     // ───────────────────────────── Ayarlar ─────────────────────────────
 
-    private SettingsViewModel NewSettingsVm() =>
-        new(_settings, _settings.IsLanMode ? UiText.LocalIPv4() : null) { Actions = this };
+    private SettingsViewModel NewSettingsVm()
+    {
+        var vm = new SettingsViewModel(_settings, _settings.IsLanMode ? UiText.LocalIPv4() : null) { Actions = this };
+        vm.Unattended = UnattendedSettingsSummary.Build(ServiceStatusReader.ReadFresh(), ServiceStatusReader.IsInstalled());
+        vm.ManageUnattended = () => ServiceCommands.LaunchElevated("--unattended-admin");
+        vm.InstallService = () => ServiceCommands.LaunchElevated("--install-service");
+        return vm;
+    }
 
     public void PreviewAppearance(ThemeChoice theme, AccentChoice accent) => ThemeManager.Apply(theme, accent);
 

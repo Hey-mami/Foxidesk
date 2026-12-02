@@ -31,6 +31,15 @@
         <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Bağlan" MinHeight="44" MinWidth="104" Margin="10,0,0,0"
                 Command="{Binding ConnectCommand}"/>
       </Grid>
+      <!-- S4-2: katılımsız bağlanma (şifre yalnızca bu bağlantı için kullanılır, saklanmaz). -->
+      <CheckBox Style="{StaticResource CheckBox.Default}" Margin="2,10,0,0" IsChecked="{Binding UnattendedConnect}"
+                Content="Katılımsız bağlan (onay beklemeden, şifreyle)"/>
+      <StackPanel Margin="2,6,0,0" Visibility="{Binding UnattendedConnect, Converter={x:Static c:VisibleIf.Instance}}">
+        <PasswordBox x:Name="UnattendedPassword" Style="{StaticResource PasswordBox.Default}" MaxLength="256"
+                     AutomationProperties.Name="Katılımsız erişim şifresi"/>
+        <TextBlock Style="{StaticResource Text.Hint}" Margin="2,4,0,0" TextWrapping="Wrap"
+                   Text="Karşı bilgisayarda servis kurulu, katılımsız erişim açık ve bu cihaz izin listesinde olmalı. Şifre saklanmaz."/>
+      </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="2,6,0,0" Visibility="{Binding TargetError, Converter={x:Static c:VisibleIf.Instance}}">
         <c:Icon Data="{StaticResource Icon.alert}" Width="15" Height="15" Foreground="{DynamicResource Brush.DangerText}" Margin="0,0,6,0" VerticalAlignment="Top"/>
         <TextBlock Text="{Binding TargetError}" Foreground="{DynamicResource Brush.DangerText}" FontSize="13" TextWrapping="Wrap"/>

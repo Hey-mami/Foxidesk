@@ -19,7 +19,11 @@ public sealed record SessionInfo(
     string PeerFingerprintHex,
     string SecurityCode,
     Permissions Permissions,
-    DateTimeOffset StartedAt);
+    DateTimeOffset StartedAt)
+{
+    /// <summary>S4-2: oturum katılımsız erişimle (onay penceresi olmadan) başladı. Bant yine gösterilir.</summary>
+    public bool Unattended { get; init; }
+}
 
 public sealed class HostKeyChangedException(string targetId, string expectedHex, string actualHex)
     : Exception($"{targetId} kimliği değişti. Beklenen {expectedHex}, gelen {actualHex}.")

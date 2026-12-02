@@ -68,6 +68,15 @@ public sealed partial class HostAgent : IAsyncDisposable
 
     internal Timings Timings { get; init; } = Timings.Default;
 
+    /// <summary>
+    /// S4-2: katılımsız erişim (yalnızca servis modu). null (varsayılan): her bağlantı için onay penceresi; viewer
+    /// UNATTENDED_AUTH gönderirse <c>unattended_denied</c>.
+    /// </summary>
+    public IUnattendedAccess? Unattended { get; init; }
+
+    /// <summary>S4-2: Ctrl+Alt+Del (yalnızca servis modu). null: HELLO'da <c>caps.sas</c> bildirilmez.</summary>
+    public ISecureAttention? Sas { get; init; }
+
     /// <summary>Test kancası: her oturum nesnesi oluşturulduğunda çağrılır.</summary>
     internal Action<HostSession>? SessionCreated { get; set; }
 
@@ -262,6 +271,8 @@ public sealed partial class HostAgent : IAsyncDisposable
             {
                 Started = busy ? null : OnSessionStarted,
                 Ended = busy ? null : OnSessionEnded,
+                Unattended = busy ? null : Unattended,
+                Sas = Sas,
             };
             if (!slot.Attach(session))
             {

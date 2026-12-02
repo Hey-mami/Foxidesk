@@ -149,6 +149,21 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public IMainActions? Actions { get; set; }
+
+    private bool _unattendedConnect;
+    /// <summary>S4-2: "Katılımsız bağlan" seçili.</summary>
+    public bool UnattendedConnect
+    {
+        get => _unattendedConnect;
+        set => Set(ref _unattendedConnect, value);
+    }
+
+    /// <summary>S4-2: şifre kaynağı (Bağlan sayfasındaki PasswordBox; okununca temizlenir). ViewModel şifreyi tutmaz.</summary>
+    public Func<string?>? UnattendedPasswordSource { get; set; }
+
+    /// <summary>"Katılımsız bağlan" seçiliyse şifreyi bir kez alır (alan temizlenir); değilse null.</summary>
+    public string? TakeUnattendedPassword() => UnattendedConnect ? UnattendedPasswordSource?.Invoke() : null;
+
     public string ProductName => UiText.Product;
     public string LogoLetter => UiText.Product.Length > 0 ? UiText.Product[..1] : "?";
 

@@ -29,6 +29,13 @@
 - Açık: GPU'da BGRA→NV12 (`ID3D11VideoProcessor`, sıfır kopya), D3D11 swapchain ile çizim, Ctrl+Shift+D metrik paneli (§7.4),
   doğrudan bağlantı (§7.3), host JPEG'e düştüğünde viewer çipinin "JPEG"e dönmesi (şimdi son VIDEO_CONFIG'i gösterir).
 
+## Servis modu (S4-2, dal `faz/ci-s4-2`)
+- Kurulum: yönetici komut isteminde `FoxiDesk.exe --install-service` (ayrıntı `docs/KURULUM.md` §Servis), elle test `docs/SERVIS-TEST.md`.
+- CI'da doğrulanan: protokol, katılımsız erişim mantığı, servis↔ajan kanalı (Linux, TCP üzerinden), pipe ACL, makine anahtarı,
+  servis kur/başlat/durum/kaldır duman testi. **Elle doğrulanmalı:** oturum açma ekranı, UAC, Ctrl+Alt+Del, kullanıcı değiştirme.
+- Bilinen: servis modunda görüntü JPEG karolarla (H.264 kodlayıcı henüz ajana taşınmadı); dosya aktarımı kapalı (kullanıcı belirteciyle yardımcı süreç gerekir); oturum açma ekranında bant
+  görünmez (o an kullanıcı yok; oturum açılınca görünür); servis LAN modunda güvenlik duvarı kuralı elle eklenir.
+
 ## Sıradaki adımlar
 1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `app/FoxiDesk.App/TESTING.md` adımları iki VM'de.
 2. Bulunan hatalar → Windows geliştirici (S2-2).

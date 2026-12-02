@@ -71,9 +71,28 @@ public sealed class SettingsViewModel : ObservableObject
         });
         ToggleAdvancedCommand = new RelayCommand(() => ShowAdvanced = !ShowAdvanced);
         OpenLogFolderCommand = new RelayCommand(() => Actions?.OpenLogFolder());
+        ManageUnattendedCommand = new RelayCommand(() => ManageUnattended?.Invoke(), () => Unattended?.CanManage == true);
+        InstallServiceCommand = new RelayCommand(() => InstallService?.Invoke(), () => Unattended?.CanInstall == true);
     }
 
     public IMainActions? Actions { get; set; }
+
+    private UnattendedSettingsSummary? _unattended;
+    /// <summary>S4-2: Güvenlik › Katılımsız erişim özeti (servis durum dosyasından; null = gösterilmez).</summary>
+    public UnattendedSettingsSummary? Unattended
+    {
+        get => _unattended;
+        set => Set(ref _unattended, value);
+    }
+
+    /// <summary>Yönetici (UAC) penceresini açar: katılımsız erişimi aç/kapat, şifre, izin listesi.</summary>
+    public Action? ManageUnattended { get; set; }
+
+    /// <summary>Servisi kurar (UAC).</summary>
+    public Action? InstallService { get; set; }
+
+    public RelayCommand ManageUnattendedCommand { get; }
+    public RelayCommand InstallServiceCommand { get; }
 
     public SettingsSection Section
     {

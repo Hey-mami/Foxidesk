@@ -113,6 +113,8 @@ public sealed class ViewerViewModel : ObservableObject
         RetryFileCommand = new RelayCommand(() => { if (_lastFilePath != null) StartSendFile(_lastFilePath); }, () => FileCanRetry && CanSendFiles && !IsSendingFile);
         DismissFileCommand = new RelayCommand(() => FileStrip = FileStripKind.Hidden);
         TogglePinCommand = new RelayCommand(() => ToolbarPinned = !ToolbarPinned);
+        // S4-2: Ctrl+Alt+Del yalnızca host destekliyorsa (servis modu + ilke) ve kontrol izni varken.
+        SasCommand = new RelayCommand(() => { Enqueue(s => s.SendSasAsync()); _view?.FocusRemote(); }, () => CanSendSas);
 
         ConnectingText = $"{ViewerText.FormatTarget(_targetId)} cihazına bağlanılıyor…";
         UpdateTitle();
@@ -322,6 +324,17 @@ public sealed class ViewerViewModel : ObservableObject
     public string FileTip { get => _fileTip; private set => Set(ref _fileTip, value); }
 
     public const string CadTip = "Ctrl+Alt+Del yalnızca servis modunda gönderilebilir.";
+
+    /// <summary>S4-2: Ctrl+Alt+Del gönder (SAS_REQ).</summary>
+    public RelayCommand SasCommand { get; }
+
+    /// <summary>S4-2: host HELLO'da <c>caps.sas</c> bildirdi ve kontrol izni var.</summary>
+    public bool CanSendSas => IsConnected && _permissions?.Control == true && _current?.Session?.HostSupportsSas == true;
+
+    /// <summary>Düğme ipucu: neden pasif olduğunu söyler.</summary>
+    public string SasTip => CanSendSas ? "Ctrl+Alt+Del gönder"
+        : _current?.Session?.HostSupportsSas == true ? "Ctrl+Alt+Del için kontrol izni gerekir."
+        : CadTip + " Karşı bilgisayarda servis kurulu ve \"Uzaktan Ctrl+Alt+Del\" ilkesi açık olmalı.";
     public const string RefreshTip = "Ekranı yeniden iste";
     public const string FullscreenTip = "Tam ekran (F11)";
 
@@ -650,10 +663,12 @@ public sealed class ViewerViewModel : ObservableObject
         if (a.Ended || a.Session == null) return;
         if (!r.Accepted)
         {
-            Fail(a, ViewerText.EndTitle("rejected"), ViewerText.EndReason("rejected"), null, canRetry: true, error: false, rejected: true);
+            var why = a.Session.UnattendedRequested ? "unattended_denied" : "rejected";
+            Fail(a, ViewerText.EndTitle(why), ViewerText.EndReason(why), null, canRetry: true, error: false, rejected: true);
             return;
         }
         _permissions = r.Permissions;
+        OnPropertyChanged(nameof(SasTip));
         // Ad yoksa (host adını paylaşmıyor, W-6) "son bağlantılar"a boş ad kaydedilir.
         Connected?.Invoke(_targetId, ViewerText.PeerNameOrNull(a.Session.PeerName) ?? "");
         _waitingImage = !_hasImage;

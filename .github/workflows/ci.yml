@@ -170,7 +170,16 @@ jobs:
         run: dotnet build FoxiDesk.sln -c Release --no-restore
       # Çözümdeki tüm test projeleri (S1-2'nin FoxiDesk.Windows.Tests'i dahil) otomatik çalışır.
       - name: Test (çözümdeki tüm test projeleri)
+        # S4-2: koşucu yönetici; gerçek servis kur/başlat/kaldır duman testi yalnızca burada açılır.
+        env:
+          FOXIDESK_SERVICE_SMOKE: '1'
         run: dotnet test FoxiDesk.sln -c Release --no-build
+      - name: Servis duman testi günlüğü (S4-2)
+        if: always()
+        shell: pwsh
+        run: |
+          $f = Join-Path $env:RUNNER_TEMP 'foxidesk-service-smoke.log'
+          if (Test-Path $f) { Get-Content $f } else { Write-Host 'Servis duman testi günlüğü yok.' }
       # S4-1: gerçek Media Foundation H.264 kodla/çöz ölçümleri (PSNR, süre, boyut) günlükte görünsün.
       - name: H.264 ölçümleri (Media Foundation)
         if: always() && steps.build.outcome == 'success'
@@ -289,6 +298,18 @@ jobs:
           sha256sum -- *.exe *.pdb > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      # S4-2: servis kurulumu tek dosyalı exe'den yapılamaz (servis exe'si ve .deps.json gerekir): klasör paketi.
+      - name: FoxiDesk servis paketi (win-x64, self-contained klasör)
+        run: >-
+          dotnet publish app/FoxiDesk.Desktop -c Release -r win-x64 --self-contained
+          -p:RestoreLockedMode=true
+          -o out/service
+      - name: Servis paketi SHA256SUMS
+        working-directory: out/service
+        run: |
+          sha256sum -- FoxiDesk.exe FoxiDesk.Service.exe FoxiDesk.dll FoxiDesk.Service.dll FoxiDesk.Core.dll FoxiDesk.Windows.dll > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Relay ikilileri (linux-amd64, windows-amd64)
         working-directory: relay
         env:
@@ -329,6 +350,12 @@ jobs:
         with:
           name: FoxiDesk-Desktop-win-x64
           path: out/desktop/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FoxiDesk-Service-win-x64
+          path: out/service/
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

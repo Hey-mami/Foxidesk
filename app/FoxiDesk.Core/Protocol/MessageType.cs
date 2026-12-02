@@ -29,6 +29,10 @@ internal enum MessageType : byte
     FileResult = 0x44,
     FileCancel = 0x45,
     FileAck = 0x46,
+    /// <summary>S4-2: Ctrl+Alt+Del isteği (V→H, boş). Yalnızca kontrol izniyle ve host HELLO'da <c>caps.sas=true</c> dediyse.</summary>
+    SasRequest = 0x50,
+    /// <summary>S4-2: katılımsız erişim şifresi (V→H, JSON). Yalnızca viewer HELLO'da <c>caps.unattended=true</c> dediyse, bir kez.</summary>
+    UnattendedAuth = 0x51,
     Pong = 0x7D,
     Ping = 0x7E,
     Close = 0x7F,
@@ -65,6 +69,8 @@ internal static class ProtocolLimits
     public const int FileAckEveryBytes = 256 * 1024;
     /// <summary>Dosya adı üst sınırı (UTF-16 karakter).</summary>
     public const int MaxFileNameChars = 200;
+    /// <summary>S4-2: katılımsız erişim şifresinin üst sınırı (UTF-16 karakter).</summary>
+    public const int MaxUnattendedPasswordChars = 256;
     public const string CodecJpegTiles = "jpeg-tiles";
     public const string CodecH264 = "h264";
     /// <summary>VIDEO_CONFIG genişlik/yükseklik üst sınırı.</summary>

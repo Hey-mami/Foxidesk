@@ -18,6 +18,16 @@ internal sealed class CapsDto
 {
     public List<string>? Codecs { get; set; }
     public List<string>? Keyboard { get; set; }
+    /// <summary>S4-2 (host): uzaktan Ctrl+Alt+Del gönderilebilir. Eski sürümler göndermez (= false).</summary>
+    public bool? Sas { get; set; }
+    /// <summary>S4-2 (viewer): HELLO'dan sonra UNATTENDED_AUTH gönderilecek; host onay penceresi açmaz.</summary>
+    public bool? Unattended { get; set; }
+}
+
+/// <summary>S4-2: UNATTENDED_AUTH yükü. Şifre hiçbir yerde loglanmaz.</summary>
+internal sealed class UnattendedAuthDto
+{
+    public string? Password { get; set; }
 }
 
 internal sealed class ConsentDto
@@ -138,6 +148,7 @@ internal sealed class AuditLineDto
 [JsonSerializable(typeof(SelectMonitorDto))]
 [JsonSerializable(typeof(CloseDto))]
 [JsonSerializable(typeof(VideoConfigDto))]
+[JsonSerializable(typeof(UnattendedAuthDto))]
 [JsonSerializable(typeof(FileOfferDto))]
 [JsonSerializable(typeof(FileOffsetDto))]
 [JsonSerializable(typeof(FileResultDto))]
