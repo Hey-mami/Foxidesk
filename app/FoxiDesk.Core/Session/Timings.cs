@@ -32,4 +32,20 @@ internal sealed record Timings
     public TimeSpan CaptureTimeout { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MaxUnackedFrames { get; init; } = 2;
     public int JpegQuality { get; init; } = 70;
+
+    // Faz 7 (S4-1): performans
+    /// <summary>Viewer'ın RTT ölçümü için PING aralığı (PingInterval'dan kısaysa o kullanılır).</summary>
+    public TimeSpan RttProbeInterval { get; init; } = TimeSpan.FromSeconds(2);
+    /// <summary>Hibrit netlik: ekran bu kadar değişmezse video üzerine yüksek kaliteli JPEG karolar gönderilir.</summary>
+    public TimeSpan HybridRefreshDelay { get; init; } = TimeSpan.FromSeconds(1);
+    /// <summary>Hibrit yenileme karolarının JPEG kalitesi.</summary>
+    public int HybridJpegQuality { get; init; } = 90;
+    /// <summary>Tek bir hibrit yenileme TILES mesajının yaklaşık üst sınırı (kalanı sonraki mesajlara).</summary>
+    public int HybridMaxBytes { get; init; } = 512 * 1024;
+    /// <summary>Geri basınç bu kadar sürdüyse akış sürdüğünde anahtar kare gönderilir.</summary>
+    public TimeSpan KeyframeAfterStall { get; init; } = TimeSpan.FromSeconds(1);
+    /// <summary>KEYFRAME_REQ en fazla bu aralıkla karşılanır (bekleyen istek birleştirilir).</summary>
+    public TimeSpan KeyframeMinInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+    /// <summary>Uyarlanabilir kalite (AIMD) sınırları; null = varsayılanlar.</summary>
+    public AdaptiveLimits Adaptive { get; init; } = AdaptiveLimits.Default;
 }

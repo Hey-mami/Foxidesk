@@ -107,6 +107,8 @@ public interface IHostPlatform
     IConsentPrompt Consent { get; }
     /// <summary>Gelen dosyaları saklayan alıcı (S3-2). null ise bu platform dosya kabul etmez (her teklif "rejected").</summary>
     IFileReceiver? Files { get; }
+    /// <summary>Faz 7: video kodlayıcılar (H.264). null ise yalnızca JPEG karolar (varsayılan; eski platformlar değişmeden çalışır).</summary>
+    IVideoEncoderFactory? Video => null;
 }
 
 /// <summary>

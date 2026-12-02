@@ -20,12 +20,24 @@ public static class ViewerConnector
     public static Task<ViewerSession> ConnectAsync(
         RelayEndpoint relay, IDeviceIdentity identity, string targetId, string localName,
         IKnownHosts knownHosts, CancellationToken ct) =>
-        ConnectAsync(relay, identity, targetId, localName, knownHosts, Timings.Default, ct);
+        ConnectAsync(relay, identity, targetId, localName, knownHosts, ViewerOptions.Default, Timings.Default, ct);
+
+    /// <summary>Faz 7: <paramref name="options"/> ile (ör. H.264 çözebiliyorsa <c>Codecs = ["h264","jpeg-tiles"]</c>).</summary>
+    public static Task<ViewerSession> ConnectAsync(
+        RelayEndpoint relay, IDeviceIdentity identity, string targetId, string localName,
+        IKnownHosts knownHosts, ViewerOptions options, CancellationToken ct) =>
+        ConnectAsync(relay, identity, targetId, localName, knownHosts, options, Timings.Default, ct);
+
+    internal static Task<ViewerSession> ConnectAsync(
+        RelayEndpoint relay, IDeviceIdentity identity, string targetId, string localName,
+        IKnownHosts knownHosts, Timings timings, CancellationToken ct) =>
+        ConnectAsync(relay, identity, targetId, localName, knownHosts, ViewerOptions.Default, timings, ct);
 
     internal static async Task<ViewerSession> ConnectAsync(
         RelayEndpoint relay, IDeviceIdentity identity, string targetId, string localName,
-        IKnownHosts knownHosts, Timings timings, CancellationToken ct)
+        IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(relay);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(targetId);
@@ -57,7 +69,7 @@ public static class ViewerConnector
             }
         }
 
-        return await HelloAsync(channel, id, localName, timings, ct).ConfigureAwait(false);
+        return await HelloAsync(channel, id, localName, options, timings, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -73,12 +85,24 @@ public static class ViewerConnector
     public static Task<ViewerSession> ConnectLanAsync(
         IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
         IKnownHosts knownHosts, CancellationToken ct) =>
-        ConnectLanAsync(endpoint, expectedId, identity, localName, knownHosts, Timings.Default, ct);
+        ConnectLanAsync(endpoint, expectedId, identity, localName, knownHosts, ViewerOptions.Default, Timings.Default, ct);
+
+    /// <summary>Faz 7: <paramref name="options"/> ile (kodek listesi).</summary>
+    public static Task<ViewerSession> ConnectLanAsync(
+        IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, ViewerOptions options, CancellationToken ct) =>
+        ConnectLanAsync(endpoint, expectedId, identity, localName, knownHosts, options, Timings.Default, ct);
+
+    internal static Task<ViewerSession> ConnectLanAsync(
+        IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, Timings timings, CancellationToken ct) =>
+        ConnectLanAsync(endpoint, expectedId, identity, localName, knownHosts, ViewerOptions.Default, timings, ct);
 
     internal static async Task<ViewerSession> ConnectLanAsync(
         IPEndPoint endpoint, string? expectedId, IDeviceIdentity identity, string localName,
-        IKnownHosts knownHosts, Timings timings, CancellationToken ct)
+        IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(knownHosts);
@@ -139,18 +163,19 @@ public static class ViewerConnector
             await lanChannel.Stream.DisposeAsync().ConfigureAwait(false);
             throw new LanIdMismatchException(want, actualId);
         }
-        return await HelloAsync(lanChannel, actualId, localName, timings, ct).ConfigureAwait(false);
+        return await HelloAsync(lanChannel, actualId, localName, options, timings, ct).ConfigureAwait(false);
     }
 
     private static async Task<ViewerSession> HelloAsync(
-        SecureChannelResult channel, string id, string localName, Timings timings, CancellationToken ct)
+        SecureChannelResult channel, string id, string localName, ViewerOptions options, Timings timings, CancellationToken ct)
     {
         var conn = new PeerConnection(channel.Stream, timings);
         bool ok = false;
         try
         {
+            var codecs = VideoMessages.AdvertisedCodecs(options.Codecs);
             await conn.SendAsync(MessageType.Hello,
-                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(localName), ProtocolLimits.RoleViewer)), ct)
+                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(localName), ProtocolLimits.RoleViewer, codecs)), ct)
                 .ConfigureAwait(false);
             var f = await conn.ReadWithTimeoutAsync(timings.HelloTimeout, ct).ConfigureAwait(false);
             if (f.Type != MessageType.Hello)
@@ -159,7 +184,11 @@ public static class ViewerConnector
             if (hello.Role != ProtocolLimits.RoleHost)
                 throw new ProtocolException("Karşı taraf host değil.");
             ok = true;
-            return new ViewerSession(conn, id, channel, hello.Name, timings);
+            return new ViewerSession(conn, id, channel, hello.Name, timings)
+            {
+                LocalCodecs = codecs,
+                PeerCodecs = hello.Codecs,
+            };
         }
         catch (ProtocolException)
         {

@@ -29,10 +29,14 @@ public sealed partial class ViewerSession : IAsyncDisposable
     private bool _consentReceived;
     private int _closedRaised;
     private int _disposed;
+    private readonly Timings _timings;
+    private volatile VideoStreamConfig? _videoConfig;
 
     internal ViewerSession(PeerConnection conn, string targetId, SecureChannelResult channel, string peerName, Timings timings)
     {
         _conn = conn;
+        _timings = timings;
+        conn.RoundTripMeasured = rtt => CoreLog.Raise(RoundTripMeasured, rtt, nameof(RoundTripMeasured));
         TargetId = targetId;
         SecurityCode = channel.SecurityCode;
         PeerFingerprintHex = channel.PeerFingerprintHex;
@@ -45,6 +49,21 @@ public sealed partial class ViewerSession : IAsyncDisposable
     public string PeerName { get; }
     public Permissions? Permissions => _permissions;
 
+    /// <summary>Faz 7: bu viewer'ın HELLO'da ilan ettiği kodekler (tercih sırası; sonda her zaman "jpeg-tiles").</summary>
+    public IReadOnlyList<string> LocalCodecs { get; internal init; } = [ProtocolLimits.CodecJpegTiles];
+
+    /// <summary>Faz 7: host'un HELLO'da ilan ettiği kodekler (eski host: yalnızca "jpeg-tiles").</summary>
+    public IReadOnlyList<string> PeerCodecs { get; internal init; } = [];
+
+    /// <summary>Faz 7: son VIDEO_CONFIG; video akışı yoksa null (görüntü JPEG karolarla gelir).</summary>
+    public VideoStreamConfig? VideoConfig => _videoConfig;
+
+    /// <summary>Faz 7: etkin görüntü kodeği ("h264" veya "jpeg-tiles").</summary>
+    public string Codec => _videoConfig?.Codec ?? ProtocolLimits.CodecJpegTiles;
+
+    /// <summary>Faz 7: yumuşatılmış gidiş-dönüş süresi (PING/PONG, ~2 sn'de bir); henüz ölçülmediyse null.</summary>
+    public TimeSpan? RoundTripTime => _conn.Rtt.Smoothed;
+
     /// <summary>Test kancası: false ise izinsiz girdi de gönderilir (host'un yok saymasını sınamak için).</summary>
     internal bool EnforceLocalPermissions { get; set; } = true;
 
@@ -53,6 +72,15 @@ public sealed partial class ViewerSession : IAsyncDisposable
     public event Action<TileUpdate>? TilesReceived;
     public event Action<CursorState>? CursorReceived;
     public event Action<string>? ClipboardReceived;
+    /// <summary>Faz 7: her RTT ölçümünde (okuma iş parçacığından).</summary>
+    public event Action<TimeSpan>? RoundTripMeasured;
+    /// <summary>Faz 7: video akışı (yeniden) başladı: çözücü bu ayarlarla oluşturulmalı; ardından ilk kare anahtar karedir.</summary>
+    public event Action<VideoStreamConfig>? VideoConfigReceived;
+    /// <summary>
+    /// Faz 7: kodlanmış bir video karesi. ACK, işleyiciler döndükten sonra gönderilir (TILES gibi: yavaş çözme = doğal
+    /// geri basınç). Çözücü hata verirse <see cref="RequestKeyframeAsync"/> çağrılmalı.
+    /// </summary>
+    public event Action<VideoFrameUpdate>? VideoFrameReceived;
     /// <summary>Oturum bitti; parametre neden ("user", "rejected", "busy", "timeout", "connection_lost", "protocol", …). Bir kez tetiklenir.</summary>
     public event Action<string>? Closed;
 
@@ -79,7 +107,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
         try
         {
             reader = ReadLoopAsync();
-            pinger = _conn.PingLoopAsync(cts.Token);
+            pinger = _conn.PingLoopAsync(cts.Token, _timings.RttProbeInterval);
             var first = await Task.WhenAny(reader, pinger, Task.Delay(Timeout.Infinite, cts.Token)).ConfigureAwait(false);
             reason = ReasonFor(first);
         }
@@ -154,6 +182,22 @@ public sealed partial class ViewerSession : IAsyncDisposable
                     CoreLog.Raise(TilesReceived, tiles, nameof(TilesReceived));
                     await _conn.SendAsync(MessageType.Ack, Messages.EncodeU32(tiles.FrameNo)).ConfigureAwait(false);
                     break;
+                case MessageType.VideoConfig:
+                    RequireAccepted();
+                    var vc = VideoMessages.DecodeConfig(p);
+                    if (!LocalCodecs.Contains(vc.Codec))
+                        throw new ProtocolException("İlan edilmemiş kodek.");
+                    _videoConfig = vc;
+                    CoreLog.Raise(VideoConfigReceived, vc, nameof(VideoConfigReceived));
+                    break;
+                case MessageType.VideoFrame:
+                    RequireAccepted();
+                    if (_videoConfig is null)
+                        throw new ProtocolException("VIDEO_CONFIG'ten önce VIDEO_FRAME.");
+                    var vf = VideoMessages.DecodeFrame(p);
+                    CoreLog.Raise(VideoFrameReceived, vf, nameof(VideoFrameReceived));
+                    await _conn.SendAsync(MessageType.Ack, Messages.EncodeU32(vf.FrameNo)).ConfigureAwait(false);
+                    break;
                 case MessageType.Cursor:
                     RequireAccepted();
                     var cursor = Messages.DecodeCursor(p);
@@ -179,6 +223,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
                 case MessageType.Ack:
                 case MessageType.SelectMonitor:
                 case MessageType.Refresh:
+                case MessageType.KeyframeReq:
                 case MessageType.InputKey:
                 case MessageType.InputMouse:
                 case MessageType.InputText:
@@ -226,6 +271,15 @@ public sealed partial class ViewerSession : IAsyncDisposable
 
     public ValueTask RequestRefreshAsync() =>
         Allowed(p => p.View) ? SendAsync(MessageType.Refresh, ReadOnlyMemory<byte>.Empty) : ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Faz 7: KEYFRAME_REQ — çözücü hatası, monitör değişimi veya yenileme sonrası host bir sonraki video karesini
+    /// anahtar kare olarak kodlar. Video akışı yoksa (JPEG) hiçbir şey yapmaz.
+    /// </summary>
+    public ValueTask RequestKeyframeAsync() =>
+        _videoConfig is not null && Allowed(p => p.View)
+            ? SendAsync(MessageType.KeyframeReq, ReadOnlyMemory<byte>.Empty)
+            : ValueTask.CompletedTask;
 
     /// <summary>Panoyu gönderir. 1 MiB'tan büyük (UTF-8) veya geçersiz metin gönderilmez.</summary>
     public ValueTask SendClipboardAsync(string text)
