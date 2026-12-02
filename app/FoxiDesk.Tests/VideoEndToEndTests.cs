@@ -231,7 +231,8 @@ public sealed class VideoEndToEndTests
         await Wait.UntilAsync(() => rec.Tiles.Sum(t => t.Tiles.Sum(x => x.Rect.Width * x.Rect.Height)) >= 256 * 192,
             "hybrid refresh covers the screen");
         Assert.True(h.Sessions.TryPeek(out var session));
-        Assert.True(session!.HybridRefreshesSent >= 1);
+        // Sayaç gönderimden sonra artar: viewer karoları sayaçtan önce görebilir.
+        await Wait.UntilAsync(() => session!.HybridRefreshesSent >= 1, "hybrid counter");
         // Yenileme video karesinden SONRA gelir ve aynı sayaçtan numara alır.
         Assert.True(rec.Tiles.First().FrameNo > rec.Frames.First().FrameNo);
         int framesAfter = rec.Frames.Count;
