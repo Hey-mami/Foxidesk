@@ -293,7 +293,21 @@ public sealed class SettingsViewModel : ObservableObject
     public RelayCommand ToggleAdvancedCommand { get; }
     public RelayCommand OpenLogFolderCommand { get; }
 
-    private void Changed() => IsDirty = true;
+    /// <summary>Kaydedilmemiş değişiklik var mı: form ayarlardaki değerlerden farklı mı (değer geri yazılınca alt çubuk kaybolur).</summary>
+    private void Changed() => IsDirty = DiffersFromSource();
+
+    private bool DiffersFromSource() =>
+        Theme != _source.Theme
+        || Accent != _source.EffectiveAccent
+        || !string.Equals(DisplayName, _source.DisplayName, StringComparison.Ordinal)
+        || KeyboardMode != _source.KeyboardMode
+        || Mode != _source.Mode
+        || !string.Equals(RelayHost, _source.RelayHost, StringComparison.Ordinal)
+        || !string.Equals(RelayPort, _source.RelayPort.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+        || !string.Equals(RelayPin, _source.RelayPin, StringComparison.Ordinal)
+        || !string.Equals(UpdateUrl, _source.UpdateBaseUrl, StringComparison.Ordinal)
+        || !string.Equals(_updateChannel, _source.UpdateChannel, StringComparison.Ordinal)
+        || !_blocked.SequenceEqual(_source.BlockedFingerprints, StringComparer.OrdinalIgnoreCase);
 
     private void AppearanceChanged()
     {
