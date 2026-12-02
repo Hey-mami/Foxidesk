@@ -91,3 +91,19 @@ Açık ❌ satır: **B-1** (güvenlik kodu, protokol kararı gerekiyor). W-1, W-
 | Veri dizini ACL'i | `Secure_directory_grants_only_system_and_admins`, duman testinde Users kuralı yok | ✅ |
 | Oturum açma ekranı / UAC güvenli masaüstü görülebilir ve kontrol edilebilir | CI'da test edilemez → `docs/SERVIS-TEST.md` §3 | ⚠️ elle |
 | UAC kapatılmaz | Kod incelemesi: `EnableLUA`/`ConsentPromptBehavior*` değerlerine dokunan kod yok; yalnızca `SoftwareSASGeneration` (kullanıcı onayıyla) | ✅ |
+
+## S4-4 — Servis modunda en az yetki, H.264, kilitleme DoS'u
+
+| Özellik | Nasıl doğrulandı | Durum |
+|---|---|---|
+| SYSTEM'de arayüz yok: onay paneli, bant, bildirim alanı, pano kullanıcı belirteciyle (`WTSQueryUserToken` + `CreateProcessAsUser`) çalışan `FoxiDesk.exe --session-ui` sürecinde | Kod: `SessionAgentLauncher.LaunchAsUser`, `AgentManager`; `--session-ui` SYSTEM olarak başlarsa reddeder; duman testi çalışan arayüz sürecinin sahibinin SYSTEM olmadığını denetler (konsol oturumu varsa) | ✅ / ⚠️ elle (`SERVIS-TEST.md` §0) |
+| SYSTEM yakalama ajanı WPF'siz ve pencere açmaz (`FoxiDesk.Service.exe --session-capture`) | `Capture_agent_assemblies_do_not_reference_wpf` (meta veri: Service/Core/Windows derlemeleri WPF'e başvurmaz); duman testi çalışan yakalama sürecinin modüllerinde WPF yok ve sahibi SYSTEM (konsol oturumu varsa) | ✅ |
+| Arayüz kanalı ACL'i: SYSTEM + yalnızca o kullanıcının SID'i, yalnızca okuma/yazma; izinsiz SID bağlanamaz; geniş gruplar reddedilir | `Ui_pipe_acl_grants_only_system_and_the_session_user` (Windows CI) | ✅ |
+| Arayüz kanalında istemci pid + oturum doğrulaması | `AgentManager` (`GetNamedPipeClientProcessId/SessionId`), HELLO rol/pid/oturum: `Agent_with_wrong_identity_is_dropped`, `Ui_agent_on_capture_pipe_is_dropped_and_vice_versa` | ✅ / ⚠️ elle |
+| Rol ayrımı: arayüz süreci yakalama/girdi isteyemez ve büyük kare gönderemez; SYSTEM yakalama süreci onay veremez/oturum kesemez | `Roles_have_disjoint_message_sets`, `Ui_link_rejects_frames_and_capture_link_rejects_ui_notifications`, `Ui_agent_rejects_capture_and_input_messages_from_service`, `Capture_agent_rejects_ui_messages_from_service`, `Capture_agent_alone_cannot_grant_consent` | ✅ |
+| Onay varsayılan ret; kullanıcı yoksa ret (oturum açma ekranı) | `No_interactive_user_means_reject_without_prompt`, `Without_agent_consent_is_rejected_and_never_silently_granted`, `Capture_agent_alone_cannot_grant_consent` | ✅ |
+| Bant hiç gizlenmez: kullanıcı oturum açınca hemen görünür; kullanıcı varken arayüz süreci 30 sn yoksa oturum kesilir | `Unattended_session_at_logon_screen_shows_banner_as_soon_as_ui_agent_connects`, `Session_ends_when_banner_process_is_gone_while_a_user_is_logged_on`; elle `SERVIS-TEST.md` §0 | ✅ / ⚠️ elle |
+| Servis modunda H.264 (kodlama servis sürecinde; hata → JPEG) | Kod: `ProxyHostPlatform.Video` = `MfVideoEncoderFactory.Shared`; düşme yolu S4-1 testleri (`VideoEndToEndTests`); elle `SERVIS-TEST.md` §0.5 | ⚠️ elle |
+| İzin listesinde olmayan cihaz kilidi tetikleyemez, PBKDF2 çalıştırmaz, diske yazdırmaz; cihaz başına tablo sınırlı | `Device_not_on_allowlist_cannot_lock_out_the_owner`, `Device_not_on_allowlist_is_rejected_without_running_pbkdf2`, `Per_device_failure_table_is_bounded_lru`, `Ten_failures_lock_for_one_hour_and_survive_restart` (izinli cihaz) | ✅ |
+| Viewer'a tek neden kodu (`unattended_denied`) | `Unattended_denial_never_prompts_and_reports_one_reason` | ✅ |
+| Kurulum yalnızca `.deps.json`'da listelenen uydu kaynaklarını kopyalar (`tr\…resources.dll`); `SatelliteResourceLanguages=en;tr` | `Installer_copies_only_files_listed_in_deps_json` | ✅ |

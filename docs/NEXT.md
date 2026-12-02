@@ -33,8 +33,22 @@
 - Kurulum: yönetici komut isteminde `FoxiDesk.exe --install-service` (ayrıntı `docs/KURULUM.md` §Servis), elle test `docs/SERVIS-TEST.md`.
 - CI'da doğrulanan: protokol, katılımsız erişim mantığı, servis↔ajan kanalı (Linux, TCP üzerinden), pipe ACL, makine anahtarı,
   servis kur/başlat/durum/kaldır duman testi. **Elle doğrulanmalı:** oturum açma ekranı, UAC, Ctrl+Alt+Del, kullanıcı değiştirme.
-- Bilinen: servis modunda görüntü JPEG karolarla (H.264 kodlayıcı henüz ajana taşınmadı); dosya aktarımı kapalı (kullanıcı belirteciyle yardımcı süreç gerekir); oturum açma ekranında bant
-  görünmez (o an kullanıcı yok; oturum açılınca görünür); servis LAN modunda güvenlik duvarı kuralı elle eklenir.
+- Bilinen: dosya aktarımı kapalı; oturum açma ekranında bant görünmez (o an kullanıcı yok; oturum açılınca görünür);
+  servis LAN modunda güvenlik duvarı kuralı elle eklenir.
+
+## Servis modunda en az yetki (S4-4, dal `faz/ci-s4-4`)
+- Süreçler: servis (oturum 0, SYSTEM) + **yakalama ajanı** `FoxiDesk.Service.exe --session-capture` (SYSTEM, arayüzsüz,
+  WPF yok: yalnızca yakalama + girdi) + **arayüz ajanı** `FoxiDesk.exe --session-ui` (oturum açmış KULLANICI: onay paneli,
+  bant, bildirim alanı, pano). Eski SYSTEM WPF ajanı (`--session-agent`) kaldırıldı.
+- Bant bekçisi: kullanıcı oturum açmışken arayüz süreci 30 sn bağlı değilse oturum kesilir.
+- Servis modunda H.264: kodlama servis sürecinde (yakalama ajanından gelen kare üzerinde); olmazsa JPEG.
+- Katılımsız erişim: izin listesinde olmayan cihaz kilidi tetikleyemez (PBKDF2'siz hemen ret; cihaz başına sınırlı sayaç).
+- Kurulum WPF Türkçe uydu kaynaklarını da kopyalar (`SatelliteResourceLanguages=en;tr`).
+- **Elle doğrulanmalı:** `docs/SERVIS-TEST.md` §0 (Görev Yöneticisi'nde kim SYSTEM, kim kullanıcı; arayüz süreci
+  öldürülünce bant geri gelir veya oturum kesilir), §4.9b, §4.11.
+- Açık / ileride: arayüz sürecini yüksek bütünlük etiketiyle başlatmak (aynı kullanıcıdaki zararlıya karşı UIPI; artı/eksi
+  `threat-model.md` §4.7); dosya aktarımını kullanıcı belirteçli arayüz ajanına almak; pano yalnızca kullanıcı oturumu
+  açıkken çalışır (oturum açma ekranında yok).
 
 ## Sıradaki adımlar
 1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `app/FoxiDesk.App/TESTING.md` adımları iki VM'de.

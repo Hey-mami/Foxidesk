@@ -61,7 +61,7 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 | S4-1 | Performans | Faz 7: H.264 (MF donanım/yazılım), hibrit keskinlik, uyarlanabilir kalite, gerçek gecikme ölçümü | 0x16–0x1F | bitti (yazılım kodlayıcı CI'da ölçüldü; donanım kodlayıcı gerçek makinede test edilmeli) |
 | S4-2 | Windows sistem | Faz 5: Windows servisi, oturum ajanı (giriş ekranı/UAC), Ctrl+Alt+Del, katılımsız erişim (varsayılan kapalı) | 0x50–0x5F | bitti (servis CI'da kuruldu/çalıştı; giriş ekranı/UAC elle test edilecek: docs/SERVIS-TEST.md) |
 | S4-3 | Performans | Takip: mid-session JPEG'e düşüşte viewer çipi güncellensin; GPU NV12 (sıfır kopya); D3D11 swapchain çizim; Ctrl+Shift+D metrik paneli; donanım kodlayıcı ölçümü (gerçek makine) | — | bekliyor |
-| S4-4 | Windows sistem | Servis takibi: oturum ajanı UI'sini SYSTEM yerine kullanıcı belirteciyle ayrı süreçte çalıştır (saldırı yüzeyi); servis modunda H.264 (kodlayıcıyı ajana taşı); izin listesinde olmayan cihazın kilitlemeyi tetiklemesi; WPF yerelleştirme dosyalarının kurulumu | — | bekliyor |
+| S4-4 | Windows sistem | Servis takibi: oturum ajanı UI'sini SYSTEM yerine kullanıcı belirteciyle ayrı süreçte çalıştır (saldırı yüzeyi); servis modunda H.264 (kodlayıcıyı ajana taşı); izin listesinde olmayan cihazın kilitlemeyi tetiklemesi; WPF yerelleştirme dosyalarının kurulumu | — | bitti (dal faz/ci-s4-4; elle: docs/SERVIS-TEST.md §0) |
 
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta

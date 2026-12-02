@@ -1,6 +1,21 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Güvenlik (S4-4)
+- Servis modunda en az yetki: SYSTEM'de çalışan WPF oturum ajanı (`FoxiDesk.exe --session-agent`) kaldırıldı ve ikiye
+  ayrıldı — **yakalama ajanı** `FoxiDesk.Service.exe --session-capture` (SYSTEM, arayüzsüz, WPF'e başvurmaz; yalnızca
+  giriş masaüstünü izleyen yakalama + SendInput) ve **arayüz ajanı** `FoxiDesk.exe --session-ui` (oturum açmış kullanıcının
+  belirteciyle `WTSQueryUserToken` + `CreateProcessAsUser`; onay paneli, bant, bildirim alanı, pano). Arayüz kanalının ACL'i
+  SYSTEM + yalnızca o kullanıcının SID'i; servis istemci pid + oturumunu doğrular. Kanal protokolü v2: HELLO'da rol, her rol
+  yalnızca kendi mesajlarını gönderebilir (tür yükten önce denetlenir; kullanıcı kanalında büyük kare yok).
+- Bant bekçisi: kullanıcı oturum açmışken arayüz süreci 30 sn bağlı değilse etkin oturum kesilir (bant gizlenerek oturum
+  sürdürülemez). Oturum açma ekranında arayüz yok: onay reddedilir, katılımsız oturum sürer, bant kullanıcı oturum açınca görünür.
+- Katılımsız erişim: izin listesinde olmayan cihaz PBKDF2 çalıştırılmadan hemen `unattended_denied` alır ve ortak kilit
+  sayacına dokunmaz (sahibin erişimini kilitleyemez); bu denemeler cihaz SPKI'si başına bellekte sınırlı (1024, LRU) sayılır.
+### Eklendi (S4-4)
+- Servis modunda H.264: kodlayıcı servis sürecinde (Media Foundation), birleştirilmiş BGRA kare üzerinde; olmazsa JPEG.
+- Servis kurulumu `.deps.json`'daki uydu kaynaklarını (`tr\*.resources.dll`) da kopyalar; Desktop/Service
+  `SatelliteResourceLanguages=en;tr`.
 ### Eklendi
 - S4-2 (Faz 5 servis modu + katılımsız erişim): `FoxiDesk.Service` (LocalSystem Windows servisi; makine kapsamlı CNG kimliği,
   LAN/relay HostAgent, `%ProgramData%` ayarları SYSTEM+Administrators ACL'li), kullanıcının konsol oturumunda SYSTEM olarak

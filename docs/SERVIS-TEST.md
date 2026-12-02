@@ -1,4 +1,4 @@
-# Servis modu ve katılımsız erişim — elle test (S4-2)
+# Servis modu ve katılımsız erişim — elle test (S4-2, S4-4)
 
 CI bunları test **edemez**: oturum açma ekranı, UAC (güvenli masaüstü), Ctrl+Alt+Del, kullanıcı değiştirme. Bu adımlar iki VM ile yapılır.
 **A** = bağlanan (teknisyen), **B** = servis kurulan bilgisayar. Kurulum: `docs/KURULUM.md` → "Servis modu".
@@ -10,10 +10,21 @@ Hazırlık (B):
 4. Beklenen: "Servis çalışıyor." mesajı; `services.msc` içinde **FoxiDesk Servisi** "Çalışıyor", başlangıç "Otomatik".
 5. B'de normal `FoxiDesk.exe`'yi açın: "Bu bilgisayar" kartında ID görünür ve "FoxiDesk servisi bağlantıları kabul ediyor" notu çıkar.
 
+## 0. Süreçler ve yetkiler (S4-4)
+Görev Yöneticisi → **Ayrıntılar** sekmesi → sütunlara "Kullanıcı adı" ve "Oturum kimliği" ekleyin (sağ tık → Sütun seç).
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 0.1 | B'de oturum açıkken listeye bakın | `FoxiDesk.Service.exe` **iki kez**: oturum 0'da SYSTEM (servis) ve sizin oturumunuzda SYSTEM (yakalama ajanı, penceresi yok). `FoxiDesk.exe` sizin oturumunuzda **sizin kullanıcı adınızla** (arayüz ajanı). SYSTEM olarak çalışan `FoxiDesk.exe` **yok** |
+| 0.2 | Oturumu kilitleyin (`Win+L`), başka bilgisayardan değil B'nin kendisinden tekrar açın | Süreçler aynı kalır (oturum değişmedi) |
+| 0.3 | A bağlıyken B'de arayüz `FoxiDesk.exe` (sizin kullanıcınız) sürecini Görev Yöneticisi'nden sonlandırın | Birkaç saniye içinde servis yeniden başlatır ve **bant geri gelir**; geri gelmezse en geç ~30 sn içinde A'nın bağlantısı kesilir ("Bağlantı sonlandırıldı"). Bant gizlenerek oturum sürdürülemez |
+| 0.4 | `%ProgramData%\FoxiDesk\Service\service.log` (yönetici) | `capture agent connected`, `ui agent connected`; oturum açma ekranında yalnızca `capture agent connected` |
+| 0.5 | A'dan bağlanın, viewer'daki kalite çipine bakın | Kodek **H.264** (servis modunda da; S4-4). Kodlayıcı yoksa "JPEG" — oturum yine çalışır |
+
 ## 1. Onaylı bağlantı (varsayılan)
 | # | Adım | Beklenen |
 |---|---|---|
-| 1.1 | A'dan B'nin ID'sine bağlanın | B'de onay paneli çıkar (SYSTEM ajanı gösterir). Uyarı metni, güvenlik kodu, "Reddet" varsayılan |
+| 1.1 | A'dan B'nin ID'sine bağlanın | B'de onay paneli çıkar (kullanıcı olarak çalışan arayüz ajanı gösterir). Uyarı metni, güvenlik kodu, "Reddet" varsayılan |
 | 1.2 | B'de "Kontrol" işaretleyip kabul edin | A ekranı görür; B'de her monitörde üstte bant + bildirim balonu |
 | 1.3 | Onay panelinde "Bu cihaza katılımsız erişim izni ver" | **İşaretsiz** gelir; işaretlemeden kabul edin → izin listesi değişmez (Ayarlar › Güvenlik) |
 | 1.4 | B'de banttan "Bağlantıyı kes" | A'da "Bağlantı sonlandırıldı" |
@@ -48,8 +59,9 @@ Hazırlık (B):
 | 4.7 | A: "Katılımsız bağlan" + doğru şifre | Onay paneli yok; B'de bant + balon "katılımsız erişimle bağlandı"; denetim kaydında `unattended_ok` |
 | 4.8 | Başka bir cihazdan (C) doğru şifreyle | Reddedilir (izin listesinde değil) |
 | 4.9 | A'dan 3 kez yanlış şifre, hemen 4. deneme doğru şifreyle | 4. deneme de reddedilir (bekleme); 2 sn sonra doğru şifre çalışır |
-| 4.10 | 10 kez yanlış şifre | 1 saat kilit; servis yeniden başlatılsa da (`services.msc` → Yeniden başlat) kilit sürer; yönetici penceresinde "Kilidi sıfırla" |
-| 4.11 | B kimse oturum açmamışken (oturum açma ekranı) A katılımsız bağlanır | Oturum açma ekranı görünür; Ctrl+Alt+Del → oturum açılabilir; oturum açılınca bant görünür |
+| 4.9b | C'den (izin listesinde değil) 20 kez herhangi bir şifre, ardından A'dan doğru şifre | C her seferinde hemen reddedilir; **A'nın erişimi kilitlenmez** (S4-4: yabancı cihaz sahibi kilitleyemez) |
+| 4.10 | A'dan (izinli) 10 kez yanlış şifre | 1 saat kilit; servis yeniden başlatılsa da (`services.msc` → Yeniden başlat) kilit sürer; yönetici penceresinde "Kilidi sıfırla" |
+| 4.11 | B kimse oturum açmamışken (oturum açma ekranı) A katılımsız bağlanır | Oturum açma ekranı görünür (bant yok: arayüz ajanı yalnızca kullanıcı oturum açınca başlar); Ctrl+Alt+Del → oturum açılabilir; oturum açılınca birkaç saniye içinde bant + balon görünür |
 | 4.12 | `%ProgramData%\FoxiDesk\Service\audit.log` | Her denemede `unattended_request` + `unattended_ok/fail`; şifre **yok** |
 | 4.13 | Standart kullanıcıyla `%ProgramData%\FoxiDesk\Service` açmayı deneyin | Erişim reddedilir |
 
