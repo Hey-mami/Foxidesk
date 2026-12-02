@@ -129,8 +129,15 @@ public sealed class LanTests
         var hub = new FakeLanHub();
         var ta = hub.Join("10.0.0.1", 45100);
         var tb = hub.Join("10.0.0.2", 45100);
+        // S3-10: 600 ms'lik ömür (6 duyuru aralığı) yüklü CI'da aşılabiliyordu: kayıt düşüp yeniden ekleniyor,
+        // "tekrar eden duyuru olay üretmez" denetimi 2 olay görüyordu. Ömür 3 sn; tekrar eden duyurular
+        // sabit bekleme yerine LastSeen'in ilerlemesiyle gözlenir.
         await using var a = NewDiscovery("111111111", ta);
-        await using var b = NewDiscovery("222222222", tb);
+        await using var b = new LanDiscovery("222222222", () => tb, TimeProvider.System)
+        {
+            AnnounceInterval = TimeSpan.FromMilliseconds(100),
+            ExpireAfter = TimeSpan.FromSeconds(3),
+        };
         int changes = 0;
         b.DevicesChanged += _ => Interlocked.Increment(ref changes);
         a.Start();
@@ -142,7 +149,11 @@ public sealed class LanTests
         Assert.Equal("111111111", d.Id);
         Assert.Equal(new IPEndPoint(IPAddress.Parse("10.0.0.1"), 45000), d.Endpoint);
         Assert.Empty(a.Devices); // B duyurmuyor; A kendi ID'sini listelemez
-        await Task.Delay(400);
+        for (int i = 0; i < 3; i++) // en az üç tekrar duyuru işlensin
+        {
+            var seen = b.Devices.Single().LastSeen;
+            await Wait.UntilAsync(() => b.Devices.Count == 1 && b.Devices[0].LastSeen > seen, "tekrar duyuru");
+        }
         Assert.Equal(1, Volatile.Read(ref changes)); // tekrar eden duyuru olay üretmez
 
         a.SetAnnounce(null);
