@@ -58,8 +58,9 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 ## Sprint 4 — İstemciyi güçlendirme (dal: `faz/3-urun`)
 | ID | Rol | Görev | Protokol kodları | Durum |
 |---|---|---|---|---|
-| S4-1 | Performans | Faz 7: H.264 (MF donanım/yazılım), hibrit keskinlik, uyarlanabilir kalite, gerçek gecikme ölçümü | 0x16–0x1F | atandı |
+| S4-1 | Performans | Faz 7: H.264 (MF donanım/yazılım), hibrit keskinlik, uyarlanabilir kalite, gerçek gecikme ölçümü | 0x16–0x1F | bitti (yazılım kodlayıcı CI'da ölçüldü; donanım kodlayıcı gerçek makinede test edilmeli) |
 | S4-2 | Windows sistem | Faz 5: Windows servisi, oturum ajanı (giriş ekranı/UAC), Ctrl+Alt+Del, katılımsız erişim (varsayılan kapalı) | 0x50–0x5F | atandı |
+| S4-3 | Performans | Takip: mid-session JPEG'e düşüşte viewer çipi güncellensin; GPU NV12 (sıfır kopya); D3D11 swapchain çizim; Ctrl+Shift+D metrik paneli; donanım kodlayıcı ölçümü (gerçek makine) | — | bekliyor |
 
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
