@@ -146,7 +146,10 @@ public sealed class SecurityTests
     public async Task Input_clipboard_and_monitor_selection_before_consent_are_ignored()
     {
         var gate = new TaskCompletionSource<ConsentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var h = await Harness.StartAsync(new FakeConsent((_, _) => gate.Task));
+        // S3-10: onay, test adımları bitince elle verilir. TestTimings.Fast'in 2 sn'lik onay zaman aşımı yük altında
+        // bu adımlardan önce dolup oturumu reddediyordu; bu testte zaman aşımı sınanmıyor (bkz. Consent_timeout_rejects).
+        var timings = TestTimings.Fast with { ConsentTimeout = TimeSpan.FromSeconds(60) };
+        await using var h = await Harness.StartAsync(new FakeConsent((_, _) => gate.Task), timings);
         await using var v = await h.ConnectAsync();
         var rec = new ViewerRecorder(v).Start();
         await Wait.UntilAsync(() => !((FakeConsent)h.Platform.Consent).Requests.IsEmpty, "consent asked");

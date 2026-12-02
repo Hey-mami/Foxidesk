@@ -116,6 +116,12 @@ public sealed partial class HostAgent : IAsyncDisposable
         }
     }
 
+    /// <summary>Test kancası: etkin (onaylı veya onay bekleyen) bir oturum yuvası var mı. Yeni bağlantı varsa "busy" alır.</summary>
+    internal bool HasActiveSession
+    {
+        get { lock (_lock) return _active is not null; }
+    }
+
     /// <summary>Etkin oturumu (veya bekleyen onay isteğini) kapatır.</summary>
     public void DisconnectActiveSession()
     {
@@ -272,6 +278,7 @@ public sealed partial class HostAgent : IAsyncDisposable
         {
             string code = ex is RelayException re ? re.Code : "error";
             CoreLog.Warn("incoming connection failed: " + code, ex);
+            CoreLog.Warn("TEMPDIAG " + ex.ToString().Replace('\n', '|'));
             WriteAudit(new AuditEvent(DateTimeOffset.UtcNow, "error", null, null, null, null, "connect:" + code));
         }
         finally

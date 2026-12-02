@@ -369,7 +369,10 @@ public sealed class LanTests
         {
             await using var v = await h.ConnectAsync(h.Agent.Id);
             var rec = new ViewerRecorder(v).Start();
-            await rec.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("rejected", await rec.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            // S3-10: viewer CONSENT(red)'i alıp kapandığında host oturumu hâlâ kapanıyor olabilir (CLOSE/linger).
+            // O anda gelen ikinci bağlantı onay sormadan "busy" alır ve sayım 1 kalırdı: host yuvası boşalsın.
+            await Wait.UntilAsync(() => !h.Agent.HasActiveSession, "host oturumu kapandı");
         }
         var ex = await Assert.ThrowsAsync<RelayException>(() => h.ConnectAsync(h.Agent.Id));
         Assert.Contains(ex.Code, new[] { "tls", "io", "timeout" });

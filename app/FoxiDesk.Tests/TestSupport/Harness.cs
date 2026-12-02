@@ -54,13 +54,16 @@ internal sealed class Harness : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private Task? _run;
 
-    public Harness(IConsentPrompt consent)
+    private static int s_diag; // TEMPDIAG
+    internal static void Diag(string m) { lock (typeof(Harness)) File.AppendAllText("/tmp/claude-0/-home-user-foxidesk/a333bc21-96b6-5386-af02-59cd2446bbe4/scratchpad/corelog.txt", DateTime.Now.ToString("HH:mm:ss.fff ") + m + "\n"); } // TEMPDIAG
+    public Harness(IConsentPrompt consent, Timings? hostTimings = null)
     {
+        if (Interlocked.Exchange(ref s_diag, 1) == 0) FoxiDesk.Core.Diagnostics.CoreLog.Message += Diag; // TEMPDIAG
         Platform = new FakePlatform(consent);
-        Agent = new HostAgent(Relay.Endpoint, HostIdentity, Platform, Audit) { Timings = TestTimings.Fast };
+        Agent = new HostAgent(Relay.Endpoint, HostIdentity, Platform, Audit) { Timings = hostTimings ?? TestTimings.Fast };
         Agent.SessionCreated = s => Sessions.Enqueue(s);
         Agent.SessionStarted += s => Started.Enqueue(s);
-        Agent.SessionEnded += (s, r) => Ended.Enqueue((s, r));
+        Agent.SessionEnded += (s, r) => { Ended.Enqueue((s, r)); Diag("host ended: " + r); }; // TEMPDIAG
         Agent.StatusChanged += st => Statuses.Enqueue(st);
     }
 
@@ -77,9 +80,10 @@ internal sealed class Harness : IAsyncDisposable
     public ConcurrentQueue<HostAgentStatus> Statuses { get; } = new();
     public string HostId => FakeRelay.IdFor(HostIdentity.SubjectPublicKeyInfo);
 
-    public static async Task<Harness> StartAsync(IConsentPrompt consent)
+    /// <param name="hostTimings">Host ajanının zamanlamaları (varsayılan <see cref="TestTimings.Fast"/>).</param>
+    public static async Task<Harness> StartAsync(IConsentPrompt consent, Timings? hostTimings = null)
     {
-        var h = new Harness(consent);
+        var h = new Harness(consent, hostTimings);
         var id = Wait.ForEventAsync<string>(a => h.Agent.IdAssigned += a);
         h._run = h.Agent.RunAsync(h._cts.Token);
         await id;
@@ -112,7 +116,7 @@ internal sealed class ViewerRecorder
     {
         Session = s;
         s.ConsentReceived += c => Consent.TrySetResult(c);
-        s.Closed += r => Closed.TrySetResult(r);
+        s.Closed += r => { Closed.TrySetResult(r); Harness.Diag("viewer closed: " + r); }; // TEMPDIAG
         s.ScreenInfoReceived += (m, a) => ScreenInfos.Enqueue((m, a));
         s.TilesReceived += t => { Tiles.Enqueue(t); OnTiles?.Invoke(t); };
         s.CursorReceived += c => Cursors.Enqueue(c);

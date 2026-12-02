@@ -233,6 +233,8 @@ public sealed class FileTransferTests : IDisposable
     [Fact]
     public async Task Disconnect_midway_removes_partial()
     {
+        var logq = new ConcurrentQueue<string>(); // TEMPDIAG
+        FoxiDesk.Core.Diagnostics.CoreLog.Message += m => logq.Enqueue(m); // TEMPDIAG
         await using var h = await Harness.StartAsync(FakeConsent.Accept(Files));
         await using var s = await ConnectAsync(h);
         var (path, _) = MakeFile("buyuk.iso", 8 * 1024 * 1024);
@@ -242,7 +244,8 @@ public sealed class FileTransferTests : IDisposable
 
         Assert.False(r.Ok);
         Assert.Equal(FileTransferReasons.ConnectionLost, r.Reason);
-        await Wait.UntilAsync(() => !h.Platform.FakeFiles.Aborted.IsEmpty, "partial aborted");
+        try { await Wait.UntilAsync(() => !h.Platform.FakeFiles.Aborted.IsEmpty, "partial aborted"); } // TEMPDIAG
+        catch (TimeoutException) { throw new TimeoutException($"DIAG ended={h.Ended.Count} active={h.Agent.HasActiveSession} open={h.Platform.FakeFiles.Open} committed={h.Platform.FakeFiles.Committed.Count} audit=[{string.Join(",", h.Audit.Events.Select(e => e.Event + ":" + e.Detail))}] log=[{string.Join(" || ", logq)}]"); } // TEMPDIAG
         Assert.Empty(h.Platform.FakeFiles.Committed);
         Assert.Equal(0, h.Platform.FakeFiles.Open);
         await Wait.UntilAsync(() => h.Audit.Events.Any(e => e.Event == "file_rejected"), "audit");

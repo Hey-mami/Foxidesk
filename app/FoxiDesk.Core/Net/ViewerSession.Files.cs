@@ -65,6 +65,8 @@ public sealed partial class ViewerSession
         ArgumentException.ThrowIfNullOrEmpty(path);
         string name = Path.GetFileName(path);
         if (!Allowed(p => p.FileTransfer))
+            CoreLog.Warn($"TEMPDIAG no_perm closing={_closing} disposed={_conn.IsDisposed} perms={_permissions}");
+        if (!Allowed(p => p.FileTransfer))
             return Finished(FileTransferResult.Fail(name, 0, FileTransferReasons.NoPermission));
         if (!FileNameRules.IsSafe(name))
             return Finished(FileTransferResult.Fail(name, 0, FileTransferReasons.BadName));
