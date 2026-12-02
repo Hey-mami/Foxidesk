@@ -300,12 +300,14 @@
                     <ColumnDefinition Width="*"/>
                   </Grid.ColumnDefinitions>
                   <Grid.RowDefinitions>
-                    <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                    <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
                   </Grid.RowDefinitions>
                   <TextBlock Grid.Row="0" Text="Gecikme" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
-                  <TextBlock Grid.Row="0" Grid.Column="2" Text="Ölçülmüyor" Margin="0,2"/>
+                  <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding LatencyText}" Margin="0,2"/>
                   <TextBlock Grid.Row="1" Text="Kare hızı" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
                   <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding QualityText}" Margin="0,2"/>
+                  <TextBlock Grid.Row="5" Text="Görüntü" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding CodecText}" Margin="0,2"/>
                   <TextBlock Grid.Row="2" Text="Bağlantı yolu" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
                   <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding PathText}" Margin="0,2"/>
                   <TextBlock Grid.Row="3" Text="Şifreleme" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>

@@ -171,6 +171,10 @@ jobs:
       # Çözümdeki tüm test projeleri (S1-2'nin FoxiDesk.Windows.Tests'i dahil) otomatik çalışır.
       - name: Test (çözümdeki tüm test projeleri)
         run: dotnet test FoxiDesk.sln -c Release --no-build
+      # S4-1: gerçek Media Foundation H.264 kodla/çöz ölçümleri (PSNR, süre, boyut) günlükte görünsün.
+      - name: H.264 ölçümleri (Media Foundation)
+        if: always() && steps.build.outcome == 'success'
+        run: dotnet test app/FoxiDesk.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~MediaFoundationVideoTests" --logger "console;verbosity=detailed"
       # S3-5: WPF arayüzünün her ekranı/durumu, ağsız örnek verilerle (açık+koyu, İndigo varsayılan + Mavi + Turuncu).
       - name: Arayüz ekran görüntüleri (WPF --screenshots)
         # Kararsız bir test işi düşürse bile derleme başarılıysa görüntüler + düzen raporu yine üretilsin (iş yine kırmızı kalır).

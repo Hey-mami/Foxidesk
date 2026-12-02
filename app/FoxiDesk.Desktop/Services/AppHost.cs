@@ -572,7 +572,7 @@ public sealed class AppHost : IMainActions, IDisposable
         var identity = _identity;
         var name = _settings.DisplayName;
         OpenViewer(UiText.FormatId(id), known, lan: false, address: "",
-            ct => ViewerConnector.ConnectAsync(relay, identity, id, name, known, ct));
+            async ct => await ViewerConnector.ConnectAsync(relay, identity, id, name, known, await Viewer.ViewerVideo.OptionsAsync(), ct));
     }
 
     /// <summary>Yerel ağ: girdi 9 haneli ID (listeden adres bulunur) veya IPv4 adresi[:port] olabilir (WinForms ConnectLan).</summary>
@@ -648,7 +648,7 @@ public sealed class AppHost : IMainActions, IDisposable
         var identity = _identity;
         var name = _settings.DisplayName;
         OpenViewer(label, known, lan: true, address: endpoint.ToString(),
-            ct => ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known, ct));
+            async ct => await ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known, await Viewer.ViewerVideo.OptionsAsync(), ct));
     }
 
     private void OpenViewer(string label, IKnownHosts known, bool lan, string address, Func<CancellationToken, Task<ViewerSession>> connect)

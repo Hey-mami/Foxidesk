@@ -332,6 +332,8 @@ public partial class ViewerWindow : Window, IViewerView
 
     void IViewerView.ApplyTiles(TileUpdate update) => Surface.ApplyTiles(update);
 
+    void IViewerView.ApplyVideo(DecodedVideo frame, IReadOnlyList<PixelRect> rects) => Surface.ApplyVideo(frame, rects);
+
     void IViewerView.SetRemoteCursor(CursorState state) => Surface.SetCursor(state);
 
     void IViewerView.SetInputEnabled(bool on) => Surface.InputEnabled = on;

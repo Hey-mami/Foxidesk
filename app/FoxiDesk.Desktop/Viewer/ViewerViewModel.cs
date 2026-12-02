@@ -38,6 +38,8 @@ internal interface IViewerView
 {
     /// <summary>Ağ iş parçacığından çağrılır; UI uygulamasını bekler (geri basınç).</summary>
     void ApplyTiles(TileUpdate update);
+    /// <summary>Faz 7: ağ iş parçacığından; çözülen video karesinin verilen bölgelerini uygular (UI'yı bekler).</summary>
+    void ApplyVideo(DecodedVideo frame, IReadOnlyList<PixelRect> rects);
     void SetRemoteCursor(CursorState state);
     void SetInputEnabled(bool on);
     void SetKeyboardMode(ViewerKeyboardMode mode);
@@ -98,7 +100,12 @@ public sealed class ViewerViewModel : ObservableObject
         CancelCommand = new RelayCommand(Cancel, () => State is ViewerState.Connecting or ViewerState.AwaitingConsent);
         ReconnectCommand = new RelayCommand(Reconnect, () => State == ViewerState.Ended && CanReconnect && _request != null);
         CloseCommand = new RelayCommand(() => _view?.CloseWindow());
-        RefreshCommand = new RelayCommand(() => { Enqueue(s => s.RequestRefreshAsync()); _view?.FocusRemote(); }, () => IsConnected);
+        RefreshCommand = new RelayCommand(() =>
+        {
+            Enqueue(s => s.RequestRefreshAsync());
+            Enqueue(s => s.RequestKeyframeAsync()); // video akışında: yeni anahtar kare (JPEG'de etkisiz)
+            _view?.FocusRemote();
+        }, () => IsConnected);
         ToggleScaleCommand = new RelayCommand(() => FitToWindow = !FitToWindow);
         FullscreenCommand = new RelayCommand(() => _view?.ToggleFullscreen());
         ChooseFileCommand = new RelayCommand(ChooseAndSendFile, () => CanSendFiles && !IsSendingFile);
@@ -112,6 +119,9 @@ public sealed class ViewerViewModel : ObservableObject
     }
 
     internal void AttachView(IViewerView view) => _view = view;
+
+    /// <summary>Faz 7: H.264 çözücü fabrikası (test sahte çözücü verebilir). null = yalnızca JPEG karolar.</summary>
+    internal IVideoDecoderFactory? VideoDecoders { get; set; } = ViewerVideo.DecoderFactory;
 
     /// <summary>Onay alınınca: (hedef ID, karşı tarafın adı; ad paylaşılmadıysa boş).</summary>
     public event Action<string, string>? Connected;
@@ -196,6 +206,18 @@ public sealed class ViewerViewModel : ObservableObject
     public string QualityTitle { get => _qualityTitle; private set => Set(ref _qualityTitle, value); }
 
     public string PathText => IsLan ? "Doğrudan (yerel ağ)" : "Sunucu üzerinden";
+
+    private string _latencyText = "Ölçülüyor…";
+    /// <summary>Faz 7: gidiş-dönüş süresi (PING/PONG), ör. "38 ms".</summary>
+    public string LatencyText { get => _latencyText; private set => Set(ref _latencyText, value); }
+
+    private string _codecText = "JPEG";
+    /// <summary>Faz 7: görüntü kodeği, ör. "H.264 (donanım)".</summary>
+    public string CodecText { get => _codecText; private set => Set(ref _codecText, value); }
+
+    private TimeSpan? _sampleRtt;
+    private string? _sampleCodec;
+    private bool _sampleCodecHw;
 
     private string _permissionsText = "";
     public string PermissionsText { get => _permissionsText; private set => Set(ref _permissionsText, value); }
@@ -441,6 +463,8 @@ public sealed class ViewerViewModel : ObservableObject
         public volatile ViewerSession? Session;
         public volatile bool Ended;
         public volatile bool UserCancelled;
+        /// <summary>Faz 7: video çözme + hibrit kompozisyon (okuma iş parçacığında kullanılır).</summary>
+        public VideoPresenter? Video;
     }
 
     /// <summary>Pencere gösterilince çağrılır.</summary>
@@ -576,10 +600,30 @@ public sealed class ViewerViewModel : ObservableObject
         _targetId = s.TargetId; // yerel ağda IP ile bağlanıldıysa: anahtardan türetilen ID
         s.ConsentReceived += r => Post(a, () => OnConsent(a, r));
         s.ScreenInfoReceived += (mons, active) => Post(a, () => OnScreenInfo(a, mons, active));
+        var video = new VideoPresenter(VideoDecoders);
+        a.Video = video;
         s.TilesReceived += u =>
         {
             // Ağ iş parçacığı: çöz + UI'da uygula (beklenir). Eski deneme/biten oturum karoları atılır.
-            if (a == _current && !a.Ended) _view?.ApplyTiles(u);
+            if (a == _current && !a.Ended)
+            {
+                _view?.ApplyTiles(u);
+                video.MarkSharp(u); // hibrit: video üzerindeki net karolar
+            }
+        };
+        s.VideoConfigReceived += c =>
+        {
+            if (!video.OnConfig(c))
+                ViewerLog.Info("H.264 çözücü oluşturulamadı; görüntü yalnızca durgun anlarda (karolarla) güncellenir.");
+            Post(a, UpdateQuality);
+        };
+        s.VideoFrameReceived += f =>
+        {
+            // Ağ iş parçacığı: çöz (UI değil) + değişen bölgeleri UI'da uygula (beklenir: ACK = geri basınç).
+            if (a != _current || a.Ended) return;
+            var r = video.Decode(f);
+            if (r.NeedKeyframe) a.Outbox.Writer.TryWrite(x => x.RequestKeyframeAsync());
+            if (r.Frame is { } frame) _view?.ApplyVideo(frame, r.Rects);
         };
         s.CursorReceived += c => Post(a, () => { if (!a.Ended) _view?.SetRemoteCursor(c); });
         s.ClipboardReceived += OnRemoteClipboard;
@@ -595,6 +639,7 @@ public sealed class ViewerViewModel : ObservableObject
         _ = Task.Run(() => SendLoopAsync(a, s, run));
         _ = run.ContinueWith(t =>
         {
+            video.Dispose(); // okuma döngüsü bitti: çözücü artık kullanılmaz
             if (t.IsFaulted) ViewerLog.Error("Viewer okuma döngüsü hata ile bitti", t.Exception?.GetBaseException());
             Post(a, () => OnEnded(a, t.IsFaulted ? "error" : "closed"));
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -657,8 +702,12 @@ public sealed class ViewerViewModel : ObservableObject
     private void UpdateQuality()
     {
         var fps = _fps.FramesPerSecond(_clock.Elapsed);
-        QualityText = $"{fps} kare/sn";
-        QualityLevel = fps >= 15 ? 3 : fps >= 5 ? 2 : fps > 0 ? 1 : 0;
+        var session = _current?.Session;
+        var rtt = session?.RoundTripTime ?? _sampleRtt;
+        LatencyText = ViewerText.FormatLatency(rtt);
+        CodecText = ViewerText.CodecLabel(session?.Codec ?? _sampleCodec, session?.VideoConfig?.Hardware ?? _sampleCodecHw);
+        QualityText = rtt is { } r ? $"{ViewerText.FormatLatency(r)} · {fps} kare/sn" : $"{fps} kare/sn";
+        QualityLevel = ViewerText.QualityLevel(fps, rtt);
         var perms = new List<string> { "ekran" };
         if (_permissions?.Control == true) perms.Add("kontrol");
         if (_permissions?.Clipboard == true) perms.Add("pano");
@@ -667,7 +716,9 @@ public sealed class ViewerViewModel : ObservableObject
         PermissionsText = char.ToUpperInvariant(permText[0]) + permText[1..];
         QualityTitle = "Bağlantı kalitesi: " + (QualityLevel switch { 3 => "İyi", 2 => "Orta", 1 => "Zayıf", _ => "Ekran değişmiyor" });
         QualityTip =
+            $"Gecikme: {LatencyText}\n" +
             $"Kare hızı: {fps} kare/sn (ekran değişmezken düşük olması normaldir)\n" +
+            $"Görüntü: {CodecText}\n" +
             $"Bağlantı yolu: {PathText}\n" +
             "Şifreleme: Uçtan uca (TLS 1.3)\n" +
             $"İzinler: {PermissionsText}";
@@ -1125,6 +1176,9 @@ public sealed class ViewerViewModel : ObservableObject
                     OnPropertyChanged(nameof(ClipboardShared));
                 }
                 for (var i = 0; i < 24; i++) _fps.AddFrame(_clock.Elapsed);
+                _sampleRtt = TimeSpan.FromMilliseconds(38);
+                _sampleCodec = "h264";
+                _sampleCodecHw = true;
                 UpdateQuality();
                 if (state == "filedrop")
                 {

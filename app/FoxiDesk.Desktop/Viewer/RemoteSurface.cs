@@ -270,6 +270,73 @@ internal sealed class RemoteSurface : Border
         }
     }
 
+    /// <summary>
+    /// Faz 7: ağ iş parçacığından çağrılır (çözme zaten yapıldı). Çözülen video karesinin <paramref name="rects"/>
+    /// bölgelerini UI iş parçacığında bitmap'e kopyalar ve bitmesini bekler (en fazla 2 sn; ACK = geri basınç).
+    /// </summary>
+    public void ApplyVideo(DecodedVideo frame, IReadOnlyList<PixelRect> rects)
+    {
+        if (_closed) return;
+        if (!SurfaceMath.IsValidScreen(frame.Width, frame.Height)) return;
+        try
+        {
+            var op = Dispatcher.InvokeAsync(() => ApplyVideoFrame(frame, rects), DispatcherPriority.Render);
+            op.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception e) when (e is InvalidOperationException or TaskCanceledException or OperationCanceledException)
+        {
+            // Pencere/dağıtıcı kapanıyor.
+        }
+    }
+
+    private void ApplyVideoFrame(DecodedVideo frame, IReadOnlyList<PixelRect> rects)
+    {
+        if (_closed) return;
+        int w = frame.Width, h = frame.Height;
+        var resized = EnsureBitmap(w, h);
+        var bmp = _bitmap!;
+        bmp.Lock();
+        try
+        {
+            var stride = bmp.BackBufferStride;
+            var buffer = bmp.BackBuffer;
+            foreach (var r in rects)
+            {
+                if (r.IsEmpty || r.X < 0 || r.Y < 0 || r.Right > w || r.Bottom > h) continue;
+                var rowBytes = r.Width * 4;
+                for (var y = r.Y; y < r.Bottom; y++)
+                {
+                    var src = y * frame.Stride + r.X * 4;
+                    if (src + rowBytes > frame.Bgra.Length) break;
+                    Marshal.Copy(frame.Bgra, src, buffer + y * stride + r.X * 4, rowBytes);
+                }
+                bmp.AddDirtyRect(new Int32Rect(r.X, r.Y, r.Width, r.Height));
+            }
+        }
+        finally
+        {
+            bmp.Unlock();
+        }
+        if (resized)
+        {
+            UpdateContentSize();
+            _content.Visibility = Visibility.Visible;
+            ImageSizeChanged?.Invoke();
+        }
+        FrameApplied?.Invoke();
+    }
+
+    /// <summary>Bitmap yoksa veya boyut değiştiyse yeniden oluşturur (siyah). Değiştiyse true.</summary>
+    private bool EnsureBitmap(int w, int h)
+    {
+        if (_bitmap != null && _bitmap.PixelWidth == w && _bitmap.PixelHeight == h) return false;
+        _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null); // sıfır = siyah
+        _image.Source = _bitmap;
+        _sw = w;
+        _sh = h;
+        return true;
+    }
+
     /// <summary>JPEG → Bgr32 piksel dizisi. Boyut dikdörtgenle uyuşmazsa veya veri bozuksa null.</summary>
     internal static byte[]? DecodeJpeg(byte[] jpeg, PixelRect rect)
     {
@@ -298,16 +365,8 @@ internal sealed class RemoteSurface : Border
     private void ApplyDecoded(int w, int h, List<DecodedTile> tiles)
     {
         if (_closed) return;
-        var resized = false;
-        if (_bitmap == null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
-        {
-            _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null); // sıfır = siyah
-            _image.Source = _bitmap;
-            _sw = w;
-            _sh = h;
-            resized = true;
-        }
-        if (tiles.Count > 0) CopyTiles(_bitmap, tiles);
+        var resized = EnsureBitmap(w, h);
+        if (tiles.Count > 0) CopyTiles(_bitmap!, tiles);
         if (resized)
         {
             UpdateContentSize();
