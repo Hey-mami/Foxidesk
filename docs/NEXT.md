@@ -21,6 +21,14 @@
 - Düzeltildi; yük altında yeniden denemek için: `yes > /dev/null &` ×4, ardından ilgili testi `dotnet test app/FoxiDesk.Tests --filter ...` ile döngüde çalıştırın.
 - Kural: testlerde sabit `Task.Delay` yerine `Wait.UntilAsync` + gözlenebilir durum (sayaç, olay); zaman aşımı yalnızca takılma yakalar.
 
+## Faz 7 performans (S4-1, dal `faz/ci-s4-1`)
+- H.264 (Media Foundation) + hibrit netlik + AIMD + RTT; WPF viewer'da kalite çipi: gecikme ms · kare/sn, açılır panelde kodek.
+- Gerçek makinede bakılacaklar: donanım kodlayıcı (Intel/NVIDIA/AMD — CI'da GPU yok, yalnızca yazılım yolu sınandı),
+  1080p @ 10 Mbit'te ≥ 20 fps (PLAN Faz 7 bitti ölçütü), yazının durgun ekranda ~1 sn içinde netleşmesi.
+- Sorun olursa: `FOXIDESK_VIDEO=software` (donanım kodlayıcıyı atla) veya `FOXIDESK_VIDEO=jpeg` (eski JPEG yolu).
+- Açık: GPU'da BGRA→NV12 (`ID3D11VideoProcessor`, sıfır kopya), D3D11 swapchain ile çizim, Ctrl+Shift+D metrik paneli (§7.4),
+  doğrudan bağlantı (§7.3), host JPEG'e düştüğünde viewer çipinin "JPEG"e dönmesi (şimdi son VIDEO_CONFIG'i gösterir).
+
 ## Sıradaki adımlar
 1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `app/FoxiDesk.App/TESTING.md` adımları iki VM'de.
 2. Bulunan hatalar → Windows geliştirici (S2-2).

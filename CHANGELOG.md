@@ -20,6 +20,12 @@
   ikinci kopya ilk kurulum sihirbazını da öne getirir; çıkışta/çökmede bildirim alanı simgesi kaldırılır; görünüm modeli testleri.
   `docs/HIZLI-TEST.md` artık `FoxiDesk-Desktop-win-x64` (`FoxiDesk.exe`) ile.
 - S3-12: Viewer araç çubuğu 640/760 px'te sığar; Windows ağı "Ortak" ise yerel ağ modunda uyarı ve ağ ayarlarına kısayol.
+- S4-1 (Faz 7 performans): H.264 video — HELLO `caps.codecs` pazarlığı (eski uçlar JPEG ile çalışmaya devam eder),
+  VIDEO_CONFIG/VIDEO_FRAME/KEYFRAME_REQ (0x16–0x18), Media Foundation kodlayıcı (donanım → yazılım yedeği, asenkron MFT desteği,
+  düşük gecikme/CBR/GOP 2 sn) ve WPF viewer'da MF çözücü (ağ iş parçacığında); hibrit netlik (durgun ekranda yüksek kaliteli JPEG
+  karolar videonun üstüne); uyarlanabilir kalite (AIMD: bit hızı 1–20 Mbit/sn, fps 5–30, JPEG 40–85); PING/PONG ile RTT ölçümü
+  (`ViewerSession.RoundTripTime`); kalite çipinde gecikme ms + kare hızı + kodek ("H.264 (donanım/yazılım)" / "JPEG").
+  Kodlayıcı yoksa veya bozulursa oturum JPEG karolara düşer. `FOXIDESK_VIDEO=jpeg|software` sorun giderme anahtarı.
 
 ### Güvenlik (S1-4)
 - Tehdit modeli (STRIDE) ve güvenlik kontrol listesi: `docs/threat-model.md`, `docs/security-checklist.md`.
