@@ -164,10 +164,15 @@ internal sealed class PeerConnection : IAsyncDisposable
                     await _frames.WriteAsync(MessageType.Close, Messages.EncodeClose(closeReason), cts.Token).ConfigureAwait(false);
                     await _frames.ShutdownWriteAsync(cts.Token).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException
-                                               or InvalidOperationException or NotSupportedException)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    // Bağlantı zaten kopmuş olabilir.
+                    // Bağlantı zaten kopmuş olabilir. S3-10: Linux'ta SslStream.ShutdownAsync, karşı taraf aynı anda
+                    // kapatırken OpenSSL hatası (Interop.OpenSsl.SslException, IOException değil) fırlatabiliyor.
+                    // Bu metot istisna fırlatmamalı: aksi hâlde HostSession'ın son temizliği (kısmi dosyanın silinmesi,
+                    // "end" denetim kaydı, Ended olayı) hiç çalışmıyordu.
+                    if (ex is not (IOException or OperationCanceledException or ObjectDisposedException
+                                   or InvalidOperationException or NotSupportedException))
+                        CoreLog.Warn("close/shutdown failed", ex);
                 }
             }
             if (reader is not null && !reader.IsCompleted)

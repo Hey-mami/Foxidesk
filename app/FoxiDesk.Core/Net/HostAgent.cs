@@ -278,7 +278,6 @@ public sealed partial class HostAgent : IAsyncDisposable
         {
             string code = ex is RelayException re ? re.Code : "error";
             CoreLog.Warn("incoming connection failed: " + code, ex);
-            CoreLog.Warn("TEMPDIAG " + ex.ToString().Replace('\n', '|'));
             WriteAudit(new AuditEvent(DateTimeOffset.UtcNow, "error", null, null, null, null, "connect:" + code));
         }
         finally

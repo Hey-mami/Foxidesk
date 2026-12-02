@@ -233,8 +233,6 @@ public sealed class FileTransferTests : IDisposable
     [Fact]
     public async Task Disconnect_midway_removes_partial()
     {
-        var logq = new ConcurrentQueue<string>(); // TEMPDIAG
-        FoxiDesk.Core.Diagnostics.CoreLog.Message += m => logq.Enqueue(m); // TEMPDIAG
         await using var h = await Harness.StartAsync(FakeConsent.Accept(Files));
         await using var s = await ConnectAsync(h);
         var (path, _) = MakeFile("buyuk.iso", 8 * 1024 * 1024);
@@ -244,8 +242,8 @@ public sealed class FileTransferTests : IDisposable
 
         Assert.False(r.Ok);
         Assert.Equal(FileTransferReasons.ConnectionLost, r.Reason);
-        try { await Wait.UntilAsync(() => !h.Platform.FakeFiles.Aborted.IsEmpty, "partial aborted"); } // TEMPDIAG
-        catch (TimeoutException) { throw new TimeoutException($"DIAG ended={h.Ended.Count} active={h.Agent.HasActiveSession} open={h.Platform.FakeFiles.Open} committed={h.Platform.FakeFiles.Committed.Count} audit=[{string.Join(",", h.Audit.Events.Select(e => e.Event + ":" + e.Detail))}] log=[{string.Join(" || ", logq)}]"); } // TEMPDIAG
+        // S3-10: host'un kapanış temizliği (kısmi dosyayı silme) eskiden SslStream.ShutdownAsync hatasıyla atlanabiliyordu.
+        await Wait.UntilAsync(() => !h.Platform.FakeFiles.Aborted.IsEmpty, "partial aborted");
         Assert.Empty(h.Platform.FakeFiles.Committed);
         Assert.Equal(0, h.Platform.FakeFiles.Open);
         await Wait.UntilAsync(() => h.Audit.Events.Any(e => e.Event == "file_rejected"), "audit");
@@ -451,9 +449,10 @@ public sealed class FileTransferTests : IDisposable
     public async Task Screen_tiles_keep_flowing_during_20_MiB_transfer()
     {
         const int size = 20 * 1024 * 1024;
-        // Kuram ~2 pencere (ACK'in önündeki + karo dönüşü sırasında gönderilen); kalanı yakalama iş parçacığının
-        // zamanlama payı. Aç kalma (pencere/öncelik bozulursa) dosyanın tamamı kadar (20 MiB) boşluk üretir.
-        const long maxGap = 6L * ProtocolLimits.FileWindowBytes;
+        // Kuram ~2 pencere (ACK'in önündeki + karo dönüşü sırasında gönderilen); boşta ölçülen en büyük boşluk
+        // 1.3–2.3 MiB. Kalanı yakalama iş parçacığının zamanlama payı (4 çekirdeği dolduran CPU yükünde 7 MiB
+        // görüldü). Aç kalma (pencere/öncelik bozulursa) dosyanın tamamı kadar (20 MiB) boşluk üretir: sınır yarısı.
+        const long maxGap = 10L * ProtocolLimits.FileWindowBytes;
         await using var h = await Harness.StartAsync(FakeConsent.Accept(Files));
         await using var s = await ConnectAsync(h);
         await Wait.UntilAsync(() => s.Tiles.Count >= 3, "tiles before");

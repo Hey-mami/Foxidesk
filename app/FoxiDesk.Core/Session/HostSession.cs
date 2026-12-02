@@ -129,9 +129,13 @@ internal sealed class HostSession
             }
 
             var perms = consent.Permissions ?? Permissions.None;
+            // İzinler CONSENT yazılmadan ÖNCE etkinleşir (S3-10): viewer CONSENT'i alır almaz izinli bir mesaj
+            // (FILE_OFFER, girdi) gönderebilir; okuma döngüsü bu mesajı, bu iş parçacığı SendAsync'ten dönmeden
+            // işleyebilir. Eskiden o arada _perms null olduğundan yasal mesaj "no_permission" alıyor/yok sayılıyordu.
+            // Güvenlik: kullanıcı onayı zaten verildi (yukarıda); onaydan önce gelen mesajlar yine yok sayılır.
+            _perms = perms;
             await _conn.SendAsync(MessageType.Consent,
                 Messages.EncodeConsent(new ConsentMessage(true, perms, null)), ct).ConfigureAwait(false);
-            _perms = perms;
             startedTicks = Environment.TickCount64;
             info = new SessionInfo(_sessionId, _peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, perms, DateTimeOffset.UtcNow);
             Audit("accept", perms);
