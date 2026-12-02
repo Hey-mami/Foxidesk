@@ -36,7 +36,14 @@ func run() error {
 	addr := flag.String("addr", ":8443", "listen address (production: :443)")
 	stateDir := flag.String("state", "./state", "state directory (key, certificate, ids.json)")
 	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
+	publicHost := flag.String("public-host", "", "also print a connection code for this DNS name or public IP")
 	flag.Parse()
+
+	if *publicHost != "" {
+		if err := validPublicHost(*publicHost); err != nil {
+			return err
+		}
+	}
 
 	log, err := newLogger(*logLevel)
 	if err != nil {
@@ -58,6 +65,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	printCodes(*addr, ln.Addr(), ident.PinHex(), *publicHost)
 	srv := server.New(server.DefaultConfig(), ident, ids, log)
 	log.Info("relay_started", "addr", ln.Addr().String(), "pin", ident.PinHex(), "ids", ids.Len())
 
@@ -83,6 +91,27 @@ func run() error {
 	}
 	log.Info("relay_stopped")
 	return nil
+}
+
+// printCodes prints one "Bağlantı kodu (...)" line per usable address
+// (docs/protocol.md §6), after the pin line.
+func printCodes(flagAddr string, bound net.Addr, pinHex, publicHost string) {
+	port, err := listenPort(bound.String())
+	if err != nil {
+		return
+	}
+	listenHost, _, _ := net.SplitHostPort(flagAddr)
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		addrs = nil
+	}
+	lines := connectionCodes(listenHost, port, pinHex, addrs, publicHost)
+	for _, l := range lines {
+		fmt.Println(l.String())
+	}
+	if len(lines) == 0 {
+		fmt.Println("Bağlantı kodu: yerel ağ adresi bulunamadı; -public-host <ad veya IP> ile verin.")
+	}
 }
 
 // newLogger returns a JSON slog logger whose keys match docs/protocol.md
