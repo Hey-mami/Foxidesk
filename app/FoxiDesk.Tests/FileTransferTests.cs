@@ -436,25 +436,46 @@ public sealed class FileTransferTests : IDisposable
         Assert.Empty(h.Platform.FakeFiles.Committed);
     }
 
+    /// <summary>
+    /// Aktarım sırasında ekran karoları akmaya devam etmeli (dosya verisi TILES'ı aç bırakmamalı).
+    /// Ölçüt duvar saati değil, aktarılan bayt: viewer'ın TILES ACK'i en fazla bir pencere
+    /// (<see cref="ProtocolLimits.FileWindowBytes"/>, 1 MiB) onaylanmamış dosya verisinin arkasında bekler
+    /// (düşük öncelikli FILE_CHUNK + akış denetimi). Bu yüzden ardışık iki karo arasında gönderilen dosya
+    /// verisi birkaç pencereyi geçmemeli. CPU yükü aktarımı ve karoları birlikte yavaşlatır, bu oranı değiştirmez.
+    /// (S3-10: eski ölçüt "her 200 ms'de bir karo" yük altında aktarım yavaşlayınca kararsızdı.)
+    /// </summary>
     [Fact]
     public async Task Screen_tiles_keep_flowing_during_20_MiB_transfer()
     {
+        const int size = 20 * 1024 * 1024;
+        // Kuram ~2 pencere (ACK'in önündeki + karo dönüşü sırasında gönderilen); kalanı yakalama iş parçacığının
+        // zamanlama payı. Aç kalma (pencere/öncelik bozulursa) dosyanın tamamı kadar (20 MiB) boşluk üretir.
+        const long maxGap = 6L * ProtocolLimits.FileWindowBytes;
         await using var h = await Harness.StartAsync(FakeConsent.Accept(Files));
         await using var s = await ConnectAsync(h);
         await Wait.UntilAsync(() => s.Tiles.Count >= 3, "tiles before");
-        var (path, data) = MakeFile("video.mp4", 20 * 1024 * 1024);
-        int tilesAtStart = -1;
-        var progress = new SyncProgress(p => { if (p.Sent > 0 && tilesAtStart < 0) tilesAtStart = s.Tiles.Count; });
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var (path, data) = MakeFile("video.mp4", size);
+
+        long sent = 0;
+        int transferring = 0;
+        var arrivals = new ConcurrentQueue<long>(); // her karo geldiğinde o ana kadar gönderilmiş dosya baytı
+        s.Session.TilesReceived += _ =>
+        {
+            if (Volatile.Read(ref transferring) == 1)
+                arrivals.Enqueue(Interlocked.Read(ref sent));
+        };
+        var progress = new SyncProgress(p => Interlocked.Exchange(ref sent, p.Sent));
+        Volatile.Write(ref transferring, 1);
         var r = await s.Session.SendFileAsync(path, progress, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60));
-        sw.Stop();
-        int tilesDuring = s.Tiles.Count - tilesAtStart;
+        Volatile.Write(ref transferring, 0);
 
         Assert.True(r.Ok, r.Reason);
         Assert.Equal(data, h.Platform.FakeFiles.Committed["video.mp4"]);
-        // 5 ms'lik kareler: aktarım süresince karolar gelmeye devam etmeli (aç kalmamalı).
-        Assert.True(tilesDuring >= Math.Max(2, sw.ElapsedMilliseconds / 200),
-            $"aktarım {sw.ElapsedMilliseconds} ms sürdü, bu sürede yalnızca {tilesDuring} TILES karesi geldi");
+        long[] points = [0, .. arrivals.Where(x => x < size), size];
+        long gap = points.Zip(points.Skip(1), (a, b) => b - a).Max();
+        Assert.True(gap <= maxGap,
+            $"iki TILES karesi arasında {gap / 1024} KiB dosya verisi gönderildi (sınır {maxGap / 1024} KiB); " +
+            $"aktarım sırasında {points.Length - 2} kare");
         int after = s.Tiles.Count;
         await Wait.UntilAsync(() => s.Tiles.Count > after + 2, "tiles after");
     }
