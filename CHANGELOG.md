@@ -29,5 +29,6 @@
 - S1-6: Windows/SChannel TLS testleri doğru ölçüyor (Go saldırgan eşi); üründe açık bulunmadı.
 - S1-8: Host relay bağlantı hataları arayüzde ve app.log'da görünür (`HostAgent.LastError`, `ConnectionError`, `unreachable` kodu, `CoreDiagnostics`).
 ### Düzeltildi
+- S3-10 (kararsız testler): host, viewer'ın CONSENT'ten hemen sonra gönderdiği dosya teklifini/girdiyi bazen "izin yok" sayıyordu (izinler CONSENT yazıldıktan sonra etkinleşiyordu); Linux'ta TLS kapatma hatası oturum sonu temizliğini (kısmi dosya silme, `end` denetim kaydı, `SessionEnded`) atlatabiliyordu; `WinClipboard.SetText` pano iş parçacığı geç açılırsa yazımı sessizce düşürüyordu. Testler duvar saati beklemeleri yerine koşul/sayaç/bayt ölçütü kullanıyor; pano testi paralel koşmuyor.
 - Relay Windows'ta `ids.json` klasör fsync'i yüzünden ID atayamıyordu.
 - Oturum kapanırken yarıda kesilen yazma yüzünden CLOSE gönderilemiyor, karşı taraf `connection_lost` görüyordu.

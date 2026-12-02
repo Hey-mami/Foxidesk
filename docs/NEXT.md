@@ -17,6 +17,10 @@
 - Relay olmadan aynı Wi-Fi'da test: `docs/HIZLI-TEST.md`. Ürün sahibinin ilk testi bekleniyor.
 - Bilinen: ID ~30 bit (öğütülebilir, güvenlik kodu korur); misafir Wi-Fi / Ortak ağ profili keşfi engeller → IP ile bağlan.
 
+## Kararsız testler (S3-10, dal `faz/ci-s3-10`)
+- Düzeltildi; yük altında yeniden denemek için: `yes > /dev/null &` ×4, ardından ilgili testi `dotnet test app/FoxiDesk.Tests --filter ...` ile döngüde çalıştırın.
+- Kural: testlerde sabit `Task.Delay` yerine `Wait.UntilAsync` + gözlenebilir durum (sayaç, olay); zaman aşımı yalnızca takılma yakalar.
+
 ## Sıradaki adımlar
 1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `app/FoxiDesk.App/TESTING.md` adımları iki VM'de.
 2. Bulunan hatalar → Windows geliştirici (S2-2).
