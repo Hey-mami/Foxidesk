@@ -36,6 +36,16 @@ public sealed class ServiceConfig
     public RelayEndpoint ToEndpoint() => IsRelayConfigured
         ? new RelayEndpoint(RelayHost!.Trim(), RelayPort, RelayPin!.ToLowerInvariant())
         : throw new InvalidOperationException("Relay ayarlanmamış.");
+
+    /// <summary>S3-6: relay moduna geçer (bağlantı kodundan gelen uç nokta). Katılımsız erişim ayarlarına dokunmaz.</summary>
+    public void SetRelay(RelayEndpoint endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        Mode = ModeRelay;
+        RelayHost = endpoint.Host.Trim();
+        RelayPort = endpoint.Port;
+        RelayPin = endpoint.PinSpkiSha256Hex.ToLowerInvariant();
+    }
 }
 
 public sealed class UnattendedSettings
