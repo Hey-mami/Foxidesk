@@ -55,5 +55,11 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 | S3-5 | Windows/WPF geliştirici | ADR-007: WPF uygulaması (`FoxiDesk.Desktop`), tasarıma göre; WinForms'taki tüm güvenlik davranışları taşınır; `--screenshots` modu + CI'da otomatik ekran görüntüsü artifact'i | Tüm ekranlar CI ekran görüntülerinde; derleme/test yeşil | bitti (ilk sürüm): WPF ana pencere + viewer + 528 ekran görüntüsü CI'da; kullanıcı denemesi bekleniyor |
 | S3-6 | DevOps | "Tek tık test paketi": relay açılınca tek satırlık **bağlantı kodu** yazar (`FOXI1:ip:port:pin`), uygulama ilk açılışta bu kodu yapıştırmayı ister; VM'siz iki bilgisayarla test rehberi | Kurulum 3 adıma iner | ertelendi (öncelik: istemci) |
 
+## Sprint 4 — İstemciyi güçlendirme (dal: `faz/3-urun`)
+| ID | Rol | Görev | Protokol kodları | Durum |
+|---|---|---|---|---|
+| S4-1 | Performans | Faz 7: H.264 (MF donanım/yazılım), hibrit keskinlik, uyarlanabilir kalite, gerçek gecikme ölçümü | 0x16–0x1F | atandı |
+| S4-2 | Windows sistem | Faz 5: Windows servisi, oturum ajanı (giriş ekranı/UAC), Ctrl+Alt+Del, katılımsız erişim (varsayılan kapalı) | 0x50–0x5F | atandı |
+
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
