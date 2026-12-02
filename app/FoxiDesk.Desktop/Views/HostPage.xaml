@@ -59,6 +59,14 @@
               </MultiBinding>
             </TextBlock.Visibility>
           </TextBlock>
+          <!-- Ortak ağ profili (S3-12): keşif engellenebilir; engellemeyen ipucu, ağ değişince güncellenir -->
+          <c:Callout Kind="Warning" Margin="0,12,0,0" Visibility="{Binding ShowPublicNetworkHint, Converter={x:Static c:VisibleIf.Instance}}">
+            <StackPanel>
+              <TextBlock Text="{Binding PublicNetworkHintText}" TextWrapping="Wrap"/>
+              <Button Style="{StaticResource Button.Secondary}" Content="Ağ ayarlarını aç" HorizontalAlignment="Left" MinHeight="28" Height="28"
+                      Margin="0,8,0,0" Command="{Binding OpenNetworkStatusCommand}"/>
+            </StackPanel>
+          </c:Callout>
         </StackPanel>
       </Border>
 

@@ -370,11 +370,14 @@
                            IsChecked="{Binding OneToOne, Mode=TwoWay}"/>
             </StackPanel>
           </Border>
-          <ComboBox x:Name="MonitorBox" MinWidth="150" MinHeight="30" Margin="2,0" VerticalContentAlignment="Center"
-                    ToolTip="{Binding MonitorTip}" ToolTipService.ShowOnDisabled="True"
-                    ItemsSource="{Binding Monitors}" ItemTemplate="{StaticResource Viewer.MonitorItem}"
-                    SelectedIndex="{Binding SelectedMonitor}"
-                    Visibility="{Binding ShowMonitors, Converter={StaticResource Viewer.BoolVis}}"/>
+          <!-- Monitör listesinin görünürlüğü bağlı (ShowMonitors); en dar kademede kap gizlenir ve liste "⋯" menüsüne taşınır. -->
+          <Border x:Name="MonitorSlot" VerticalAlignment="Center">
+            <ComboBox x:Name="MonitorBox" MinWidth="150" MinHeight="30" Margin="2,0" VerticalContentAlignment="Center"
+                      ToolTip="{Binding MonitorTip}" ToolTipService.ShowOnDisabled="True"
+                      ItemsSource="{Binding Monitors}" ItemTemplate="{StaticResource Viewer.MonitorItem}"
+                      SelectedIndex="{Binding SelectedMonitor}"
+                      Visibility="{Binding ShowMonitors, Converter={StaticResource Viewer.BoolVis}}"/>
+          </Border>
           <Button x:Name="RefreshButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{x:Static v:ViewerViewModel.RefreshTip}" Command="{Binding RefreshCommand}">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Refresh}"/>
           </Button>
@@ -397,14 +400,14 @@
               </StackPanel>
             </ComboBoxItem>
           </ComboBox>
-          <ToggleButton Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding ClipboardTip}"
+          <ToggleButton x:Name="ToolClipButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding ClipboardTip}"
                         IsChecked="{Binding ClipboardShared, Mode=TwoWay}" IsEnabled="{Binding CanShareClipboard}">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Clipboard}"/>
               <TextBlock x:Name="ClipLabel" Text="Pano paylaş" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </ToggleButton>
-          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
+          <Button x:Name="ToolFileButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
             <StackPanel Orientation="Horizontal">
               <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Share}"/>
               <TextBlock x:Name="FileLabel" Text="Dosya gönder…" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
@@ -426,6 +429,11 @@
                 <Separator/>
                 <MenuItem Header="Ekranı yeniden iste" Command="{Binding RefreshCommand}"/>
                 <MenuItem x:Name="MenuFullscreen" Header="Tam ekran (F11)" Command="{Binding FullscreenCommand}" Visibility="Collapsed"/>
+                <MenuItem x:Name="MenuMonitors" Header="Monitör" Visibility="Collapsed"/>
+                <Separator x:Name="MenuShareSep" Visibility="Collapsed"/>
+                <MenuItem x:Name="MenuClipboard" Header="Pano paylaş" IsCheckable="True" IsChecked="{Binding ClipboardShared, Mode=TwoWay}"
+                          IsEnabled="{Binding CanShareClipboard}" Visibility="Collapsed"/>
+                <MenuItem x:Name="MenuFile" Header="Dosya gönder…" Command="{Binding ChooseFileCommand}" Visibility="Collapsed"/>
               </ContextMenu>
             </Button.ContextMenu>
           </Button>
@@ -591,11 +599,11 @@
               <TextBlock Text="{Binding QualityText}" VerticalAlignment="Center"/>
             </StackPanel>
           </Border>
-          <ToggleButton Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding ClipboardTip}"
+          <ToggleButton x:Name="ClipButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding ClipboardTip}"
                         IsChecked="{Binding ClipboardShared, Mode=TwoWay}" IsEnabled="{Binding CanShareClipboard}">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Clipboard}"/>
           </ToggleButton>
-          <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
+          <Button x:Name="FileButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Share}"/>
           </Button>
           <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="Tam ekrandan çık (F11)" Command="{Binding FullscreenCommand}">

@@ -46,6 +46,9 @@ public sealed class AppHost : IMainActions, IDisposable
     private int _noticeToken;
     /// <summary>Yerel ağ modunda kullanılabilir IPv4 var mı (yoksa "Ağ bağlantısı yok", §5.2).</summary>
     private bool _hasNetwork = true;
+    /// <summary>Bağlı ağların Windows profili (S3-12); null = okunamadı/henüz okunmadı (ipucu gizli).</summary>
+    private IReadOnlyList<NetworkCategory>? _networkCategories;
+    private int _profileToken;
 
     public AppHost(Application app, AppSettings settings, CngDeviceIdentity identity)
     {
@@ -83,7 +86,7 @@ public sealed class AppHost : IMainActions, IDisposable
             _ui.BeginInvoke(() =>
             {
                 if (_shuttingDown || _window == null) return;
-                ApplyModeUi();
+                ApplyModeUi(recheckProfile: true);
                 UpdateHostState();
             });
         }
@@ -114,6 +117,11 @@ public sealed class AppHost : IMainActions, IDisposable
         }
 
         _window = new MainWindow(_vm) { Icon = AppIcons.Window, CanClose = CanClose };
+        // Kullanıcı Windows ayarlarında profili değiştirip geri dönünce ipucu güncellensin (adres değişmez, olay gelmez).
+        _window.Activated += (_, _) =>
+        {
+            if (!_shuttingDown) RefreshNetworkProfile(recheck: false);
+        };
         RefreshRecent();
         ApplyModeUi();
         _window.Show();
@@ -345,7 +353,7 @@ public sealed class AppHost : IMainActions, IDisposable
         if (_vm.InSession && _vm.HostState != HostState.InSession) _vm.HostState = HostState.InSession;
     }
 
-    private void ApplyModeUi()
+    private void ApplyModeUi(bool recheckProfile = false)
     {
         var lan = _settings.IsLanMode;
         _vm.IsLanMode = lan;
@@ -363,6 +371,8 @@ public sealed class AppHost : IMainActions, IDisposable
             _vm.ModeBadgeTip = _settings.IsRelayConfigured ? $"Sunucu: {_settings.RelayHost}:{_settings.RelayPort}" : "Sunucu ayarlanmamış";
         }
         _vm.ShowFirewallHint = lan && !_settings.LanFirewallHintDismissed;
+        ApplyPublicNetworkHint();
+        RefreshNetworkProfile(recheckProfile);
         _vm.TargetError = null;
         RefreshDevices();
     }
@@ -778,6 +788,62 @@ public sealed class AppHost : IMainActions, IDisposable
     public void OpenLogFolder() => Launch(AppPaths.DataDir);
 
     public void OpenNetworkSettings() => Launch("ms-settings:network");
+
+    public void OpenNetworkStatus() => Launch("ms-settings:network-status");
+
+    // ───────────────────────────── Ağ profili (S3-12) ─────────────────────────────
+
+    private void ApplyPublicNetworkHint() =>
+        _vm.ShowPublicNetworkHint = PublicNetworkHint.ShouldShow(_settings.IsLanMode, _hasNetwork, _networkCategories);
+
+    /// <summary>
+    /// Bağlı ağların profilini arka planda okur (NLM COM, UI iş parçacığını bekletmez) ve ipucunu günceller.
+    /// <paramref name="recheck"/>: adres değişince Windows ağı birkaç saniye sonra sınıflandırır; bir kez daha bakılır.
+    /// Asla fırlatmaz: hata günlüğe yazılır, ipucu gizlenir.
+    /// </summary>
+    private void RefreshNetworkProfile(bool recheck)
+    {
+        if (!_settings.IsLanMode)
+        {
+            _networkCategories = null;
+            ApplyPublicNetworkHint();
+            return;
+        }
+        var token = ++_profileToken;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                for (var pass = 0; pass < (recheck ? 2 : 1); pass++)
+                {
+                    if (pass > 0) await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                    var cats = NetworkProfile.ConnectedCategories();
+                    await _ui.InvokeAsync(() =>
+                    {
+                        if (_shuttingDown || token != _profileToken) return;
+                        _networkCategories = cats;
+                        ApplyPublicNetworkHint();
+                    });
+                }
+            }
+            catch (Exception e)
+            {
+                AppLog.Error("Ağ profili güncellenemedi", e);
+                try
+                {
+                    _ = _ui.BeginInvoke(() =>
+                    {
+                        _networkCategories = null;
+                        ApplyPublicNetworkHint();
+                    });
+                }
+                catch (InvalidOperationException)
+                {
+                    // Dispatcher kapanıyor.
+                }
+            }
+        });
+    }
 
     private static void Launch(string target)
     {

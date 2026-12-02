@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Net;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -130,6 +131,9 @@ public partial class ViewerWindow : Window, IViewerView
                 if (_vm.ToolbarPinned) { _pullDownHideTimer.Stop(); ShowPullDown(); }
                 else if (_fullscreen && !PullDown.IsMouseOver) _pullDownHideTimer.Start();
                 break;
+            case nameof(ViewerViewModel.ShowMonitors):
+                Dispatcher.BeginInvoke(UpdateToolbarDensity, DispatcherPriority.Loaded);
+                break;
             case nameof(ViewerViewModel.State):
                 if (_fullscreen && _vm.State == ViewerState.Ended) ToggleFullscreen(); // kart/eylemler görünsün
                 break;
@@ -154,7 +158,8 @@ public partial class ViewerWindow : Window, IViewerView
     /// Araç çubuğu sığmıyorsa kademeli sıkıştırır (§4.7 "önce metinler, sonra ⋯ menüsü"):
     /// 1) "Pano paylaş"/"Dosya gönder…" metinleri, 2) kalite metni gizlenir, ad ve monitör listesi daralır,
     /// 3) ölçek, klavye modu ve yenile "⋯" menüsüne, 4) kalite çipi ve "Yalnızca izleme" metni gizlenir (göz simgesi kalır),
-    /// 5) tam ekran da menüye, her zaman pasif Ctrl+Alt+Del gizlenir. "Bağlantıyı kes" ve güvenlik kodu asla taşınmaz.
+    /// 5) tam ekran da menüye, her zaman pasif Ctrl+Alt+Del gizlenir, 6) monitör listesi menüye, ad daha da daralır,
+    /// 7) "Pano paylaş" ve "Dosya gönder…" menüye (S3-12: 760 ve 640 px). "Bağlantıyı kes" ve güvenlik kodu asla taşınmaz.
     /// </summary>
     private void UpdateToolbarDensity()
     {
@@ -174,15 +179,17 @@ public partial class ViewerWindow : Window, IViewerView
         }
     }
 
-    private const int MaxDensity = 5;
+    private const int MaxDensity = 7;
+    private int _density;
 
     private void ApplyDensity(int level)
     {
         static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        _density = level;
         ClipLabel.Visibility = Show(level < 1);
         FileLabel.Visibility = Show(level < 1);
         QualityLabel.Visibility = Show(level < 2);
-        IdentityText.MaxWidth = level >= 2 ? 150 : 240;
+        IdentityText.MaxWidth = level >= 7 ? 104 : level >= 6 ? 120 : level >= 2 ? 150 : 240;
         // §8 kural 9: ad kırpılsa da ilk ~40 karakter görünsün — dar çubukta ID satırı gizlenir (pencere başlığında var),
         // ad iki satıra sarılır.
         var tight = level >= 4;
@@ -204,6 +211,12 @@ public partial class ViewerWindow : Window, IViewerView
         CadButton.Visibility = Show(level < 5);
         SepMid.Visibility = Show(level < 5);
         SepEnd.Visibility = Show(level < 5);
+        MonitorSlot.Visibility = Show(level < 6);
+        ToolClipButton.Visibility = Show(level < 7);
+        ToolFileButton.Visibility = Show(level < 7);
+        MenuShareSep.Visibility = Show(level >= 7);
+        MenuClipboard.Visibility = Show(level >= 7);
+        MenuFile.Visibility = Show(level >= 7);
     }
 
     private double RequiredToolbarWidth()
@@ -225,9 +238,32 @@ public partial class ViewerWindow : Window, IViewerView
         menu.DataContext = _vm;
         MenuKeyPhysical.IsChecked = _vm.KeyboardModeIndex == 0;
         MenuKeyText.IsChecked = _vm.KeyboardModeIndex == 1;
+        FillMonitorMenu();
         menu.PlacementTarget = OverflowButton;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
+    }
+
+    /// <summary>Monitör listesi menüye taşındıysa (kademe 6+) alt menüyü güncel listeyle doldurur.</summary>
+    private void FillMonitorMenu()
+    {
+        MenuMonitors.Items.Clear();
+        var show = _density >= 6 && _vm.ShowMonitors;
+        MenuMonitors.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        for (var i = 0; i < _vm.Monitors.Count; i++)
+        {
+            var index = i;
+            // Metin yerelde üretilir (sayılar); yine de erişim tuşu yorumlanmasın diye TextBlock (W-5).
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = _vm.Monitors[i].Text },
+                IsCheckable = true,
+                IsChecked = i == _vm.SelectedMonitor,
+            };
+            item.Click += (_, _) => _vm.SelectedMonitor = index;
+            MenuMonitors.Items.Add(item);
+        }
     }
 
     private void OnMenuKeyboard(object sender, RoutedEventArgs e)

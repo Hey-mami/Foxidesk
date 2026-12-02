@@ -189,6 +189,8 @@ public static class ScreenshotRunner
         }));
         yield return ("19b-main-host-discoverywarning", () => Main(vm =>
             vm.HostWarning = UiText.HostDiscoveryWarning(FoxiDesk.Core.Net.LanErrorCodes.DiscoveryPortInUse, "192.168.1.23")));
+        // S3-12: bağlı ağ Windows'ta "Ortak" — engellemeyen ipucu + "Ağ ayarlarını aç".
+        yield return ("19d-main-host-publicnetwork", () => Main(vm => vm.ShowPublicNetworkHint = true));
         yield return ("19c-main-host-portinuse", () => Main(vm =>
         {
             vm.HostError = UiText.Error(FoxiDesk.Core.Net.LanErrorCodes.PortInUse, hostSide: true, lan: true);
@@ -298,6 +300,19 @@ public static class ScreenshotRunner
         {
             var w = Viewer.ViewerWindow.CreateSample("viewonly");
             w.Width = 960;
+            return w;
+        });
+        // En dar pencere (MinWidth 640, S3-12): monitör listesi, pano ve dosya da "⋯" menüsünde; ad iki satır.
+        yield return ($"{n++}-viewer-narrowest", () =>
+        {
+            var w = Viewer.ViewerWindow.CreateSample("connected");
+            w.Width = 640;
+            return w;
+        });
+        yield return ($"{n++}-viewer-narrowest-viewonly", () =>
+        {
+            var w = Viewer.ViewerWindow.CreateSample("viewonly");
+            w.Width = 640;
             return w;
         });
 

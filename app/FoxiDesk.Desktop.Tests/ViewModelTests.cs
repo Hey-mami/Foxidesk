@@ -11,6 +11,45 @@ using FoxiDesk.Desktop.Views.Logic;
 
 namespace FoxiDesk.Desktop.Tests;
 
+/// <summary>S3-12: "Ortak ağ" ipucu — ağ profili → ipucu görünürlüğü (Network List Manager çağrılmaz).</summary>
+public class PublicNetworkHintTests
+{
+    public static TheoryData<NetworkCategory[]?, bool> Cases => new()
+    {
+        { new[] { NetworkCategory.Public }, true },
+        { new[] { NetworkCategory.Private }, false },
+        { new[] { NetworkCategory.DomainAuthenticated }, false },
+        // Biri Özel/Etki alanı: keşif o ağda çalışır (ör. kablolu Özel + VPN Ortak).
+        { new[] { NetworkCategory.Public, NetworkCategory.Private }, false },
+        { new[] { NetworkCategory.Public, NetworkCategory.DomainAuthenticated }, false },
+        { new[] { NetworkCategory.Public, NetworkCategory.Public }, true },
+        { Array.Empty<NetworkCategory>(), false },
+        // Profil okunamadı (COM hatası): ipucu gizli.
+        { null, false },
+    };
+
+    [WindowsTheory]
+    [MemberData(nameof(Cases))]
+    public void Hint_follows_connected_network_categories_in_lan_mode(NetworkCategory[]? categories, bool expected) =>
+        Assert.Equal(expected, PublicNetworkHint.ShouldShow(lanMode: true, hasNetwork: true, categories));
+
+    [WindowsFact]
+    public void Hint_hidden_in_relay_mode_and_without_network()
+    {
+        NetworkCategory[] pub = [NetworkCategory.Public];
+        Assert.False(PublicNetworkHint.ShouldShow(lanMode: false, hasNetwork: true, pub));
+        Assert.False(PublicNetworkHint.ShouldShow(lanMode: true, hasNetwork: false, pub));
+    }
+
+    [WindowsFact]
+    public void Hint_text_matches_design()
+    {
+        Assert.Equal("Bu ağ 'Ortak' olarak işaretli. Diğer bilgisayarlar sizi bulamayabilir. Ev veya iş ağıysa Windows'ta 'Özel' yapın.",
+            PublicNetworkHint.Text);
+        Assert.Equal(PublicNetworkHint.Text, new MainViewModel().PublicNetworkHintText);
+    }
+}
+
 /// <summary>
 /// S3-11: WPF görünüm modellerinin ve saf mantığın testleri (dispatcher'sız). Yalnızca Windows'ta derlenen/çalışan derleme
 /// (net10.0-windows) olduğu için <see cref="WindowsFactAttribute"/> kullanılır.
@@ -277,6 +316,7 @@ public class SettingsViewModelTests
         public void PreviewAppearance(ThemeChoice theme, AccentChoice accent) => Previews.Add((theme, accent));
         public void OpenLogFolder() { }
         public void OpenNetworkSettings() { }
+        public void OpenNetworkStatus() { }
     }
 
     private static AppSettings Source() => new()
@@ -425,6 +465,7 @@ public class MainViewModelTests
         public void PreviewAppearance(ThemeChoice theme, AccentChoice accent) { }
         public void OpenLogFolder() { }
         public void OpenNetworkSettings() { }
+        public void OpenNetworkStatus() { }
     }
 }
 

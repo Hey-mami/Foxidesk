@@ -45,6 +45,7 @@ Aşağıda bilgisayarlara **A** (destek veren, bağlanan) ve **B** (destek alan,
 |---|---|
 | "FoxiDesk zaten çalışıyor" / pencere öne gelmiyor | Program zaten açık; görev çubuğundaki simgesine tıklayın. Eski arayüz (`FoxiDesk.App.exe`) açıksa kapatın. |
 | Liste boş kalıyor | Diğer bilgisayarda program açık mı? İkisi aynı Wi-Fi'da mı? **Misafir ağı** cihazları birbirinden ayırır — ana ağa bağlanın. |
+| B'de "Bu ağ 'Ortak' olarak işaretli…" uyarısı | Windows bu ağı **Ortak** sayıyor; diğer bilgisayar B'yi listede bulamayabilir. Ev/iş ağıysa uyarıdaki **Ağ ayarlarını aç** → ağın **Özellikler**'i → **Özel ağ**. FoxiDesk'e dönünce uyarı kendiliğinden kalkar. Misafir/kafe ağında Ortak kalsın; IP adresiyle bağlanın. |
 | Hâlâ boş | Windows ağı **Ortak (Public)** sayıyor olabilir: Ayarlar → Ağ ve İnternet → Wi-Fi → ağın adı → **Özel ağ**. Güvenlik duvarında izin verilmediyse: Windows Güvenliği → Güvenlik duvarı → "Uygulamaya izin ver" → FoxiDesk için **Özel** ✓. |
 | Yine görünmüyor | Bağlan kutusuna B'nin **IP adresini** yazın (B'de sol altta "Yerel ağ · 192.168.1.20" gibi yazar) → **Bağlan**. |
 | B'de "Ağ bağlantısı yok" | B Wi-Fi'a bağlı değil. Bağlanınca kendiliğinden "Bağlantı bekleniyor"a döner. |
@@ -52,6 +53,7 @@ Aşağıda bilgisayarlara **A** (destek veren, bağlanan) ve **B** (destek alan,
 | B'de "Bağlantı portu kullanımda" | 45000–45009 portları dolu (çoğunlukla açık kalmış başka bir FoxiDesk). Diğer FoxiDesk pencerelerini kapatıp **Tekrar dene**. |
 | "Cihaza ulaşılamadı" | B'de güvenlik duvarı izni (yukarıda) ve iki bilgisayarın aynı ağda olduğu. |
 | "Bu adresteki cihaz beklenen cihaz değil" | Listedeki ID ile o adresteki cihaz eşleşmedi. Bağlanmayın; listeyi yenileyip tekrar deneyin. |
+| A'da pencere daraltınca araç çubuğu düğmeleri kayboldu | Normal: dar pencerede ölçek, klavye, yenile, monitör seçimi, pano ve dosya gönderme sağdaki **⋯** menüsüne taşınır. **Bağlantıyı kes** ve güvenlik kodu her zaman görünür. |
 | Güvenlik kodları farklı | **Reddet.** Arada başka biri olabilir. |
 
 Sorun sürerse iki bilgisayarda `%AppData%\FoxiDesk\app.log` dosyasını gönderin

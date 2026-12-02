@@ -31,6 +31,8 @@ public interface IMainActions
     void PreviewAppearance(ThemeChoice theme, AccentChoice accent);
     void OpenLogFolder();
     void OpenNetworkSettings();
+    /// <summary>Windows "Ağ durumu" sayfası (ms-settings:network-status): ağ profilini Özel yapmak için.</summary>
+    void OpenNetworkStatus();
 }
 
 /// <summary>"Bu ağdaki cihazlar" satırı: yalnızca ID + IP + son görülme (W-6; ad, baş harf, güven simgesi yok — §8 13b).</summary>
@@ -84,6 +86,7 @@ public sealed class MainViewModel : ObservableObject
     private string _copyLabel = "Kopyala";
     private string? _notice;
     private bool _showFirewallHint;
+    private bool _showPublicNetworkHint;
     private string _targetText = "";
     private string? _targetError;
     private bool _isScanning = true;
@@ -141,6 +144,7 @@ public sealed class MainViewModel : ObservableObject
         DismissNoticeCommand = new RelayCommand(() => Notice = null);
         OpenLogFolderCommand = new RelayCommand(() => Actions?.OpenLogFolder());
         OpenNetworkSettingsCommand = new RelayCommand(() => Actions?.OpenNetworkSettings());
+        OpenNetworkStatusCommand = new RelayCommand(() => Actions?.OpenNetworkStatus());
         AllDevicesCommand = new RelayCommand(() => Page = MainPage.Devices);
     }
 
@@ -372,6 +376,15 @@ public sealed class MainViewModel : ObservableObject
         set => Set(ref _showFirewallHint, value);
     }
 
+    /// <summary>Yerel ağ modunda bağlı ağ Windows'ta "Ortak": engellemeyen ipucu (S3-12, <see cref="Logic.PublicNetworkHint"/>).</summary>
+    public bool ShowPublicNetworkHint
+    {
+        get => _showPublicNetworkHint;
+        set => Set(ref _showPublicNetworkHint, value);
+    }
+
+    public string PublicNetworkHintText => Logic.PublicNetworkHint.Text;
+
     public RelayCommand CopyIdCommand { get; }
     public RelayCommand DisconnectCommand { get; }
     public RelayCommand ShowConsentCommand { get; }
@@ -381,6 +394,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand DismissNoticeCommand { get; }
     public RelayCommand OpenLogFolderCommand { get; }
     public RelayCommand OpenNetworkSettingsCommand { get; }
+    public RelayCommand OpenNetworkStatusCommand { get; }
 
     // ───────────── Bağlan ─────────────
     public string TargetPlaceholder => IsLanMode ? "ID veya IP adresi" : "123 456 789";

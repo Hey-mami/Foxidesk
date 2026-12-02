@@ -108,3 +108,18 @@ public sealed class ConsentRejectTracker
         }
     }
 }
+
+/// <summary>
+/// "Ortak ağ" ipucu (S3-12, design.md "Yerel ağ — ağ yok / ağ değişti"): yerel ağ modunda bağlı ağ Windows'ta "Ortak"
+/// olarak işaretliyse keşif çoğunlukla engellenir. Bağlı ağlardan biri Özel/Etki alanı ise keşif o ağda çalışır: ipucu yok.
+/// Profil okunamadıysa (null) ipucu gizlenir.
+/// </summary>
+public static class PublicNetworkHint
+{
+    public const string Text = "Bu ağ 'Ortak' olarak işaretli. Diğer bilgisayarlar sizi bulamayabilir. Ev veya iş ağıysa Windows'ta 'Özel' yapın.";
+
+    public static bool ShouldShow(bool lanMode, bool hasNetwork, IReadOnlyCollection<NetworkCategory>? connected) =>
+        lanMode && hasNetwork && connected is { Count: > 0 }
+        && connected.Contains(NetworkCategory.Public)
+        && !connected.Any(c => c is NetworkCategory.Private or NetworkCategory.DomainAuthenticated);
+}
