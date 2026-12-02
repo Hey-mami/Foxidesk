@@ -19,6 +19,8 @@
   kalır); viewer'da Mica araç çubuğu, paylaşılan düğme stilleri, temalı açılır listeler ve dar pencerede "⋯" taşma menüsü;
   ikinci kopya ilk kurulum sihirbazını da öne getirir; çıkışta/çökmede bildirim alanı simgesi kaldırılır; görünüm modeli testleri.
   `docs/HIZLI-TEST.md` artık `FoxiDesk-Desktop-win-x64` (`FoxiDesk.exe`) ile.
+- S3-12: Viewer araç çubuğu 640/760 px'te sığar; Windows ağı "Ortak" ise yerel ağ modunda uyarı ve ağ ayarlarına kısayol.
+
 ### Güvenlik (S1-4)
 - Tehdit modeli (STRIDE) ve güvenlik kontrol listesi: `docs/threat-model.md`, `docs/security-checklist.md`.
 - Düzeltildi: iç ve dış TLS'te karşı tarafın sertifikasındaki AIA adresi indiriliyordu (ID'yi bilen herkes onaysız olarak host'a ağ isteği yaptırabiliyordu) → çevrimdışı zincir politikası; yalnızca tam ECDSA P-256 eğrisi kabul; el sıkışması sonrası sertifika yeniden doğrulaması; TLS renegotiation/resumption kapalı; viewer'da JPEG boyut bombası denetimi; ad temizleme sertleştirmesi; relay'de yeni ID oluşturma hız sınırları ve toplam bağlantı tavanı. Açık: güvenlik kodunun ilk bağlantıda kötü niyetli relay'e karşı zayıflığı (B-1), viewer panosunun otomatik paylaşımı (W-1).
