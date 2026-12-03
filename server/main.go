@@ -74,7 +74,7 @@ func runServer(args []string) error {
 	}
 	now := time.Now()
 
-	authority, err := ca.LoadOrCreate(*stateDir, now)
+	authority, err := ca.LoadOrCreate(*stateDir, nil, now) // TODO S3-8: -ca-pass-file / LoadCredential
 	if err != nil {
 		return err
 	}

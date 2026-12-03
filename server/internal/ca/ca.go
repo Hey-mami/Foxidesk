@@ -25,11 +25,16 @@ import (
 
 	"foxidesk/server/internal/brand"
 	"foxidesk/server/internal/keyfile"
+	"foxidesk/server/internal/seal"
 )
 
 const (
-	keyFile  = "ca-key.pem"
-	certFile = "ca-cert.pem"
+	keyFile    = "ca-key.pem" // v1: plaintext PKCS#8 (development only)
+	encKeyFile = "ca-key.enc" // v2: passphrase-encrypted (seal.EncryptKey)
+	certFile   = "ca-cert.pem"
+
+	// KeyPurpose is the AAD label of the encrypted CA key file.
+	KeyPurpose = "foxidesk-technician-ca-key"
 
 	caLifetime    = 10 * 365 * 24 * time.Hour
 	caRenewBefore = 365 * 24 * time.Hour
@@ -88,14 +93,37 @@ func (c *CA) SPKIHashHex() string {
 }
 
 // LoadOrCreate loads the CA from dir, creating key and certificate on
-// first start. A key readable by group/others is refused (same rule as the
-// relay's TLS key): a leaked CA key lets anyone mint "verified firm"
-// certificates.
-func LoadOrCreate(dir string, now time.Time) (*CA, error) {
+// first start (PLAN.md §5 rule 8: the CA key is a crown jewel).
+//
+// With a passphrase the key lives in ca-key.enc (AES-256-GCM under a
+// PBKDF2-SHA256 key, seal.EncryptKey). A plaintext ca-key.pem next to it,
+// or instead of it, is refused: migration happens only through the
+// explicit `admin encrypt-ca` command (EncryptKeyFile).
+//
+// pass == nil is development mode: plaintext ca-key.pem, refused when
+// readable by group/others; an existing ca-key.enc is then an error.
+func LoadOrCreate(dir string, pass []byte, now time.Time) (*CA, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("ca: state dir: %w", err)
 	}
-	key, err := keyfile.LoadOrCreate(filepath.Join(dir, keyFile))
+	plainPath, encPath := filepath.Join(dir, keyFile), filepath.Join(dir, encKeyFile)
+	plainExists, encExists := exists(plainPath), exists(encPath)
+	var key *ecdsa.PrivateKey
+	var err error
+	switch {
+	case plainExists && encExists:
+		return nil, fmt.Errorf("ca: both %s and %s exist; after checking that the encrypted key works, securely delete the plaintext one", keyFile, encKeyFile)
+	case pass == nil && encExists:
+		return nil, fmt.Errorf("ca: %s is encrypted; give the passphrase with -ca-pass-file or the systemd credential ca-pass", encKeyFile)
+	case pass == nil:
+		key, err = keyfile.LoadOrCreate(plainPath)
+	case plainExists:
+		return nil, fmt.Errorf("ca: %s is a plaintext (v1) key; encrypt it first: foxidesk-server admin encrypt-ca -state %s -ca-pass-file <file>", keyFile, dir)
+	case encExists:
+		key, err = loadEncrypted(encPath, pass)
+	default:
+		key, err = createEncrypted(encPath, pass)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +132,112 @@ func LoadOrCreate(dir string, now time.Time) (*CA, error) {
 		return nil, err
 	}
 	return &CA{key: key, cert: cert}, nil
+}
+
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
+func parseP256PKCS8(der []byte) (*ecdsa.PrivateKey, error) {
+	k, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("ca: parse key: %w", err)
+	}
+	ek, ok := k.(*ecdsa.PrivateKey)
+	if !ok || ek.Curve != elliptic.P256() {
+		return nil, errors.New("ca: CA key is not ECDSA P-256")
+	}
+	return ek, nil
+}
+
+func loadEncrypted(path string, pass []byte) (*ecdsa.PrivateKey, error) {
+	if err := keyfile.CheckPerm(path); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("ca: read key: %w", err)
+	}
+	der, err := seal.DecryptKey(data, pass, KeyPurpose)
+	if err != nil {
+		return nil, fmt.Errorf("ca: %s: %w", path, err)
+	}
+	return parseP256PKCS8(der)
+}
+
+func sealKey(key *ecdsa.PrivateKey, pass []byte) ([]byte, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("ca: marshal key: %w", err)
+	}
+	return seal.EncryptKey(der, pass, KeyPurpose, seal.MinKeyIterations)
+}
+
+func createEncrypted(path string, pass []byte) (*ecdsa.PrivateKey, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("ca: generate key: %w", err)
+	}
+	data, err := sealKey(key, pass)
+	if err != nil {
+		return nil, err
+	}
+	if err := seal.WriteFileExcl(path, data); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+// EncryptKeyFile is `admin encrypt-ca`: it encrypts the plaintext v1 key
+// in dir into ca-key.enc, checks that the new file decrypts to the same
+// key, and only then removes ca-key.pem. The public key (and so the CA
+// certificate embedded in hosts) does not change. Returns the hex
+// SHA-256 of the CA SPKI.
+//
+// Removing the file does not erase old disk blocks, snapshots or backups:
+// docs/control-plane.md §6.1 lists what to do with them.
+func EncryptKeyFile(dir string, pass []byte) (string, error) {
+	plainPath, encPath := filepath.Join(dir, keyFile), filepath.Join(dir, encKeyFile)
+	if exists(encPath) {
+		return "", fmt.Errorf("ca: %s already exists", encPath)
+	}
+	if !exists(plainPath) {
+		return "", fmt.Errorf("ca: %s not found", plainPath)
+	}
+	if err := keyfile.CheckPerm(plainPath); err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(plainPath)
+	if err != nil {
+		return "", fmt.Errorf("ca: read key: %w", err)
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "PRIVATE KEY" {
+		return "", fmt.Errorf("ca: %s is not a PKCS#8 PEM key", plainPath)
+	}
+	key, err := parseP256PKCS8(block.Bytes)
+	if err != nil {
+		return "", err
+	}
+	sealed, err := sealKey(key, pass)
+	if err != nil {
+		return "", err
+	}
+	if err := seal.WriteFileExcl(encPath, sealed); err != nil {
+		return "", err
+	}
+	back, err := loadEncrypted(encPath, pass)
+	if err != nil || !back.Equal(key) {
+		_ = os.Remove(encPath)
+		return "", fmt.Errorf("ca: verification of %s failed: %v", encPath, err)
+	}
+	if err := os.Remove(plainPath); err != nil {
+		return "", fmt.Errorf("ca: encrypted key written, but removing %s failed (remove it by hand): %w", plainPath, err)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	h := sha256.Sum256(der)
+	return hex.EncodeToString(h[:]), nil
 }
 
 // Generate creates an in-memory CA (tests).
@@ -218,16 +352,51 @@ type TechIdentity struct {
 // in docs/control-plane.md §5. tlsClientSPKI is the SPKI DER of the
 // certificate the peer actually used in the inner TLS handshake.
 func VerifyTechCert(der []byte, caCert *x509.Certificate, tlsClientSPKI []byte, now time.Time) (TechIdentity, error) {
+	return VerifyTechCertChain(der, nil, caCert, tlsClientSPKI, now)
+}
+
+// MaxIntermediates / maxCertDER bound what a peer can make the host parse.
+const (
+	MaxIntermediates = 1
+	maxCertDER       = 4096
+)
+
+// VerifyTechCertChain is VerifyTechCert for the offline-root model
+// (docs/control-plane.md §5.1): root (embedded in hosts, key offline) →
+// issuing intermediate (online, short-lived, sent by the viewer next to
+// the leaf) → technician certificate. intermediates may be empty (today's
+// single-level CA). Path length constraints are enforced by x509 (a
+// pathlen:0 root accepts no intermediate); the intermediate's validity
+// and EKU nesting (clientAuth) are checked like the leaf's.
+func VerifyTechCertChain(der []byte, intermediates [][]byte, root *x509.Certificate, tlsClientSPKI []byte, now time.Time) (TechIdentity, error) {
+	if len(der) > maxCertDER || len(intermediates) > MaxIntermediates {
+		return TechIdentity{}, errors.New("ca: certificate chain too large")
+	}
 	leaf, err := x509.ParseCertificate(der)
 	if err != nil {
 		return TechIdentity{}, fmt.Errorf("ca: parse: %w", err)
 	}
+	pool := x509.NewCertPool()
+	for _, d := range intermediates {
+		if len(d) > maxCertDER {
+			return TechIdentity{}, errors.New("ca: certificate chain too large")
+		}
+		ic, err := x509.ParseCertificate(d)
+		if err != nil {
+			return TechIdentity{}, fmt.Errorf("ca: parse intermediate: %w", err)
+		}
+		if !ic.IsCA || ic.KeyUsage&x509.KeyUsageCertSign == 0 {
+			return TechIdentity{}, errors.New("ca: intermediate is not a CA")
+		}
+		pool.AddCert(ic)
+	}
 	roots := x509.NewCertPool()
-	roots.AddCert(caCert)
+	roots.AddCert(root)
 	if _, err := leaf.Verify(x509.VerifyOptions{
-		Roots:       roots,
-		CurrentTime: now,
-		KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		Roots:         roots,
+		Intermediates: pool,
+		CurrentTime:   now,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}); err != nil {
 		return TechIdentity{}, fmt.Errorf("ca: chain: %w", err)
 	}

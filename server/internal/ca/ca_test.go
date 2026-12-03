@@ -188,7 +188,7 @@ func TestVerifyPoP(t *testing.T) {
 
 func TestLoadOrCreatePersistsAndChecksPerms(t *testing.T) {
 	dir := t.TempDir()
-	c1, err := LoadOrCreate(dir, now)
+	c1, err := LoadOrCreate(dir, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestLoadOrCreatePersistsAndChecksPerms(t *testing.T) {
 	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("key mode %v", fi.Mode().Perm())
 	}
-	c2, err := LoadOrCreate(dir, now.Add(time.Hour))
+	c2, err := LoadOrCreate(dir, nil, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestLoadOrCreatePersistsAndChecksPerms(t *testing.T) {
 	_, spki := deviceKey(t)
 	leaf, _ := c1.IssueTechCert(spki, info, now)
 	_ = os.Remove(filepath.Join(dir, certFile))
-	c3, err := LoadOrCreate(dir, now)
+	c3, err := LoadOrCreate(dir, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestLoadOrCreatePersistsAndChecksPerms(t *testing.T) {
 		t.Skip("POSIX permissions")
 	}
 	_ = os.Chmod(filepath.Join(dir, keyFile), 0o640)
-	if _, err := LoadOrCreate(dir, now); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+	if _, err := LoadOrCreate(dir, nil, now); err == nil || !strings.Contains(err.Error(), "chmod 600") {
 		t.Fatalf("loose key permissions accepted: %v", err)
 	}
 }
