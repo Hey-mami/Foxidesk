@@ -46,7 +46,7 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 | S3-2 | Core + Windows geliştirici | **Faz 5 dosya transferi**: FILE_OFFER/ACCEPT/CHUNK/DONE/CANCEL, devam etme, SHA-256, yol güvenliği, Mark-of-the-Web, izin (onay penceresinde "Dosya aktarımı" kutusu), viewer'da sürükle-bırak + ilerleme | Linux uçtan uca testleri (yol saldırıları dahil), Windows derleme, TESTING.md | bitti (viewer→host; Windows CI yeşil; 240 test) |
 | S3-3 | DevOps + Core geliştirici | **Faz 8 imzalı güncelleme altyapısı**: `tools/foxidesk-sign` (Go, ECDSA P-256 manifest imzalama, anahtar dosyası repoda değil), Core'da manifest doğrulama + sürüm geri dönüş koruması + SHA-256, App'te "güncelleme var" bildirimi (otomatik kurulum yok, Authenticode Faz 8 sonunda) | Sahte/eksik imza, eski sürüm, bozuk dosya testleri | bitti (162 test; dev anahtarı repoda değil) |
 | S3-7 | Core + Backend | **B-1 kapanışı:** viewer teknisyen sertifikasını iç TLS'te sunar, host `docs/control-plane.md` §5'e göre doğrular, onay penceresinde "✔ Doğrulanmış firma" gösterir; relay `connect` için teknisyen sertifikası doğrulaması (ayar) | B-1 ✅, uçtan uca test | bekliyor (S3-6 sonrası) |
-| S3-8 | Backend | Kontrol düzlemi sertleştirme: CA anahtarı şifreli / ayrı imzalama servisi (kural 8), TOTP sırları şifreli, kurtarma kodları, parola sıfırlama | Tehdit modeli satırları ✅ | atandı (sunucu aşaması) |
+| S3-8 | Backend | Kontrol düzlemi sertleştirme: CA anahtarı şifreli / ayrı imzalama servisi (kural 8), TOTP sırları şifreli, kurtarma kodları, parola sıfırlama | Tehdit modeli satırları ✅ | durduruldu (öncelik istemci; WIP dalda) |
 | S3-9 | PM | Küçük işler: host'ta "Dosya alındı" balonu (`MainForm.StartHost` → `platform.Downloads.FileSaved`); test onay zaman aşımı yük altında kısa (`Input_clipboard_and_monitor_selection_before_consent_are_ignored`) | — | bekliyor (S3-0 sonrası) |
 | S3-10 | QA | Kararsız testler: `WinClipboardTests.SetText_round_trips…` (10 sn STA zaman aşımı), `FileTransferTests.Screen_tiles_keep_flowing_during_20_MiB_transfer`, `LanTests.Lan_per_ip_rate_limit_closes_before_tls` — yük altında düşüyor | 50× tekrarda kararlı | bitti (50× boşta + 50× CPU yükü altında 0 hata; 2 ürün hatası düzeltildi, bkz. CHANGELOG) |
 | S3-11 | WPF geliştirici | WPF kalanlar: kayıtlı cihazı yeniden adlandırma, "ağ yok" durumu, banttaki yuvarlak köşe, görünüm modeli testleri, `SecurityNotice.Text` testi, viewer'ın paylaşılan stillere geçişi, ekran görüntüsü görsel incelemesi | CI yeşil, düzen raporu temiz | bitti (dal `faz/ci-s3-11`): `--layout-report` + CI raporu, ⋯ menüsü/yeniden adlandır, ağ yok, bant köşeleri, viewer Mica + paylaşılan stiller + dar araç çubuğu, VM testleri, HIZLI-TEST yeni exe ile |
@@ -54,7 +54,7 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 | S3-0 | Core + Windows | **Yerel ağ (sunucusuz) modu** — ürün sahibinin Wi-Fi'de exe ile hızlı testi için (en yüksek öncelik) | Windows CI yeşil, exe indirilebilir, `docs/HIZLI-TEST.md` | bitti (Windows CI yeşil, exe indirilebilir, docs/HIZLI-TEST.md) |
 | S3-4 | UI/UX tasarımcı | Yeni arayüzün tasarım sistemi + tüm ekranların maketleri (ana pencere, onay, bant, viewer, ayarlar, ilk kurulum sihirbazı, hata durumları). Hedef: teknik olmayan kullanıcı ilk bakışta ne yapacağını anlasın. | `docs/ui/design.md` + HTML maketler, ürün sahibine gösterildi | bitti — v2 ürün sahibince onaylandı (vurgu rengi kararı bekleniyor, varsayılan İndigo) |
 | S3-5 | Windows/WPF geliştirici | ADR-007: WPF uygulaması (`FoxiDesk.Desktop`), tasarıma göre; WinForms'taki tüm güvenlik davranışları taşınır; `--screenshots` modu + CI'da otomatik ekran görüntüsü artifact'i | Tüm ekranlar CI ekran görüntülerinde; derleme/test yeşil | bitti (ilk sürüm): WPF ana pencere + viewer + 528 ekran görüntüsü CI'da; kullanıcı denemesi bekleniyor |
-| S3-6 | DevOps | "Tek tık test paketi": relay açılınca tek satırlık **bağlantı kodu** yazar (`FOXI1:ip:port:pin`), uygulama ilk açılışta bu kodu yapıştırmayı ister; VM'siz iki bilgisayarla test rehberi | Kurulum 3 adıma iner | atandı (sunucu aşaması) |
+| S3-6 | DevOps | "Tek tık test paketi": relay açılınca tek satırlık **bağlantı kodu** yazar (`FOXI1:ip:port:pin`), uygulama ilk açılışta bu kodu yapıştırmayı ister; VM'siz iki bilgisayarla test rehberi | Kurulum 3 adıma iner | durduruldu (öncelik istemci; WIP dalda) |
 
 ## Sprint 4 — İstemciyi güçlendirme (dal: `faz/3-urun`)
 | ID | Rol | Görev | Protokol kodları | Durum |
@@ -63,6 +63,20 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 | S4-2 | Windows sistem | Faz 5: Windows servisi, oturum ajanı (giriş ekranı/UAC), Ctrl+Alt+Del, katılımsız erişim (varsayılan kapalı) | 0x50–0x5F | bitti (servis CI'da kuruldu/çalıştı; giriş ekranı/UAC elle test edilecek: docs/SERVIS-TEST.md) |
 | S4-3 | Performans | Takip: mid-session JPEG'e düşüşte viewer çipi güncellensin; GPU NV12 (sıfır kopya); D3D11 swapchain çizim; Ctrl+Shift+D metrik paneli; donanım kodlayıcı ölçümü (gerçek makine) | — | bekliyor |
 | S4-4 | Windows sistem | Servis takibi: oturum ajanı UI'sini SYSTEM yerine kullanıcı belirteciyle ayrı süreçte çalıştır (saldırı yüzeyi); servis modunda H.264 (kodlayıcıyı ajana taşı); izin listesinde olmayan cihazın kilitlemeyi tetiklemesi; WPF yerelleştirme dosyalarının kurulumu | — | bitti (dal faz/ci-s4-4; elle: docs/SERVIS-TEST.md §0) |
+
+## Sprint 5 — "AnyDesk'te ne varsa + fazlası" (yalnızca istemci, yerel ağ, tek exe)
+Ürün sahibi kararı (2026-12-03): Sunucu yok; tüm ajanlar ürün sahibi "oldu" diyene kadar istemcide.
+
+| ID | İş | Protokol kodları | Durum |
+|---|---|---|---|
+| S5-1 | **Sohbet** (iki yönlü, okunmadı rozeti, oturum dışında da geçmiş) + **ekranda çizim/işaretçi** (teknisyen ok/daire/serbest çizim/lazer işaretçi; host'ta tıklama geçirgen kaplama; temizle) | 0x60–0x6F | atandı |
+| S5-2 | **İki yönlü dosya yöneticisi** (host→viewer indirme, çoklu dosya + klasör, kuyruk; host'ta ayrı "Dosya alabilir" izni, varsayılan kapalı) | 0x47–0x4F | atandı |
+| S5-3 | **Oturum araçları**: oturum raporu (CSV, fatura için), uzak sistem bilgisi, kısayol menüsü (Win, Alt+Tab, Ctrl+Esc, Ctrl+Shift+Esc…), uzaktan ekran görüntüsü kaydet, hız/kalite ayarı, Wake-on-LAN, uzaktan yeniden başlat + otomatik yeniden bağlan (servis modunda) | 0x70–0x7C | atandı |
+| S5-4 | **Çoklu bağlantı**: viewer'da sekmeli çoklu oturum; host'ta aynı anda birden fazla izleyici (her biri ayrı onay, bantta hepsi listelenir) | — | bekliyor |
+| S5-5 | **Yer değiştir** (karşı taraf bana bağlansın), **adres defteri** grupları/etiketleri/notları, **davet bağlantısı/QR** (yerel ağ) | — | bekliyor |
+| S5-6 | **Ses aktarımı** (isteğe bağlı, izinli), **uzaktan yazdırma** (araştırma) | — | bekliyor |
+
+Bilinçli olarak eklenmeyenler: gizlilik modu / ekran karartma (Kural 1), kullanıcı girdisini gizlice engelleme. Oturum kaydı KVKK nedeniyle sonra.
 
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
