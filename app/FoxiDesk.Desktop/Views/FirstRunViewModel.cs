@@ -1,3 +1,6 @@
+using System.Globalization;
+using FoxiDesk.Core.Config;
+using FoxiDesk.Core.Net;
 using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Services;
 
@@ -7,7 +10,8 @@ public enum FirstRunStep { Mode, Firewall, Server, Name, Ready }
 
 /// <summary>
 /// İlk kurulum sihirbazı (§5.1): mod seçimi (yerel ağ varsayılan) → güvenlik duvarı ön bilgisi / sunucu bilgileri →
-/// görünen ad (boş başlar, W-6) → hazır. Bağlantı kodu (FOXI1:) Core'da henüz yok (S3-6): sunucu bilgileri elle girilir.
+/// görünen ad (boş başlar, W-6) → hazır. S3-6: sunucu adımı bağlantı kodu (<c>FOXI1:</c>) ister (2c–2e); panoda geçerli
+/// kod varsa yalnızca ÖNERİLİR ("Kullan"), kendiliğinden uygulanmaz. "Kodunuz yok mu?" ile elle giriş açılır.
 /// </summary>
 public sealed class FirstRunViewModel : ObservableObject
 {
@@ -21,16 +25,27 @@ public sealed class FirstRunViewModel : ObservableObject
     private string? _relayPinError;
     private string _displayName = "";
     private string? _myId;
+    private string _codeText = "";
+    private ConnectionCodeResult? _code;
+    private string? _clipboardCode;
+    private bool _manualEntry;
+    private bool _modeTouched;
 
     public FirstRunViewModel()
     {
-        NextCommand = new RelayCommand(Next);
+        NextCommand = new RelayCommand(Next, () => CanContinue);
         BackCommand = new RelayCommand(Back, () => Step != FirstRunStep.Mode && Step != FirstRunStep.Ready);
         SkipCommand = new RelayCommand(() =>
         {
             DisplayName = "";
             Step = FirstRunStep.Ready;
         });
+        UseClipboardCommand = new RelayCommand(() =>
+        {
+            if (ClipboardCode is { } c) ConnectionCodeText = c;
+        });
+        ManualEntryCommand = new RelayCommand(() => ManualEntry = true);
+        CodeEntryCommand = new RelayCommand(() => ManualEntry = false);
     }
 
     public string ProductName => UiText.Product;
@@ -45,6 +60,7 @@ public sealed class FirstRunViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(StepLabel));
                 OnPropertyChanged(nameof(PrimaryText));
+                OnContinueChanged();
             }
         }
     }
@@ -67,7 +83,112 @@ public sealed class FirstRunViewModel : ObservableObject
     public ConnectionMode Mode
     {
         get => _mode;
-        set => Set(ref _mode, value);
+        set
+        {
+            if (Set(ref _mode, value)) _modeTouched = true;
+        }
+    }
+
+    // ── S3-6: bağlantı kodu (2c–2e)
+
+    /// <summary>Panoyu okuyan işlev (pencere verir; testlerde sahte). null = pano denetlenmez.</summary>
+    public Func<string?>? ClipboardReader { get; set; }
+
+    /// <summary>Kullanıcının yapıştırdığı/yazdığı kod. Her değişiklikte çözümlenir.</summary>
+    public string ConnectionCodeText
+    {
+        get => _codeText;
+        set
+        {
+            if (!Set(ref _codeText, value)) return;
+            var t = value.Trim();
+            // Yazmaya yeni başlandıysa ("FOX") henüz hata gösterme.
+            _code = t.Length == 0 || (t.Length < ConnectionCode.Prefix.Length && ConnectionCode.Prefix.StartsWith(t, StringComparison.Ordinal))
+                ? null
+                : ConnectionCode.Parse(t);
+            OnPropertyChanged(nameof(CodeValid));
+            OnPropertyChanged(nameof(CodeError));
+            OnPropertyChanged(nameof(CodeEndpoint));
+            OnPropertyChanged(nameof(SummaryHost));
+            OnPropertyChanged(nameof(SummaryPort));
+            OnPropertyChanged(nameof(SummaryId));
+            OnPropertyChanged(nameof(ShowClipboardOffer));
+            OnContinueChanged();
+        }
+    }
+
+    public RelayEndpoint? CodeEndpoint => _code is { IsValid: true } r ? r.Endpoint : null;
+    public bool CodeValid => CodeEndpoint != null;
+
+    /// <summary>Satır içi hata (2e); boşken ya da yazmaya yeni başlanmışken null.</summary>
+    public string? CodeError => _code is { IsValid: false } r ? r.Message : null;
+
+    public string SummaryHost => CodeEndpoint?.Host ?? "";
+    public string SummaryPort => CodeEndpoint?.Port.ToString(CultureInfo.InvariantCulture) ?? "";
+    public string SummaryId => CodeEndpoint is { } e ? UiText.ShortFingerprint(e.PinSpkiSha256Hex) + " …" : "";
+
+    /// <summary>Panodaki geçerli kod (yalnızca öneri için).</summary>
+    public string? ClipboardCode
+    {
+        get => _clipboardCode;
+        private set
+        {
+            if (Set(ref _clipboardCode, value)) OnPropertyChanged(nameof(ShowClipboardOffer));
+        }
+    }
+
+    public bool ShowClipboardOffer =>
+        ClipboardCode != null && !string.Equals(ClipboardCode, ConnectionCodeText.Trim(), StringComparison.Ordinal);
+
+    /// <summary>"Kodunuz yok mu?" → elle giriş (sunucu adresi, port, kimlik).</summary>
+    public bool ManualEntry
+    {
+        get => _manualEntry;
+        set
+        {
+            if (Set(ref _manualEntry, value)) OnContinueChanged();
+        }
+    }
+
+    public RelayCommand UseClipboardCommand { get; }
+    public RelayCommand ManualEntryCommand { get; }
+    public RelayCommand CodeEntryCommand { get; }
+
+    /// <summary>Devam düğmesi etkin mi (sunucu adımında kod geçerli olmalı; elle girişte doğrulama Devam'da yapılır).</summary>
+    public bool CanContinue => Step != FirstRunStep.Server || ManualEntry || CodeValid;
+
+    /// <summary>Devam pasifken nedeni (2c); hata metni zaten görünüyorsa tekrar edilmez.</summary>
+    public string? ContinueHint => CanContinue || CodeError != null ? null : "Devam etmek için bağlantı kodunu yapıştırın.";
+
+    private void OnContinueChanged()
+    {
+        OnPropertyChanged(nameof(CanContinue));
+        OnPropertyChanged(nameof(ContinueHint));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>
+    /// Panoyu denetler (pencere etkinleşince). Geçerli kod varsa yalnızca öneri gösterilir; ilk adımda kullanıcı henüz
+    /// seçim yapmadıysa "Firma sunucusu ile" önceden seçilir (2a). Kod alana kendiliğinden yazılmaz.
+    /// </summary>
+    public void CheckClipboard()
+    {
+        string? text;
+        try
+        {
+            text = ClipboardReader?.Invoke();
+        }
+        catch (Exception)
+        {
+            text = null; // pano başka bir süreçte kilitli olabilir
+        }
+        var code = ConnectionCode.IsValidCode(text) ? text!.Trim() : null;
+        ClipboardCode = code;
+        if (code != null && Step == FirstRunStep.Mode && !_modeTouched && _mode != ConnectionMode.Relay)
+        {
+            _mode = ConnectionMode.Relay;
+            OnPropertyChanged(nameof(Mode));
+        }
     }
 
     public string RelayHost
@@ -174,8 +295,9 @@ public sealed class FirstRunViewModel : ObservableObject
 
     private bool ValidateServer()
     {
+        if (!ManualEntry) return CodeValid;
         RelayHostError = AppSettings.IsValidRelayHost(RelayHost.Trim()) ? null : "Geçerli bir sunucu adı veya IP adresi girin.";
-        RelayPortError = int.TryParse(RelayPort.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var p)
+        RelayPortError = int.TryParse(RelayPort.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var p)
                          && p is > 0 and <= 65535 ? null : "Port 1 ile 65535 arasında olmalı.";
         RelayPinError = AppSettings.IsValidPin(AppSettings.NormalizePin(RelayPin)) ? null : "Sunucu kimliği tam olarak 64 onaltılık karakter (0-9, a-f) olmalı.";
         return RelayHostError == null && RelayPortError == null && RelayPinError == null;
@@ -185,10 +307,16 @@ public sealed class FirstRunViewModel : ObservableObject
     public void ApplyTo(AppSettings s)
     {
         s.ConnectionMode = Mode;
-        if (Mode == ConnectionMode.Relay)
+        if (Mode == ConnectionMode.Relay && !ManualEntry && CodeEndpoint is { } e)
+        {
+            s.RelayHost = e.Host;
+            s.RelayPort = e.Port;
+            s.RelayPin = e.PinSpkiSha256Hex;
+        }
+        else if (Mode == ConnectionMode.Relay)
         {
             s.RelayHost = RelayHost.Trim();
-            s.RelayPort = int.Parse(RelayPort.Trim(), System.Globalization.CultureInfo.InvariantCulture);
+            s.RelayPort = int.Parse(RelayPort.Trim(), CultureInfo.InvariantCulture);
             s.RelayPin = AppSettings.NormalizePin(RelayPin);
         }
         s.DisplayName = DisplayName.Trim();
