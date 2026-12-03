@@ -273,6 +273,11 @@ public sealed partial class HostAgent : IAsyncDisposable
                 Ended = busy ? null : OnSessionEnded,
                 Unattended = busy ? null : Unattended,
                 Sas = Sas,
+                ChatEnabled = ChatEnabled && !busy,       // S5-1
+                AnnotationSupported = AnnotationSupported && !busy,
+                AnnotationAllowed = () => _annotationAllowed,
+                ChatIn = busy ? null : OnChat,
+                AnnotationIn = busy ? null : OnAnnotation,
             };
             if (!slot.Attach(session))
             {
@@ -429,6 +434,12 @@ public sealed partial class HostAgent : IAsyncDisposable
 
         public Task? Task { get; set; }
         public CancellationToken Token => _cts.Token;
+
+        /// <summary>S5-1: kurulmuş oturum (sohbet/çizim durumu için); yoksa null.</summary>
+        public HostSession? Session
+        {
+            get { lock (_lock) return _closed ? null : _session; }
+        }
 
         public bool Attach(HostSession session)
         {

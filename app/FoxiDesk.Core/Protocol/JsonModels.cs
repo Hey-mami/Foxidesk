@@ -22,6 +22,16 @@ internal sealed class CapsDto
     public bool? Sas { get; set; }
     /// <summary>S4-2 (viewer): HELLO'dan sonra UNATTENDED_AUTH gönderilecek; host onay penceresi açmaz.</summary>
     public bool? Unattended { get; set; }
+    /// <summary>S5-1: CHAT (0x60) alınabilir/gönderilebilir. Eski sürümler göndermez (= false).</summary>
+    public bool? Chat { get; set; }
+    /// <summary>S5-1 — host: ekranda çizim kaplaması var; viewer: ANNOTATE_STATE'i anlıyor, ANNOTATE gönderebilir.</summary>
+    public bool? Annotate { get; set; }
+}
+
+/// <summary>S5-1: ANNOTATE_STATE (0x61) yükü.</summary>
+internal sealed class AnnotateStateDto
+{
+    public bool? Enabled { get; set; }
 }
 
 /// <summary>S4-2: UNATTENDED_AUTH yükü. Şifre hiçbir yerde loglanmaz.</summary>
@@ -149,6 +159,7 @@ internal sealed class AuditLineDto
 [JsonSerializable(typeof(CloseDto))]
 [JsonSerializable(typeof(VideoConfigDto))]
 [JsonSerializable(typeof(UnattendedAuthDto))]
+[JsonSerializable(typeof(AnnotateStateDto))]
 [JsonSerializable(typeof(FileOfferDto))]
 [JsonSerializable(typeof(FileOffsetDto))]
 [JsonSerializable(typeof(FileResultDto))]

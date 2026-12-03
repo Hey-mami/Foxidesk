@@ -225,6 +225,12 @@ public sealed partial class ViewerSession : IAsyncDisposable
                     RequireAccepted();
                     HandleFileMessage(f);
                     break;
+                case MessageType.Chat:          // S5-1
+                case MessageType.AnnotateState:
+                case MessageType.Annotate:      // yalnızca viewer → host: HandleCollab ihlal sayar
+                    RequireAccepted();
+                    HandleCollab(f);
+                    break;
                 case MessageType.SasRequest:  // S4-2: yalnızca viewer → host
                 case MessageType.UnattendedAuth:
                 case MessageType.FileOffer:   // v1: yalnızca viewer → host

@@ -56,7 +56,7 @@ internal sealed class Harness : IAsyncDisposable
 
     /// <param name="wrapPlatform">S4-2: host'a sahte platform yerine verilecek platform (ör. servis vekili).</param>
     public Harness(IConsentPrompt consent, Timings? hostTimings = null, IUnattendedAccess? unattended = null,
-        ISecureAttention? sas = null, Func<FakePlatform, IHostPlatform>? wrapPlatform = null)
+        ISecureAttention? sas = null, Func<FakePlatform, IHostPlatform>? wrapPlatform = null, bool collab = false)
     {
         Platform = new FakePlatform(consent);
         Agent = new HostAgent(Relay.Endpoint, HostIdentity, wrapPlatform?.Invoke(Platform) ?? Platform, Audit)
@@ -64,6 +64,8 @@ internal sealed class Harness : IAsyncDisposable
             Timings = hostTimings ?? TestTimings.Fast,
             Unattended = unattended,
             Sas = sas,
+            ChatEnabled = collab,          // S5-1
+            AnnotationSupported = collab,
         };
         Agent.SessionCreated = s => Sessions.Enqueue(s);
         Agent.SessionStarted += s => Started.Enqueue(s);
