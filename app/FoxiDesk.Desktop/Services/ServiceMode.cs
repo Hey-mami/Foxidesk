@@ -173,6 +173,46 @@ public static class ServiceCommands
         }
     }
 
+    /// <summary>
+    /// S3-6: <c>--set-relay-code FOXI1:… [--quiet]</c> (yönetici). Servisi relay moduna alır; katılımsız erişim ayarlarına
+    /// dokunmaz. Servis ayar dosyasını birkaç saniye içinde yeniden okur ve yeni sunucuya bağlanır.
+    /// </summary>
+    public static int SetRelayCode(string[] args)
+    {
+        var quiet = args.Contains("--quiet", StringComparer.OrdinalIgnoreCase);
+        var code = args.Skip(1).FirstOrDefault(a => !a.Equals("--quiet", StringComparison.OrdinalIgnoreCase));
+        if (!SecureDirectory.IsElevated())
+        {
+            Show("Servisin sunucusunu değiştirmek yönetici izni gerektirir. Komutu yönetici olarak çalıştırın.", MessageBoxImage.Warning);
+            return 5;
+        }
+        try
+        {
+            SecureDirectory.Ensure(ServicePaths.DataDir, usersCanRead: false);
+            var (exit, message) = ApplyRelayCode(new ServiceConfigStore(ServicePaths.ConfigFile), code);
+            if (exit != 0 || !quiet) Show(message, exit == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            return exit;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            AppLog.Error("Servis sunucusu ayarlanamadı", ex);
+            Show("Servis ayarları yazılamadı: " + ex.Message, MessageBoxImage.Error);
+            return 1;
+        }
+    }
+
+    /// <summary>Kodu çözümleyip servis ayarına yazar (test edilebilir çekirdek). Çıkış kodu 0 = başarı, 2 = geçersiz kod.</summary>
+    public static (int Exit, string Message) ApplyRelayCode(ServiceConfigStore store, string? code)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var r = Core.Config.ConnectionCode.Parse(code);
+        if (r is not { IsValid: true, Endpoint: { } e })
+            return (2, $"{r.Message}\n\nKullanım: FoxiDesk.exe --set-relay-code FOXI1:… [--quiet]");
+        store.Update(c => c.SetRelay(e));
+        return (0, $"Servis artık bu sunucuyu kullanıyor:\nSunucu: {e.Host}\nPort: {e.Port}\nKimlik: {UiText.ShortFingerprint(e.PinSpkiSha256Hex)} …\n\n" +
+                   "Servis birkaç saniye içinde yeniden bağlanır. Katılımsız erişim ayarları değişmedi.");
+    }
+
     private static void Show(string text, MessageBoxImage icon) =>
         MessageBox.Show(text, Core.Brand.ProductName, MessageBoxButton.OK, icon);
 }

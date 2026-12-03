@@ -11,6 +11,8 @@ public partial class FirstRunWindow : Window
         InitializeComponent();
         DataContext = vm;
         WindowSetup.Apply(this, captionHeight: 40, resizable: false);
+        // S3-6: pencere her etkinleştiğinde panoda bağlantı kodu var mı bak (yalnızca öneri; kendiliğinden uygulanmaz).
+        Activated += (_, _) => vm.CheckClipboard();
         vm.Completed += () =>
         {
             Completed = true;

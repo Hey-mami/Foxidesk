@@ -206,7 +206,7 @@ public sealed class AppSettings
     }
 
     /// <summary>
-    /// Komut satırı: <c>--relay host:port --pin &lt;hex&gt; [--name Ad]</c> veya <c>--lan</c>. Yalnızca bu çalıştırma için
+    /// Komut satırı: <c>--code FOXI1:…</c> veya <c>--relay host:port --pin &lt;hex&gt; [--name Ad]</c> veya <c>--lan</c>. Yalnızca bu çalıştırma için
     /// (dosyaya yazılmaz — WinForms ile aynı). Hata varsa mesaj döner.
     /// </summary>
     public string? ApplyCommandLine(string[] args)
@@ -236,6 +236,17 @@ public sealed class AppSettings
                         var v = Next();
                         if (!IsValidPin(v)) return "--pin 64 karakterlik onaltılık (hex) olmalı.";
                         RelayPin = v.Trim().ToLowerInvariant();
+                        break;
+                    }
+                    case "--code":
+                    {
+                        // S3-6: tek satırlık bağlantı kodu (docs/protocol.md §6).
+                        var r = FoxiDesk.Core.Config.ConnectionCode.Parse(Next());
+                        if (r is not { IsValid: true, Endpoint: { } e }) return $"--code: {r.Message}";
+                        RelayHost = e.Host;
+                        RelayPort = e.Port;
+                        RelayPin = e.PinSpkiSha256Hex;
+                        ConnectionMode = Services.ConnectionMode.Relay;
                         break;
                     }
                     case "--lan":

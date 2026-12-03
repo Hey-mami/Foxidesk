@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Reflection;
+using FoxiDesk.Core.Config;
 using FoxiDesk.Core.Update;
 using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Services;
@@ -55,7 +56,9 @@ public sealed class SettingsViewModel : ObservableObject
         _updateUrl = s.UpdateBaseUrl;
         _updateChannel = s.UpdateChannel;
         _blocked = [.. s.BlockedFingerprints];
-        _showAdvanced = s.Mode == ConnectionMode.Relay;
+        // S3-6: sunucu değişikliği bağlantı koduyla yapılır; elle düzenleme "Gelişmiş" altında kapalı başlar
+        // (sunucu ayarlanmamışsa açık başlar).
+        _showAdvanced = s.Mode == ConnectionMode.Relay && !s.IsRelayConfigured;
         LocalAddress = localAddress;
         RebuildBlocked();
         SaveCommand = new RelayCommand(() => Actions?.SaveSettings(this), () => IsDirty);
@@ -147,7 +150,8 @@ public sealed class SettingsViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(IsRelay));
                 OnPropertyChanged(nameof(ModeChanged));
-                if (value == ConnectionMode.Relay) ShowAdvanced = true;
+                OnPropertyChanged(nameof(ConnectionHasError));
+                if (value == ConnectionMode.Relay && !_source.IsRelayConfigured && NewCodeText.Trim().Length == 0) ShowAdvanced = true;
                 Changed();
             }
         }
@@ -233,7 +237,42 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    public bool ConnectionHasError => RelayHostError != null || RelayPortError != null || RelayPinError != null;
+    public bool ConnectionHasError => RelayHostError != null || RelayPortError != null || RelayPinError != null || (IsRelay && NewCodeError != null);
+
+    // ── S3-6: "Yeni bağlantı kodu" (8a). Geçerli kod, aşağıdaki elle düzenleme alanlarını doldurur; Kaydet'e basınca uygulanır.
+    private string _newCodeText = "";
+    private ConnectionCodeResult? _newCode;
+
+    public string NewCodeText
+    {
+        get => _newCodeText;
+        set
+        {
+            if (!Set(ref _newCodeText, value)) return;
+            var t = value.Trim();
+            _newCode = t.Length == 0 || (t.Length < ConnectionCode.Prefix.Length && ConnectionCode.Prefix.StartsWith(t, StringComparison.Ordinal))
+                ? null
+                : ConnectionCode.Parse(t);
+            if (_newCode is { IsValid: true, Endpoint: { } e })
+            {
+                RelayHost = e.Host;
+                RelayPort = e.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                RelayPin = e.PinSpkiSha256Hex;
+            }
+            OnPropertyChanged(nameof(NewCodeError));
+            OnPropertyChanged(nameof(NewCodeValid));
+            OnPropertyChanged(nameof(NewCodeSummary));
+            OnPropertyChanged(nameof(ConnectionHasError));
+            Changed();
+        }
+    }
+
+    public bool NewCodeValid => _newCode is { IsValid: true };
+    public string? NewCodeError => _newCode is { IsValid: false } r ? r.Message : null;
+
+    public string NewCodeSummary => _newCode is { IsValid: true, Endpoint: { } e }
+        ? $"Sunucu: {e.Host}\nPort: {e.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)}\nKimlik: {UiText.ShortFingerprint(e.PinSpkiSha256Hex)} …"
+        : "";
 
     // ── Güvenlik
     public ObservableCollection<BlockedItem> Blocked { get; } = [];
@@ -324,6 +363,7 @@ public sealed class SettingsViewModel : ObservableObject
         || !string.Equals(RelayHost, _source.RelayHost, StringComparison.Ordinal)
         || !string.Equals(RelayPort, _source.RelayPort.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
         || !string.Equals(RelayPin, _source.RelayPin, StringComparison.Ordinal)
+        || (IsRelay && NewCodeError != null)
         || !string.Equals(UpdateUrl, _source.UpdateBaseUrl, StringComparison.Ordinal)
         || !string.Equals(_updateChannel, _source.UpdateChannel, StringComparison.Ordinal)
         || !_blocked.SequenceEqual(_source.BlockedFingerprints, StringComparer.OrdinalIgnoreCase);
@@ -345,6 +385,7 @@ public sealed class SettingsViewModel : ObservableObject
         RelayHost = _source.RelayHost;
         RelayPort = _source.RelayPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         RelayPin = _source.RelayPin;
+        NewCodeText = "";
         UpdateUrl = _source.UpdateBaseUrl;
         UpdateBeta = _source.UpdateChannel == UpdateChannels.Beta;
         _blocked.Clear();
@@ -370,7 +411,7 @@ public sealed class SettingsViewModel : ObservableObject
         if (ConnectionHasError)
         {
             Section = SettingsSection.Connection;
-            ShowAdvanced = true;
+            ShowAdvanced = RelayHostError != null || RelayPortError != null || RelayPinError != null || ShowAdvanced;
             return false;
         }
         if (UpdateUrlError != null)

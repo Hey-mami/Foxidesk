@@ -141,9 +141,43 @@ public static class ScreenshotRunner
         }
         yield return ("01-firstrun-mode", () => FirstRun(FirstRunStep.Mode));
         yield return ("02-firstrun-firewall", () => FirstRun(FirstRunStep.Firewall));
+        // S3-6: bağlantı kodu — 2c (boş + panoda kod önerisi), 2d (geçerli), 2e (hatalı: genel, pin satırı, FOXI2, kısa pin).
+        const string code = "FOXI1:192.168.1.10:8443:" + Fp1;
+        yield return ("03a-firstrun-code-empty-clipboard", () => FirstRun(FirstRunStep.Server, vm =>
+        {
+            vm.Mode = ConnectionMode.Relay;
+            vm.ClipboardReader = () => code;
+            vm.CheckClipboard();
+        }));
+        yield return ("03b-firstrun-code-valid", () => FirstRun(FirstRunStep.Server, vm =>
+        {
+            vm.Mode = ConnectionMode.Relay;
+            vm.ConnectionCodeText = code;
+        }));
+        yield return ("03c-firstrun-code-error", () => FirstRun(FirstRunStep.Server, vm =>
+        {
+            vm.Mode = ConnectionMode.Relay;
+            vm.ConnectionCodeText = "relay.firma.com.tr 8443";
+        }));
+        yield return ("03d-firstrun-code-pinline", () => FirstRun(FirstRunStep.Server, vm =>
+        {
+            vm.Mode = ConnectionMode.Relay;
+            vm.ConnectionCodeText = "Relay SPKI SHA-256 pin: " + Fp1;
+        }));
+        yield return ("03e-firstrun-code-newer", () => FirstRun(FirstRunStep.Server, vm =>
+        {
+            vm.Mode = ConnectionMode.Relay;
+            vm.ConnectionCodeText = "FOXI2:192.168.1.10:8443:" + Fp1;
+        }));
+        yield return ("03f-firstrun-code-shortpin", () => FirstRun(FirstRunStep.Server, vm =>
+        {
+            vm.Mode = ConnectionMode.Relay;
+            vm.ConnectionCodeText = "FOXI1:192.168.1.10:8443:" + Fp1[..40];
+        }));
         yield return ("03-firstrun-server-error", () => FirstRun(FirstRunStep.Server, vm =>
         {
             vm.Mode = ConnectionMode.Relay;
+            vm.ManualEntry = true;
             vm.RelayHost = "192.168.1.10";
             vm.RelayPin = "32f7ff1c";
             vm.RelayPinError = "Sunucu kimliği tam olarak 64 onaltılık karakter (0-9, a-f) olmalı.";
@@ -250,6 +284,23 @@ public static class ScreenshotRunner
             s.RelayPin = "32f7 ff1c";
             s.TryApply(new AppSettings());
             s.Section = SettingsSection.Connection;
+        }));
+        // S3-6 (8a): sunucu modunda "Yeni bağlantı kodu" — geçerli kod (özet + geçiş uyarısı) ve hatalı kod.
+        yield return ("42a-main-settings-connection-newcode", () => Main(vm =>
+        {
+            Settings(vm, SettingsSection.Connection);
+            var s = vm.Settings!;
+            s.Mode = ConnectionMode.Relay;
+            s.NewCodeText = "FOXI1:relay.firma.com.tr:443:" + Fp2;
+            s.ShowAdvanced = false;
+        }));
+        yield return ("42b-main-settings-connection-newcode-error", () => Main(vm =>
+        {
+            Settings(vm, SettingsSection.Connection);
+            var s = vm.Settings!;
+            s.Mode = ConnectionMode.Relay;
+            s.NewCodeText = "FOXI2:relay.firma.com.tr:443:" + Fp2;
+            s.ShowAdvanced = false;
         }));
         yield return ("43-main-settings-security", () => Main(vm => Settings(vm, SettingsSection.Security)));
         yield return ("44-main-settings-updates", () => Main(vm => Settings(vm, SettingsSection.Updates)));

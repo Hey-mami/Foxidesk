@@ -108,7 +108,7 @@ public sealed class AppHost : IMainActions, IDisposable
     {
         if (_settings.NeedsFirstRun && !commandLineMode)
         {
-            var fr = new FirstRunViewModel { MyId = LanId.For(_identity) };
+            var fr = new FirstRunViewModel { MyId = LanId.For(_identity), ClipboardReader = TryGetClipboardText };
             var wiz = new FirstRunWindow(fr) { Icon = AppIcons.Window };
             fr.PropertyChanged += (_, e) =>
             {
@@ -560,6 +560,19 @@ public sealed class AppHost : IMainActions, IDisposable
             if (token == _copyToken) _vm.CopyLabel = "Kopyala";
         };
         t.Start();
+    }
+
+    /// <summary>S3-6: panodaki metin (bağlantı kodu önerisi için; yalnızca okunur, asla kendiliğinden uygulanmaz).</summary>
+    private static string? TryGetClipboardText()
+    {
+        try
+        {
+            return Clipboard.ContainsText() ? Clipboard.GetText() : null;
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            return null;
+        }
     }
 
     private static bool TrySetClipboard(string text)

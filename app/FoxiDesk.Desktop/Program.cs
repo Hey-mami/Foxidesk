@@ -10,7 +10,8 @@ namespace FoxiDesk.Desktop;
 
 /// <summary>
 /// Giriş noktası: ekran görüntüsü modu (<c>--screenshots</c>), tek örnek (ikinci kopya mevcut pencereyi öne getirir),
-/// global hata yakalama, ayarlar + komut satırı (<c>--lan</c>, <c>--relay host:port --pin hex</c>, <c>--name</c>), cihaz kimliği.
+/// global hata yakalama, ayarlar + komut satırı (<c>--lan</c>, <c>--code FOXI1:…</c>, <c>--relay host:port --pin hex</c>, <c>--name</c>),
+/// cihaz kimliği. Servis: <c>--set-relay-code FOXI1:… [--quiet]</c> (yönetici) servisi relay moduna alır.
 /// </summary>
 public static class Program
 {
@@ -22,7 +23,7 @@ public static class Program
         // S4-2: servis modu komutları (tek örnek kilidinden önce: kullanıcı uygulaması açıkken de çalışmalı).
         // S4-4: --session-ui = servisin kullanıcı belirteciyle başlattığı arayüz ajanı (onay paneli, bant). Eski SYSTEM
         // "--session-agent" modu kaldırıldı: SYSTEM'de WPF çalışmaz (yakalama FoxiDesk.Service.exe --session-capture'da).
-        if (args.Length > 0 && args[0] is "--session-ui" or "--install-service" or "--uninstall-service" or "--unattended-admin")
+        if (args.Length > 0 && args[0] is "--session-ui" or "--install-service" or "--uninstall-service" or "--unattended-admin" or "--set-relay-code")
             return RunServiceCommand(args);
 
         var product = Brand.ProductName;
@@ -74,7 +75,7 @@ public static class Program
         var cliError = settings.ApplyCommandLine(args);
         if (cliError != null)
         {
-            MessageBox.Show($"{cliError}\n\nKullanım: --relay sunucu:port --pin <64 hex> [--name Ad]  veya  --lan [--name Ad]",
+            MessageBox.Show($"{cliError}\n\nKullanım: --code FOXI1:… [--name Ad]  veya  --relay sunucu:port --pin <64 hex> [--name Ad]  veya  --lan [--name Ad]",
                 product, MessageBoxButton.OK, MessageBoxImage.Warning);
             return 2;
         }
@@ -133,6 +134,8 @@ public static class Program
                 return ServiceCommands.Install(args);
             case "--uninstall-service":
                 return ServiceCommands.Uninstall(args);
+            case "--set-relay-code":
+                return ServiceCommands.SetRelayCode(args);
         }
 
         // Arayüz ajanı ve yönetici penceresi: DLL'ler yalnızca uygulama dizini, System32 ve .NET çerçeve dizinlerinden.

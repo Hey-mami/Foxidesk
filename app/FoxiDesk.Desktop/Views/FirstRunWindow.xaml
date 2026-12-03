@@ -78,10 +78,57 @@
         </c:Callout>
       </StackPanel>
 
-      <!-- 2b. Sunucu bilgileri (bağlantı kodu S3-6 ile gelecek) -->
+      <!-- 2c–2e. Sunucu: bağlantı kodu (S3-6). Panoda kod varsa yalnızca önerilir; kendiliğinden uygulanmaz. -->
       <StackPanel Visibility="{Binding Step, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Server}">
+       <StackPanel Visibility="{Binding ManualEntry, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
+        <TextBlock Text="Bağlantı kodunu yapıştırın" Style="{StaticResource Text.LargeTitle}" Margin="0,8,0,6"/>
+        <TextBlock Style="{StaticResource Text.BodyLarge}" Margin="0,0,0,14" TextWrapping="Wrap"
+                   Text="BT yöneticinizin verdiği, FOXI1: ile başlayan tek satırlık kodu buraya yapıştırın."/>
+        <c:Callout Margin="0,0,0,12" Visibility="{Binding ShowClipboardOffer, Converter={x:Static c:VisibleIf.Instance}}">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Kullan" MinHeight="28" FontSize="13" Margin="8,0,0,0"
+                    VerticalAlignment="Center" Command="{Binding UseClipboardCommand}"/>
+            <TextBlock Text="Panoda bir bağlantı kodu var." VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
+        </c:Callout>
+        <TextBlock Text="Bağlantı kodu" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"/>
+        <TextBox Style="{StaticResource TextBox.Mono}" Text="{Binding ConnectionCodeText, UpdateSourceTrigger=PropertyChanged}" MaxLength="400"
+                 c:Field.Placeholder="FOXI1:…" c:Field.HasError="{Binding CodeError, Converter={x:Static c:NullToBool.Instance}}"
+                 AutomationProperties.Name="Bağlantı kodu"/>
+        <TextBlock Text="{Binding CodeError}" Foreground="{DynamicResource Brush.DangerText}" FontSize="12" Margin="2,4,0,0" TextWrapping="Wrap"
+                   Visibility="{Binding CodeError, Converter={x:Static c:VisibleIf.Instance}}"/>
+        <StackPanel Visibility="{Binding CodeValid, Converter={x:Static c:VisibleIf.Instance}}" Margin="0,12,0,0">
+          <c:Callout Kind="Success">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+              <TextBlock Text="Sunucu" FontWeight="SemiBold" Margin="0,0,12,2"/>
+              <TextBlock Grid.Column="1" Text="{Binding SummaryHost}" TextWrapping="Wrap" Margin="0,0,0,2"/>
+              <TextBlock Grid.Row="1" Text="Port" FontWeight="SemiBold" Margin="0,0,12,2"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SummaryPort}" Margin="0,0,0,2"/>
+              <TextBlock Grid.Row="2" Text="Kimlik" FontWeight="SemiBold" Margin="0,0,12,0"/>
+              <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SummaryId}" FontFamily="{StaticResource Font.Mono}"/>
+            </Grid>
+          </c:Callout>
+          <TextBlock Style="{StaticResource Text.Hint}" Margin="2,8,0,0" TextWrapping="Wrap"
+                     Text="Bu kodu yalnızca BT yöneticinizden alın. Başkasının verdiği kod, bilgisayarınızı onun sunucusuna bağlar."/>
+        </StackPanel>
+        <TextBlock Text="{Binding ContinueHint}" Style="{StaticResource Text.Hint}" Margin="2,8,0,0" TextWrapping="Wrap"
+                   Visibility="{Binding ContinueHint, Converter={x:Static c:VisibleIf.Instance}}"/>
+        <Button Style="{StaticResource Button.Plain}" HorizontalAlignment="Left" Margin="0,10,0,0" Content="Kodunuz yok mu? Sunucu bilgilerini elle girin"
+                Command="{Binding ManualEntryCommand}"/>
+       </StackPanel>
+
+       <StackPanel Visibility="{Binding ManualEntry, Converter={x:Static c:VisibleIf.Instance}}">
         <TextBlock Text="Sunucu bilgileri" Style="{StaticResource Text.LargeTitle}" Margin="0,8,0,6"/>
-        <TextBlock Style="{StaticResource Text.BodyLarge}" Margin="0,0,0,16" Text="BT yöneticinizin verdiği sunucu adresini, portu ve sunucu kimliğini girin."/>
+        <TextBlock Style="{StaticResource Text.BodyLarge}" Margin="0,0,0,16" TextWrapping="Wrap" Text="BT yöneticinizin verdiği sunucu adresini, portu ve sunucu kimliğini girin."/>
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
@@ -111,6 +158,9 @@
                    Visibility="{Binding RelayPinError, Converter={x:Static c:VisibleIf.Instance}}"/>
         <TextBlock Style="{StaticResource Text.Hint}" Margin="2,10,0,0"
                    Text="Bu bilgileri yalnızca BT yöneticinizden alın. Başkasının verdiği bilgiler, bilgisayarınızı onun sunucusuna bağlar."/>
+        <Button Style="{StaticResource Button.Plain}" HorizontalAlignment="Left" Margin="0,8,0,0" Content="Bağlantı kodu ile girin"
+                Command="{Binding CodeEntryCommand}"/>
+       </StackPanel>
       </StackPanel>
 
       <!-- 3. Görünen ad (W-6: boş başlar) -->

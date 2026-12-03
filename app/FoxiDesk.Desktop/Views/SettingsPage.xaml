@@ -139,6 +139,28 @@
           </c:Callout>
 
           <StackPanel Visibility="{Binding IsRelay, Converter={x:Static c:VisibleIf.Instance}}">
+            <!-- S3-6 (8a): yeni bağlantı kodu -->
+            <TextBlock Text="Yeni bağlantı kodu" Style="{StaticResource Text.GroupLabel}" Margin="4,16,4,6"/>
+            <Border Style="{StaticResource Card}" Padding="16,14">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Text.Hint}" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Text="Sunucu değiştiyse BT yöneticinizin verdiği FOXI1: ile başlayan kodu yapıştırın."/>
+                <TextBox Style="{StaticResource TextBox.Mono}" Text="{Binding NewCodeText, UpdateSourceTrigger=PropertyChanged}" MaxLength="400"
+                         c:Field.Placeholder="FOXI1:…" c:Field.HasError="{Binding NewCodeError, Converter={x:Static c:NullToBool.Instance}}"
+                         AutomationProperties.Name="Yeni bağlantı kodu"/>
+                <TextBlock Text="{Binding NewCodeError}" Foreground="{DynamicResource Brush.DangerText}" FontSize="12" Margin="2,4,0,0" TextWrapping="Wrap"
+                           Visibility="{Binding NewCodeError, Converter={x:Static c:VisibleIf.Instance}}"/>
+                <StackPanel Visibility="{Binding NewCodeValid, Converter={x:Static c:VisibleIf.Instance}}" Margin="0,10,0,0">
+                  <c:Callout Kind="Success">
+                    <TextBlock Text="{Binding NewCodeSummary}" TextWrapping="Wrap"/>
+                  </c:Callout>
+                  <c:Callout Kind="Warning" Margin="0,8,0,0">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Kaydet'e basınca bu sunucuya geçilir; açık oturum kesilir. Bu kodu yalnızca BT yöneticinizden alın."/>
+                  </c:Callout>
+                </StackPanel>
+              </StackPanel>
+            </Border>
             <Button Style="{StaticResource Button.Plain}" HorizontalAlignment="Left" Margin="0,12,0,4" Command="{Binding ToggleAdvancedCommand}">
               <StackPanel Orientation="Horizontal">
                 <c:Icon Data="{StaticResource Icon.down}" Width="14" Height="14" Margin="0,0,4,0"/>
