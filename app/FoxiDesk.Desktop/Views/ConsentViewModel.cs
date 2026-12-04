@@ -18,6 +18,7 @@ public sealed class ConsentViewModel : ObservableObject
     private bool _allowControl;
     private bool _allowClipboard;
     private bool _allowFiles;
+    private bool _allowFileRead;
     private bool _allowUnattended;
     private bool _acceptEnabled;
     private double _armProgress;
@@ -82,6 +83,19 @@ public sealed class ConsentViewModel : ObservableObject
         }
     }
 
+    /// <summary>S5-2: platform göz atmayı destekliyorsa "Dosya alabilir" seçeneği gösterilir.</summary>
+    public bool OfferFileRead => Request.OfferFileRead;
+
+    /// <summary>S5-2: "Dosya alabilir" — karşı taraf dosyalara göz atıp indirebilir. Varsayılan KAPALI.</summary>
+    public bool AllowFileRead
+    {
+        get => _allowFileRead;
+        set
+        {
+            if (Set(ref _allowFileRead, value && OfferFileRead)) PermissionsChanged();
+        }
+    }
+
     /// <summary>S4-2: servis modunda "Bu cihaza katılımsız erişim izni ver" seçeneği gösterilir.</summary>
     public bool OfferUnattended => Request.OfferUnattendedAllowlist;
 
@@ -95,7 +109,7 @@ public sealed class ConsentViewModel : ObservableObject
     /// <summary>Düğme metni seçili izni söyler (U-8).</summary>
     public string AcceptLabel => AllowControl ? "Kabul et (kontrol dahil)" : "Kabul et (yalnızca izleme)";
 
-    public bool ViewOnly => !AllowControl && !AllowClipboard && !AllowFiles;
+    public bool ViewOnly => !AllowControl && !AllowClipboard && !AllowFiles && !AllowFileRead;
 
     public bool AcceptEnabled
     {
@@ -169,7 +183,7 @@ public sealed class ConsentViewModel : ObservableObject
         if (accepted && !AcceptEnabled) return; // 1,5 sn kuralı komut dışından da korunur
         _decided = true;
         var perms = accepted
-            ? new Permissions(View: true, Control: AllowControl, Clipboard: AllowClipboard, FileTransfer: AllowFiles)
+            ? new Permissions(View: true, Control: AllowControl, Clipboard: AllowClipboard, FileTransfer: AllowFiles, FileRead: AllowFileRead)
             : Permissions.None;
         Decided?.Invoke(new ConsentResult(accepted, perms, accepted && AllowUnattended), block);
     }

@@ -44,6 +44,40 @@ public sealed class DownloadsFileReceiverTests : IDisposable
     }
 
     [WindowsFact]
+    public void Folder_upload_writes_into_safe_subfolders_and_refuses_junctions()
+    {
+        var r = new DownloadsFileReceiver(_dir);
+        using (var sink = r.Begin("x.txt", ["Proje", "alt"], 1, Hash))
+        {
+            sink.Data.Write([7]);
+            Assert.Equal("x.txt", sink.Commit());
+        }
+        Assert.Equal([7], File.ReadAllBytes(Path.Combine(_dir, "Proje", "alt", "x.txt")));
+        Assert.Throws<IOException>(() => r.Begin("x.txt", [".."], 1, Hash));
+        // Junction: hedef klasörün dışına yazılmaz.
+        string outside = Directory.CreateDirectory(_dir + "-out").FullName;
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(_dir, "link"), outside);
+            Assert.Throws<IOException>(() => r.Begin("x.txt", ["link"], 1, Hash));
+        }
+        catch (UnauthorizedAccessException) { /* sembolik bağlantı yetkisi yok: atla */ }
+        catch (IOException) { /* sembolik bağlantı yetkisi yok: atla */ }
+        finally { Directory.Delete(outside, true); }
+    }
+
+    [WindowsFact]
+    public void File_roots_exclude_app_data_and_have_safe_ids()
+    {
+        var roots = new WindowsFileRoots();
+        var list = roots.GetRoots();
+        Assert.NotEmpty(list);
+        Assert.All(list, r => Assert.DoesNotContain(':', r.Id));
+        Assert.Equal(list.Count, list.Select(r => r.Id).Distinct().Count());
+        Assert.Contains(roots.ExcludedPaths, p => p.EndsWith(Brand.ProductName, StringComparison.Ordinal));
+    }
+
+    [WindowsFact]
     public void Existing_files_are_never_overwritten()
     {
         Directory.CreateDirectory(_dir);

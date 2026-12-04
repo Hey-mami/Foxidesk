@@ -163,6 +163,19 @@
               <TextBlock Text="Pano kapalı" Foreground="{DynamicResource Brush.Text3}"/>
             </Border>
           </WrapPanel>
+          <!-- S5-2: "Dosya alabilir" oturum sırasında açılıp kapatılabilir; süren aktarım durdurulabilir. -->
+          <CheckBox x:Name="FileReadToggle" Style="{StaticResource CheckBox.Default}" Margin="52,10,0,0" IsChecked="{Binding Session.FileRead, Mode=TwoWay}"
+                    Visibility="{Binding Session.FileReadSupported, Converter={x:Static c:VisibleIf.Instance}}">
+            <StackPanel>
+              <TextBlock Text="Dosyalarıma erişebilir"/>
+              <TextBlock Text="Açıkken bağlanan kişi dosyalarınıza göz atıp indirebilir." Style="{StaticResource Text.Hint}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </CheckBox>
+          <DockPanel Margin="52,8,0,0" Visibility="{Binding Session.IsTransferring, Converter={x:Static c:VisibleIf.Instance}}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" MinHeight="32" Padding="12,0" Content="Durdur"
+                    Command="{Binding Session.CancelTransferCommand}"/>
+            <TextBlock Text="{Binding Session.TransferText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+          </DockPanel>
           <Button Style="{StaticResource Button.Danger}" MinHeight="44" Margin="0,8,0,0" HorizontalAlignment="Left" Command="{Binding DisconnectCommand}">
             <StackPanel Orientation="Horizontal">
               <c:Icon Data="{StaticResource Icon.power}" Width="16" Height="16" StrokeThickness="2" Foreground="{DynamicResource Brush.OnDanger}" Margin="0,0,8,0"/>
