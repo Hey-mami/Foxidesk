@@ -244,3 +244,77 @@ public sealed class LanDiscovery : IAsyncDisposable
     public void Refresh();                    // sorgu yayınla
 }
 ```
+
+
+## S5-3: oturum araçları (protocol.md §4.4)
+
+```csharp
+// FoxiDesk.Core.Platform — host platformu uygular (Windows: FoxiDesk.Windows.Tools.WindowsSessionTools)
+public sealed record RemoteSystemInfo(string Os, string MachineName, string? UserName, string Cpu, int Cores,
+    long RamTotalBytes, long RamFreeBytes, IReadOnlyList<RemoteDisk> Disks, IReadOnlyList<RemoteDisplay> Displays,
+    TimeSpan Uptime, IReadOnlyList<string> IpAddresses);           // seri no / kullanıcı listesi YOK
+public sealed record RemoteDisk(string Name, long TotalBytes, long FreeBytes);
+public sealed record RemoteDisplay(string Name, int Width, int Height, bool Primary);
+public enum QualityPreset { Balanced = 0, BestQuality = 1, Fastest = 2 }
+public interface IHostSessionTools
+{
+    RemoteSystemInfo GetSystemInfo(IReadOnlyList<MonitorInfo> displays);
+    string? GetMacAddress();
+    bool CanRestart { get; }
+    bool UnattendedRestartAllowed { get; }                          // katılımsız oturumda (sahip ayarı)
+    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct); // host kullanıcısına ayrı onay; varsayılan Hayır
+    void Restart();
+    bool CanLock { get; }
+    void LockWorkstation();
+}
+public interface IHostToolsUi                                        // arayüz (uygulama veya servis arayüz ajanı)
+{
+    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct);
+    void LockWorkstation();
+}
+public static class SystemInfoBasics { /* Collect, Uptime, TotalMemoryBytes, FixedDisks, Displays, LanIpv4Addresses, PrimaryMacAddress */ }
+
+// FoxiDesk.Core.Net
+public sealed class HostAgent { public IHostSessionTools? Tools { get; set; } /* RunAsync'ten önce */ }
+public sealed record HostToolsInfo(bool CanRestart, bool CanLock, bool SystemInfo, string? MacAddress);
+public sealed record QualityState(QualityPreset Preset, int Fps, int BitrateBps, int JpegQuality);
+public sealed record RestartResult(bool Ok, string? Reason);       // Reason: RestartReasons.*
+public static class RestartReasons { Rejected, Timeout, NoPermission, Unavailable, Busy, Error, ConnectionLost }
+public static class SessionToolReasons { Restart = "restart" }    // host CLOSE nedeni
+public sealed partial class ViewerSession
+{
+    public HostToolsInfo? HostTools { get; }                        // TOOLS_INFO gelmediyse null
+    public QualityState? HostQuality { get; }
+    public long BytesReceived { get; }                              // gelen çerçeve baytları (veri hızı göstergesi)
+    public bool RestartAccepted { get; }                            // RESTART_RESULT ok alındı
+    public event Action<HostToolsInfo>? HostToolsReceived;          // okuma iş parçacığından
+    public event Action<QualityState>? QualityStateReceived;
+    public Task<RemoteSystemInfo?> RequestSystemInfoAsync(TimeSpan timeout, CancellationToken ct); // null: yanıt yok
+    public ValueTask SetQualityAsync(QualityPreset preset);         // görüntü izni
+    public ValueTask LockAsync();                                   // kontrol izni
+    public Task<RestartResult> RequestRestartAsync(TimeSpan timeout, CancellationToken ct); // kontrol izni
+}
+public static class MacAddress { bool TryNormalize(string?, out string); bool TryParse(string?, out byte[]); string Format(ReadOnlySpan<byte>); }
+public static class WakeOnLan { byte[] BuildPacket(string mac); IReadOnlyList<IPAddress> BroadcastTargets(); Task<int> SendAsync(string mac, CancellationToken ct = default); }
+
+// FoxiDesk.Core.Service
+public sealed class UiAgentServices { public IHostToolsUi? Tools { get; init; } }
+public sealed class AgentToolsUi : IHostToolsUi { public static AgentToolsUi? For(AgentHub hub); } // arayüz ajanı yoksa null
+public sealed class UnattendedSettings { public bool AllowRestart { get; set; } }                 // varsayılan false
+
+// FoxiDesk.Core.Diagnostics — yerel oturum geçmişi (JSON Lines; yalnızca meta veri)
+public enum SessionDirection { Incoming, Outgoing }
+public sealed record SessionRecord(DateTimeOffset Start, DateTimeOffset End, SessionDirection Direction, string PeerId,
+    string PeerName, IReadOnlyList<string> Features, string EndReason) { public TimeSpan Duration { get; } }
+public static class SessionFeatures { /* view, control, clipboard, file, unattended, shortcuts, screenshot, sysinfo, quality, lock, restart, sas; Label, Normalize */ }
+public sealed class SessionHistoryStore
+{
+    public SessionHistoryStore(string path);
+    public static string DefaultPath { get; }                       // %LOCALAPPDATA%\<Ürün>\session-history.jsonl
+    public void Append(SessionRecord record);                       // > 1 MiB: en eski kayıtlar atılır
+    public IReadOnlyList<SessionRecord> ReadAll();                  // en yenisi başta; bozuk satır atlanır
+    public void Clear();
+    public static string ToCsv(IEnumerable<SessionRecord> records); // ';' ayraç, formül enjeksiyonu korumalı
+}
+public sealed class SessionHistoryRecorder { Use(string feature); SessionRecord? Finish(DateTimeOffset end, string reason); } // bir kez yazar
+```

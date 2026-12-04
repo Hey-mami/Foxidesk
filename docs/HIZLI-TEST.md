@@ -39,6 +39,18 @@ Aşağıda bilgisayarlara **A** (destek veren, bağlanan) ve **B** (destek alan,
 - B'de art arda 3 kez **Reddet**: 10 dakika boyunca yeni istekler otomatik reddedilir (bilerek; kaldırma düğmesi yok).
 - Ayarlar → Genel → Tema: **Açık / Koyu**.
 
+### Oturum araçları (S5-3)
+A'da bağlıyken araç çubuğundaki **çanta simgesi (Oturum araçları)**:
+1. **Kısayol gönder → Başlat menüsü (Win)**: B'de Başlat menüsü açılmalı. **Görev Yöneticisi (Ctrl+Shift+Esc)**: B'de Görev Yöneticisi açılmalı.
+2. **Sistem kısayollarını uzak bilgisayara gönder**'i işaretleyin, uzak ekrana tıklayıp klavyenizde **Win** tuşuna basın: Başlat menüsü A'da değil B'de açılmalı. Kapatınca A'da normal çalışmalı.
+3. **Ekran görüntüsü kaydet…** → bir klasör seçin → PNG dosyası B'nin ekranını göstermeli (B'ye bir şey gitmez).
+4. **Görüntü kalitesi → En hızlı**: görüntü biraz bulanıklaşmalı; kalite çipine tıklayınca "Veri hızı" düşmeli. **En iyi kalite** ile netleşmeli.
+5. **Sistem bilgisi…**: B'nin Windows sürümü, işlemci, bellek, diskler görünmeli; **Kopyala** → Not Defteri'ne yapıştırın.
+6. **Bilgisayarı yeniden başlat…** → Evet: B'de "… bu bilgisayarı yeniden başlatmak istiyor" penceresi çıkar. Önce **Hayır** deyin → A'da "Karşı taraf kabul etmedi". Tekrar isteyip **Yeniden başlat** deyin → B yeniden başlar, A'da "Yeniden başlatılıyor, bekleniyor…" yazar; B açılıp FoxiDesk çalışınca A kendiliğinden bağlanır (B'de yine onay istenir).
+7. **Bilgisayarı kilitle (Win+L)**: B kilit ekranına geçmeli.
+8. A'da sol menüde **Oturum geçmişi**: az önceki oturumlar (tarih, süre, kullanılanlar) listelenmeli; **CSV olarak kaydet…** dosyası Excel'de açılmalı. B'de de "Bu bilgisayara bağlandı" satırı olmalı.
+9. B'yi kapatın (Wake-on-LAN BIOS'ta açıksa), A'da **Cihazlar → ⋯ → Uyandır**: B açılmalı. ("Uyandır" yalnızca B ile en az bir kez bağlandıktan sonra görünür.)
+
 ## Sorun giderme
 
 | Sorun | Çözüm |

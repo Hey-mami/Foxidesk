@@ -1,6 +1,12 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Eklendi (S5-3: oturum araçları)
+- Viewer araç çubuğunda **Oturum araçları**: kısayol gönder (Ctrl+Alt+Del, Win, Alt+Tab, Ctrl+Esc, Ctrl+Shift+Esc, Win+L kilitle, Win+R, Win+E, Win+D, PrtSc), "Sistem kısayollarını uzak bilgisayara gönder" (varsayılan kapalı; WH_KEYBOARD_LL yalnızca pencere öndeyken), ekran görüntüsünü PNG kaydet (yalnızca yerel), görüntü kalitesi (En iyi kalite / Dengeli / En hızlı → AIMD sınırları; kalite panelinde veri hızı), uzak sistem bilgisi (kopyala; seri no ve kullanıcı listesi yok), uzaktan yeniden başlatma (host'ta ayrı onay, katılımsızda yalnızca sahip izniyle, denetim kaydı; viewer "Yeniden başlatılıyor, bekleniyor…" gösterip kendiliğinden yeniden bağlanır). Protokol 0x70–0x77 (protocol.md §4.4).
+- **Oturum geçmişi** sayfası (iki tarafta yerel JSON Lines, yalnızca meta veri; CSV dışa aktarma formül enjeksiyonuna karşı korumalı).
+- Cihazlar › ⋯ › **Uyandır** (Wake-on-LAN; MAC host'un oturumda bildirdiğinden kaydedilir).
+### Düzeltildi (S5-3)
+- Servis modunda onay paneli iptal edildiğinde `ConsentCancel` bazen ajana gitmiyordu (panel açık kalıyordu): iptal bildirimi artık `catch` içinde gönderilir.
 ### Güvenlik (S4-4)
 - Servis modunda en az yetki: SYSTEM'de çalışan WPF oturum ajanı (`FoxiDesk.exe --session-agent`) kaldırıldı ve ikiye
   ayrıldı — **yakalama ajanı** `FoxiDesk.Service.exe --session-capture` (SYSTEM, arayüzsüz, WPF'e başvurmaz; yalnızca

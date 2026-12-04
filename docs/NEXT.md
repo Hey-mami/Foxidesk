@@ -60,3 +60,10 @@
 - Win / Alt+Tab viewer makinesinde kalır.
 - B-1: ilk bağlantıda ele geçirilmiş relay'e karşı 6 haneli kod yetersiz → müşteriye çıkmadan önce Faz 6.
 - Exe imzasız (SmartScreen uyarısı) → Faz 8.
+
+## Oturum araçları (S5-3, dal `faz/ci-s5-3`)
+- Viewer "Oturum araçları" menüsü, uzaktan yeniden başlatma + otomatik yeniden bağlanma, sistem bilgisi, kalite profili, oturum geçmişi, Wake-on-LAN. Test adımları: `docs/HIZLI-TEST.md` › Oturum araçları.
+- Gerçek makinede bakılacaklar: klavye kancasıyla Alt+Tab/Win sırası (özellikle metin klavye modunda), yeniden başlatmadan sonra
+  servis modunda katılımsız otomatik bağlanma, Wake-on-LAN (BIOS/ağ kartı ayarına bağlı; CI'da sınanamaz).
+- Açık: host tarafı geçmişte yalnızca verilen izinler "kullanılan" sayılıyor (gerçek kullanım viewer kaydında); S5-4 çoklu viewer'da
+  yeniden başlatma onayı host başına tek pencere (ikinci istek reddedilir).

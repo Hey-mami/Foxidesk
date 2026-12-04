@@ -126,6 +126,15 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x46 | FILE_ACK | H→V | JSON `{"id":..,"offset":<u64>}` — host'un o ana kadar aldığı bayt (akış denetimi) |
 | 0x50 | SAS_REQ | V→H | boş — Ctrl+Alt+Del (S4-2). Yalnızca host HELLO'da `caps.sas=true` dediyse ve `perms.control=true` ise; aksi hâlde host **yok sayar**. Host saniyede en fazla bir SAS işler |
 | 0x51 | UNATTENDED_AUTH | V→H | JSON `{"password":"..."}` (1–256 karakter) — katılımsız erişim (S4-2). Yalnızca viewer HELLO'da `caps.unattended=true` dediyse, HELLO'dan sonra **bir kez**; aksi protokol ihlali |
+| 0x70 | TOOLS_INFO | H→V | JSON `{"restart":bool,"lock":bool,"sysinfo":bool,"mac":"AA-BB-CC-DD-EE-FF"}` — S5-3, onaydan hemen sonra bir kez (bkz. §4.4) |
+| 0x71 | SYSINFO_REQ | V→H | boş — sistem özeti iste (§4.4) |
+| 0x72 | SYSINFO | H→V | JSON sistem özeti (§4.4) |
+| 0x73 | QUALITY_PREF | V→H | JSON `{"preset":"quality"}` — `quality` / `balanced` / `speed` (§4.4) |
+| 0x74 | QUALITY_STATE | H→V | JSON `{"preset":..,"fps":..,"bitrate":..,"jpeg":..}` (bilgi) |
+| 0x75 | RESTART_REQ | V→H | boş — uzaktan yeniden başlatma isteği (§4.4) |
+| 0x76 | RESTART_RESULT | H→V | JSON `{"ok":bool,"reason":"rejected"}` — neden: rejected, timeout, no_permission, unavailable, busy, error |
+| 0x77 | LOCK_REQ | V→H | boş — uzak oturumu kilitle (Win+L karşılığı) |
+| 0x78–0x7C | (ayrılmış) | — | S5-3 oturum araçlarına ayrılmış; onaydan sonra gelirse yok sayılır |
 | 0x7D | PONG | ↔ | `u64` (PING'deki değer) |
 | 0x7E | PING | ↔ | `u64` gönderenin zaman damgası (ms) |
 | 0x7F | CLOSE | ↔ | JSON `{"reason":"user"}` |
@@ -201,6 +210,48 @@ V: FILE_DONE(id) →
 - **Öncelik:** FILE_CHUNK düşük önceliklidir: viewer, bekleyen başka bir çerçeve (girdi, ACK, PING) varsa önce onu yazar. Ekran karoları ters yönde akar; pencere 1 MiB ile sınırlı olduğu için TILES ACK gecikmesi de sınırlıdır.
 - **Bitiş:** FILE_DONE'da host SHA-256'yı karşılaştırır: eşitse dosyayı kalıcı adına taşır (`ok=true`), değilse kısmi dosyayı siler (`hash_mismatch`). FILE_CANCEL (V→H) → host kısmi dosyayı siler ve `FILE_RESULT cancelled` döner. H→V FILE_CANCEL viewer'da aktarımı `cancelled` ile bitirir. Bağlantı koparsa host kısmi dosyayı siler. Disk hatası → `io`; platform dosya kabul etmiyorsa → `rejected`.
 - Viewer v1'de FILE_OFFER/CHUNK/DONE almaz (protokol ihlali); host FILE_ACCEPT/ACK/RESULT almaz.
+
+### 4.4 Oturum araçları (S5-3, 0x70–0x7C)
+
+```
+                      ← H: CONSENT accepted=true
+                      ← H: TOOLS_INFO {restart, lock, sysinfo, mac}      (host araç sağlıyorsa; bir kez)
+V: SYSINFO_REQ →      ← H: SYSINFO {...}
+V: QUALITY_PREF →     ← H: QUALITY_STATE {preset, fps, bitrate, jpeg}
+V: LOCK_REQ →         (host kullanıcı oturumunu kilitler)
+V: RESTART_REQ →      (host kullanıcısına ayrı onay penceresi; varsayılan "Hayır", ≤ 60 sn)
+                      ← H: RESTART_RESULT {ok:true}  → ~0,5 sn sonra yeniden başlatma, ← H: CLOSE {"reason":"restart"}
+                   ya ← H: RESTART_RESULT {ok:false, reason}
+```
+- **Ne zaman:** yalnızca onaylı oturumda. Host, CONSENT'ten önce gelen araç isteklerini **yok sayar**; viewer CONSENT'ten önce
+  araç mesajı alırsa protokol ihlali sayar. Yanlış yönde gelen bilinen tip (ör. viewer → host SYSINFO) → protokol ihlali.
+  Aralıktaki bilinmeyen kodlar (0x78–0x7C) yok sayılır (ileri uyumluluk). TOOLS_INFO hiç gelmezse (eski/araçsız host)
+  viewer araçları pasif gösterir.
+- **TOOLS_INFO:** `restart` = kontrol izni + platform destekliyor + (katılımsız oturumda) makine sahibi izin verdi;
+  `lock` = kontrol izni + platform kilitleyebiliyor; `sysinfo` her zaman true; `mac` isteğe bağlı (yalnızca Wake-on-LAN için
+  viewer'ın "son bağlantılar" kaydına yazılır; geçersiz/çoklu yayın/sıfır MAC atılır).
+- **SYSINFO:** `{"os","machine","user","cpu","cores","ramTotal","ramFree","disks":[{"name","total","free"}],
+  "displays":[{"name","w","h","primary"}],"uptime"(sn),"ips":["192.168.1.20"]}`. Metinler ≤ 128 karakter ve temizlenir
+  (denetim/bidi karakteri yok); disk ≤ 26, ekran ≤ 16, IP ≤ 16 (aşarsa protokol ihlali); negatif sayılar 0 sayılır.
+  `user` yalnızca oturum açmış kullanıcının adıdır — **seri numarası, ürün anahtarı, kullanıcı listesi, donanım kimliği
+  gönderilmez**. Host en fazla 2 sn'de bir toplar (sıkça istek yok sayılır); her gönderim denetim kaydına `sysinfo` yazılır.
+- **QUALITY_PREF:** `quality` (En iyi kalite), `balanced` (Dengeli, varsayılan), `speed` (En hızlı); bilinmeyen değer =
+  `balanced`. Görüntü izni gerekir. Host uyarlanabilir kalitenin (§4.3) sınırlarını değiştirir: `quality` → JPEG 70..90,
+  en düşük bit hızı = üst sınırın ¼'ü; `speed` → JPEG ≤ 55, bit hızı ≤ 4 Mbit/sn (≥ 0,5), fps ≤ 20; `balanced` → §4.3
+  varsayılanları. QUALITY_STATE yalnızca bilgi içindir (viewer FPS'i ve gelen veri hızını kendisi ölçer).
+- **LOCK_REQ:** kontrol izni gerekir; host saniyede en fazla 1 işler; denetim kaydı `lock`. Servis modunda kilitleme
+  kullanıcının arayüz ajanında yapılır.
+- **RESTART_REQ:** kontrol izni gerekir. Onaylı oturumda host kullanıcısı **ayrı** bir pencerede onaylamalıdır
+  (bağlantı onayı yeterli değildir; varsayılan ve × = Hayır, 55 sn'de kendiliğinden Hayır; aynı anda tek pencere — birden
+  çok viewer olsa da kullanıcıya bir kez sorulur, ikinci istek `busy`/`rejected`). Katılımsız oturumda pencere açılmaz;
+  yalnızca makine sahibi Katılımsız erişim yönetiminde "uzaktan yeniden başlatmaya izin ver"i açtıysa kabul edilir
+  (varsayılan kapalı, aksi `no_permission`). Onay verecek arayüz yoksa `unavailable`. Denetim kaydı:
+  `restart_request`, `restart` (ayrıntı `confirmed`/`unattended`) veya `restart_denied` (ayrıntı = neden). Oturum başına
+  aynı anda bir istek (`busy`). Onay okuma döngüsünü bekletmez (PING sürer).
+- **Yeniden bağlanma (viewer):** `ok:true` alındıktan sonra oturum kapanınca viewer "Yeniden başlatılıyor, bekleniyor…"
+  gösterir; 15 sn sonra başlayıp 5 sn arayla en fazla 10 dk aynı bağlantı isteğiyle (aynı hedef, aynı kimlik doğrulama)
+  yeniden dener. Yeni oturum her zamanki gibi onay (veya katılımsız parola + izin listesi) ister. Host anahtarı
+  değişmişse otomatik deneme durur.
 
 ## 5. Yerel ağ modu (sunucusuz)
 
