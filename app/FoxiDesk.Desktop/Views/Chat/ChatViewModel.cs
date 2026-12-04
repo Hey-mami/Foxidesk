@@ -31,7 +31,7 @@ public static class ChatTexts
     public const string TooLong = "Mesaj çok uzun (en fazla 4000 karakter).";
     public const string RateLimited = "Çok hızlı gönderiyorsunuz. Birkaç saniye bekleyin.";
     public const string NotSent = "Mesaj gönderilemedi: bağlantı yok.";
-    public const string NotSupported = "Karşı taraftaki FoxiDesk sohbeti desteklemiyor.";
+    public const string NotSupported = "Karşı taraftaki uygulama sohbeti desteklemiyor (eski sürüm olabilir).";
     public const string NotConnected = "Sohbet için bağlı olmalısınız.";
     public const string Ended = "Bağlantı bitti. Mesajlar yalnızca bu pencere açıkken saklanır.";
     public const string Started = "Bağlantı kuruldu.";
