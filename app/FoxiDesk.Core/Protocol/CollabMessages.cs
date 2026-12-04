@@ -14,28 +14,60 @@ internal static class CollabMessages
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     // ── CHAT ─────────────────────────────────────────────────────────────────
-    /// <summary>Temizlenmiş metni kodlar. Boş veya sınırı aşan metin <see cref="ArgumentOutOfRangeException"/>.</summary>
-    public static byte[] EncodeChat(string text)
+    // u8 n, n bayt gönderen adı (UTF-8, 0 = ad yok, n ≤ 192), kalan: mesaj metni (UTF-8, 1..12000 bayt, ≤ 4000 karakter)
+    /// <summary>Gönderen adı alanının bayt sınırı (64 karakter × en fazla 3 bayt).</summary>
+    public const int MaxChatNameBytes = 192;
+
+    /// <summary>Temizlenmiş metni (ve isteğe bağlı gönderen adını) kodlar. Boş veya sınırı aşan metin <see cref="ArgumentOutOfRangeException"/>.</summary>
+    public static byte[] EncodeChat(string text, string? from = null)
     {
         if (string.IsNullOrEmpty(text) || text.Length > ProtocolLimits.MaxChatChars)
             throw new ArgumentOutOfRangeException(nameof(text), "Sohbet metni uzunluğu geçersiz.");
-        var b = StrictUtf8.GetBytes(text);
-        if (b.Length > ProtocolLimits.MaxChatBytes)
+        var t = StrictUtf8.GetBytes(text);
+        if (t.Length > ProtocolLimits.MaxChatBytes)
             throw new ArgumentOutOfRangeException(nameof(text), "Sohbet metni çok büyük.");
+        byte[] n = [];
+        if (!string.IsNullOrEmpty(from))
+        {
+            if (from.Length > ProtocolLimits.MaxNameChars)
+                throw new ArgumentOutOfRangeException(nameof(from), "Gönderen adı çok uzun.");
+            n = StrictUtf8.GetBytes(from);
+            if (n.Length > MaxChatNameBytes)
+                throw new ArgumentOutOfRangeException(nameof(from), "Gönderen adı çok büyük.");
+        }
+        var b = new byte[1 + n.Length + t.Length];
+        b[0] = (byte)n.Length;
+        n.CopyTo(b, 1);
+        t.CopyTo(b, 1 + n.Length);
         return b;
     }
 
-    /// <summary>Ham metni döner (henüz temizlenmemiş; çağıran <see cref="ChatText.Sanitize"/> uygular).</summary>
-    public static string DecodeChat(ReadOnlySpan<byte> p)
+    /// <summary>
+    /// Ham metni ve gönderen adını döner (henüz temizlenmemiş; çağıran <see cref="ChatText.Sanitize"/> ve
+    /// <see cref="TextSanitizer.DisplayName"/> uygular). Ad yoksa <c>null</c>.
+    /// </summary>
+    public static (string Text, string? From) DecodeChat(ReadOnlySpan<byte> p)
     {
-        if (p.Length > ProtocolLimits.MaxChatBytes)
+        if (p.Length < 2)
+            throw new ProtocolException("CHAT çok kısa.");
+        int n = p[0];
+        if (n > MaxChatNameBytes || p.Length < 1 + n + 1)
+            throw new ProtocolException("CHAT gönderen adı geçersiz.");
+        var body = p[(1 + n)..];
+        if (body.Length > ProtocolLimits.MaxChatBytes)
             throw new ProtocolException("CHAT çok büyük.");
-        string s;
-        try { s = StrictUtf8.GetString(p); }
+        string? from = null;
+        string text;
+        try
+        {
+            if (n > 0)
+                from = StrictUtf8.GetString(p.Slice(1, n));
+            text = StrictUtf8.GetString(body);
+        }
         catch (DecoderFallbackException) { throw new ProtocolException("CHAT geçersiz UTF-8."); }
-        if (s.Length > ProtocolLimits.MaxChatChars)
+        if (text.Length > ProtocolLimits.MaxChatChars || from?.Length > ProtocolLimits.MaxNameChars)
             throw new ProtocolException("CHAT çok uzun.");
-        return s;
+        return (text, from);
     }
 
     // ── ANNOTATE_STATE ───────────────────────────────────────────────────────

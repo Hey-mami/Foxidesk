@@ -46,13 +46,27 @@ public sealed partial class HostAgent
     public event Action<SessionInfo, AnnotationEvent>? AnnotationReceived;
 
     /// <summary>
-    /// Süren (onaylı) oturuma sohbet mesajı gönderir. Oturum yoksa veya viewer sohbeti desteklemiyorsa
+    /// Süren (onaylı) oturum(lar)a sohbet mesajı gönderir; <paramref name="senderName"/> viewer'da gösterilen gönderen
+    /// adıdır (isteğe bağlı, temizlenir). Oturum yoksa veya viewer sohbeti desteklemiyorsa
     /// <see cref="ChatSendStatus.Unavailable"/>. İstisna fırlatmaz.
     /// </summary>
-    public ValueTask<ChatSendStatus> SendChatAsync(string text)
+    public ValueTask<ChatSendStatus> SendChatAsync(string text, string? senderName = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return ActiveSession() is { } s ? s.SendChatAsync(text) : ValueTask.FromResult(ChatSendStatus.Unavailable);
+        return ActiveSession() is { } s ? s.SendChatAsync(text, senderName) : ValueTask.FromResult(ChatSendStatus.Unavailable);
+    }
+
+    /// <summary>
+    /// Yalnızca <paramref name="sessionId"/> oturumuna (<see cref="SessionInfo.SessionId"/>) sohbet mesajı gönderir.
+    /// Oturum yoksa/bittiyse <see cref="ChatSendStatus.Unavailable"/>. Sohbet ve çizim durumu oturum başınadır.
+    /// </summary>
+    public ValueTask<ChatSendStatus> SendChatAsync(string sessionId, string text, string? senderName)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        ArgumentNullException.ThrowIfNull(text);
+        return ActiveSession() is { } s && s.SessionId == sessionId
+            ? s.SendChatAsync(text, senderName)
+            : ValueTask.FromResult(ChatSendStatus.Unavailable);
     }
 
     private HostSession? ActiveSession()

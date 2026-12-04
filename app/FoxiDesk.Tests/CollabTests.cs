@@ -50,12 +50,21 @@ public sealed class CollabProtocolTests
     [Fact]
     public void Chat_round_trips_and_rejects_bad_payloads()
     {
-        Assert.Equal("Selam 👋 ş", CollabMessages.DecodeChat(CollabMessages.EncodeChat("Selam 👋 ş")));
-        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat(new byte[] { 0xC3, 0x28 })); // geçersiz UTF-8
-        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat(new byte[ProtocolLimits.MaxChatBytes + 1]));
-        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat(Encoding.UTF8.GetBytes(new string('a', 4001))));
-        Assert.Equal(4000, CollabMessages.DecodeChat(Encoding.UTF8.GetBytes(new string('ş', 4000))).Length); // 8000 bayt
+        Assert.Equal(("Selam 👋 ş", (string?)null), CollabMessages.DecodeChat(CollabMessages.EncodeChat("Selam 👋 ş")));
+        Assert.Equal(("hi", (string?)"Ayşe"), CollabMessages.DecodeChat(CollabMessages.EncodeChat("hi", "Ayşe")));
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat([0, 0xC3, 0x28])); // geçersiz UTF-8
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat([2, 0xC3, 0x28, 0x41])); // ad geçersiz UTF-8
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat([0])); // metin yok
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat([5, 0x41, 0x41])); // ad taşar
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat([200, .. new byte[201]])); // ad > 192 bayt
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat(new byte[ProtocolLimits.MaxChatBytes + 2]));
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat([0, .. Encoding.UTF8.GetBytes(new string('a', 4001))]));
+        Assert.Throws<ProtocolException>(() => CollabMessages.DecodeChat([65, .. Encoding.UTF8.GetBytes(new string('n', 65)), 0x41]));
+        Assert.Equal(4000, CollabMessages.DecodeChat([0, .. Encoding.UTF8.GetBytes(new string('ş', 4000))]).Text.Length); // 8000 bayt
         Assert.Throws<ArgumentOutOfRangeException>(() => CollabMessages.EncodeChat(""));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CollabMessages.EncodeChat("a", new string('n', 65)));
+        Assert.Null(ChatText.SenderName("  \u200B "));
+        Assert.Equal("Teknisyen Ali", ChatText.SenderName(" Teknisyen\nAli\u202E "));
         Assert.Throws<ArgumentOutOfRangeException>(() => CollabMessages.EncodeChat(new string('a', 4001)));
     }
 
@@ -262,11 +271,21 @@ public sealed class CollabEndToEndTests
         Assert.True(hostChat.TryDequeue(out var got));
         Assert.Equal("Merhaba yardım\nlütfen", got.Item2.Text);
         Assert.Equal("Ali", got.Item1.PeerName);
+        Assert.Equal("Ali", got.Item2.Sender); // gönderen her zaman onaylı oturumun adı
+
+        // Belirli oturuma, gönderen adıyla (çoklu viewer hazırlığı).
+        Assert.Equal(ChatSendStatus.Unavailable, await h.Agent.SendChatAsync("yok-boyle-oturum", "x", null));
+        Assert.Equal(ChatSendStatus.Sent, await h.Agent.SendChatAsync(got.Item1.SessionId, "Bir dakika", "Ayşe\u202E"));
+        await Wait.UntilAsync(() => !viewerChat.IsEmpty, "viewer chat (named)");
+        Assert.True(viewerChat.TryDequeue(out var named));
+        Assert.Equal("Bir dakika", named.Text);
+        Assert.Equal("Ayşe", named.Sender);
 
         Assert.Equal(ChatSendStatus.Sent, await h.Agent.SendChatAsync("  Tamam, bakıyorum  "));
         await Wait.UntilAsync(() => !viewerChat.IsEmpty, "viewer chat");
         Assert.True(viewerChat.TryDequeue(out var back));
         Assert.Equal("Tamam, bakıyorum", back.Text);
+        Assert.Null(back.Sender);
 
         Assert.Equal(ChatSendStatus.Empty, await v.SendChatAsync(" \u200B "));
         Assert.Equal(ChatSendStatus.TooLong, await v.SendChatAsync(new string('x', 4001)));
@@ -416,10 +435,10 @@ public sealed class CollabEndToEndTests
         switch (kind)
         {
             case "chat_utf8":
-                await v.SendRawAsync(MessageType.Chat, [0xFF, 0xFE]);
+                await v.SendRawAsync(MessageType.Chat, [0, 0xFF, 0xFE]);
                 break;
             case "chat_long":
-                await v.SendRawAsync(MessageType.Chat, Encoding.UTF8.GetBytes(new string('a', 4001)));
+                await v.SendRawAsync(MessageType.Chat, [0, .. Encoding.UTF8.GetBytes(new string('a', 4001))]);
                 break;
             case "annotate_short":
                 await v.SendRawAsync(MessageType.Annotate, [0x01, 0x00]);

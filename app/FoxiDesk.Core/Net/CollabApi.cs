@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Protocol;
 
 namespace FoxiDesk.Core.Net;
 
@@ -11,7 +12,15 @@ namespace FoxiDesk.Core.Net;
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>Karşı taraftan gelen sohbet mesajı. <see cref="Text"/> <see cref="ChatText.Sanitize"/>'dan geçmiştir (düz metin).</summary>
-public sealed record ChatMessage(string Text, DateTimeOffset At);
+public sealed record ChatMessage(string Text, DateTimeOffset At)
+{
+    /// <summary>
+    /// Gönderenin görünen adı (temizlenmiş, en fazla 64 karakter) veya <c>null</c>. Host tarafında her zaman oturumun
+    /// <see cref="SessionInfo.PeerName"/>'idir (viewer'ın yazdığı ad kullanılmaz); viewer tarafında host'un isteğe bağlı
+    /// gönderdiği addır (çoklu viewer'da kimin yazdığını ayırmak için). Kimlik kanıtı DEĞİLDİR.
+    /// </summary>
+    public string? Sender { get; init; }
+}
 
 /// <summary>Sohbet gönderiminin sonucu.</summary>
 public enum ChatSendStatus
@@ -39,6 +48,19 @@ public static class ChatText
 
     /// <summary>Bir harfin üstüne en fazla bu kadar birleşen işaret ("Zalgo" metnine karşı).</summary>
     private const int MaxConsecutiveMarks = 3;
+
+    /// <summary>
+    /// Gönderen adını temizler (tek satır, en fazla 64 karakter; bkz. görünen ad kuralları). Boş/yalnızca görünmez
+    /// karakterden oluşan ad için <c>null</c>.
+    /// </summary>
+    public static string? SenderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        // Satır sonları/sekmeler kelimeleri yapıştırmasın: önce boşluğa çevrilir.
+        string clean = TextSanitizer.DisplayName(name.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' '));
+        return clean is "" or "?" && name.Trim() != "?" ? null : clean;
+    }
 
     /// <summary>
     /// Karşı taraf düşmandır: satır sonları <c>\n</c>'e çevrilir, sekme boşluk olur; denetim, biçim (ör. U+202E sağdan sola

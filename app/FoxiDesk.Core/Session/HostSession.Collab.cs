@@ -32,6 +32,9 @@ internal sealed partial class HostSession
 
     public Action<SessionInfo, AnnotationEvent>? AnnotationIn { get; init; }
 
+    /// <summary>Onaylı oturumun kimliği (<see cref="SessionInfo.SessionId"/>); onaydan önce null.</summary>
+    internal string? SessionId => _sessionInfo?.SessionId;
+
     private bool AnnotationActive => AnnotationSupported && _viewerAnnotate && AnnotationAllowed?.Invoke() == true;
 
     /// <summary>HELLO'dan sonra (okuma döngüsü başlamadan): viewer yetenekleri.</summary>
@@ -78,8 +81,8 @@ internal sealed partial class HostSession
         }
     }
 
-    /// <summary>Host kullanıcısının sohbet mesajı. İstisna fırlatmaz.</summary>
-    internal async ValueTask<ChatSendStatus> SendChatAsync(string text)
+    /// <summary>Host tarafının sohbet mesajı (isteğe bağlı gönderen adıyla). İstisna fırlatmaz.</summary>
+    internal async ValueTask<ChatSendStatus> SendChatAsync(string text, string? senderName = null)
     {
         if (!ChatEnabled || !_viewerChat || _closing || _sessionInfo is null || _perms is null)
             return ChatSendStatus.Unavailable;
@@ -90,7 +93,7 @@ internal sealed partial class HostSession
             return ChatSendStatus.RateLimited;
         try
         {
-            await _conn.SendAsync(MessageType.Chat, CollabMessages.EncodeChat(clean)).ConfigureAwait(false);
+            await _conn.SendAsync(MessageType.Chat, CollabMessages.EncodeChat(clean, ChatText.SenderName(senderName))).ConfigureAwait(false);
             return ChatSendStatus.Sent;
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
@@ -107,7 +110,8 @@ internal sealed partial class HostSession
         {
             case MessageType.Chat:
             {
-                string raw = CollabMessages.DecodeChat(f.Payload);
+                // Viewer'ın yazdığı ad yok sayılır: gönderen her zaman oturumun (onayda gösterilen) PeerName'idir.
+                string raw = CollabMessages.DecodeChat(f.Payload).Text;
                 if (!ChatEnabled || info is null || _perms is null)
                     return; // onaydan önce veya sohbet kapalı: yok sayılır
                 string text = ChatText.Sanitize(raw);
@@ -119,7 +123,7 @@ internal sealed partial class HostSession
                         CoreLog.Warn("chat rate limit exceeded by viewer; messages dropped");
                     return;
                 }
-                CoreLog.Raise(ChatIn, info, new ChatMessage(text, DateTimeOffset.Now), nameof(ChatIn));
+                CoreLog.Raise(ChatIn, info, new ChatMessage(text, DateTimeOffset.Now) { Sender = info.PeerName }, nameof(ChatIn));
                 break;
             }
             case MessageType.Annotate:

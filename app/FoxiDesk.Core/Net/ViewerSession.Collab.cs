@@ -78,7 +78,7 @@ public sealed partial class ViewerSession
         {
             case MessageType.Chat:
             {
-                string raw = CollabMessages.DecodeChat(f.Payload);
+                var (raw, from) = CollabMessages.DecodeChat(f.Payload);
                 string text = ChatText.Sanitize(raw);
                 if (text.Length == 0)
                     return;
@@ -88,7 +88,7 @@ public sealed partial class ViewerSession
                         CoreLog.Warn("chat rate limit exceeded by host; messages dropped");
                     return;
                 }
-                CoreLog.Raise(ChatReceived, new ChatMessage(text, DateTimeOffset.Now), nameof(ChatReceived));
+                CoreLog.Raise(ChatReceived, new ChatMessage(text, DateTimeOffset.Now) { Sender = ChatText.SenderName(from) }, nameof(ChatReceived));
                 break;
             }
             case MessageType.AnnotateState:
