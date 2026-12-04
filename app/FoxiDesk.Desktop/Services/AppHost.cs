@@ -21,7 +21,7 @@ namespace FoxiDesk.Desktop.Services;
 /// açılışta <see cref="HostAgent"/> (yerel ağ veya relay) + <see cref="LanDiscovery"/>, durum metinleri, oturum bantları ve
 /// bildirim alanı, viewer açma (<see cref="ViewerRequest"/>), ayarlar, güncelleme bildirimi, kapatma.
 /// </summary>
-public sealed class AppHost : IMainActions, IDisposable
+public sealed partial class AppHost : IMainActions, IDisposable
 {
     private sealed record HostRuntime(HostAgent Agent, WindowsHostPlatform Platform, CancellationTokenSource Cts, Task Run, LanDiscovery? Discovery);
 
@@ -72,6 +72,7 @@ public sealed class AppHost : IMainActions, IDisposable
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => OnSecond();
         _vm.Actions = this;
+        InitTools(); // S5-3
         _vm.LeavingDirtySettings = OnLeavingDirtySettings;
         _vm.PropertyChanged += (_, e) =>
         {
@@ -462,6 +463,12 @@ public sealed class AppHost : IMainActions, IDisposable
 
     private void OnSessionStarted(SessionInfo info)
     {
+        _hostHistory.Started(info); // S5-3
+        ShowSessionUi(info);
+    }
+
+    private void ShowSessionUi(SessionInfo info)
+    {
         CloseSessionUi();
         var session = new SessionViewModel(info);
         _vm.Session = session;
@@ -478,6 +485,7 @@ public sealed class AppHost : IMainActions, IDisposable
     {
         CloseSessionUi();
         AppLog.Info($"Host oturumu bitti ({reason}).");
+        _hostHistory.Ended(null, reason); // S5-3
         UpdateHostState();
     }
 
@@ -771,7 +779,9 @@ public sealed class AppHost : IMainActions, IDisposable
                 IsLan = lan,
                 KeyboardMode = _settings.KeyboardMode == KeyboardMode.Text ? ViewerKeyboardMode.Text : ViewerKeyboardMode.Physical,
                 Icon = AppIcons.Window,
+                History = SessionHistoryStores.Default, // S5-3
             };
+            w.HostMacReceived += (peerId, mac) => OnHostMac(peerId, lan, mac); // S5-3: Wake-on-LAN
             // Onay alınınca cihaz "Cihazlar" listesine yazılır (WinForms ViewerForm.Connected ile aynı an).
             w.Connected += (peerId, peerName) =>
             {

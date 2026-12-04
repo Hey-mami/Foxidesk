@@ -44,7 +44,7 @@ public static class SessionUiMode
         }
 
         int session = Process.GetCurrentProcess().SessionId;
-        var indicator = new BannerIndicator(app.Dispatcher);
+        var indicator = new BannerIndicator(app.Dispatcher, new HostSessionHistory(SessionHistoryStores.Default)); // S5-3: geçmiş
         using var clipboard = new WinClipboard();
         var services = new UiAgentServices
         {
@@ -79,7 +79,7 @@ public static class SessionUiMode
     }
 
     /// <summary>Bant: servis "oturum başladı" deyince her monitörde gösterilir; "Bağlantıyı kes" servise iletilir.</summary>
-    private sealed class BannerIndicator(Dispatcher ui) : ISessionIndicator, IDisposable
+    private sealed class BannerIndicator(Dispatcher ui, HostSessionHistory history) : ISessionIndicator, IDisposable
     {
         private SessionBanners? _banners;
         private TrayIcon? _tray;
@@ -87,6 +87,12 @@ public static class SessionUiMode
         public event Action? DisconnectRequested;
 
         public void Show(SessionInfo session) => ui.BeginInvoke(() =>
+        {
+            history.Started(session);
+            ShowBanner(session);
+        });
+
+        private void ShowBanner(SessionInfo session)
         {
             Close();
             var vm = new SessionViewModel(session);
@@ -98,9 +104,13 @@ public static class SessionUiMode
             _tray.Balloon(session.Unattended
                 ? $"{vm.PeerName} katılımsız erişimle bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz."
                 : $"{vm.PeerName} bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz.", warning: true);
-        });
+        }
 
-        public void Hide(string reason) => ui.BeginInvoke(Close);
+        public void Hide(string reason) => ui.BeginInvoke(() =>
+        {
+            history.Ended(null, reason);
+            Close();
+        });
 
         public void Dispose() => Close();
 

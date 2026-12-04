@@ -30,6 +30,8 @@ public sealed class RecentDevice
     /// <summary>Yerel ağda son bilinen adres (IPv4[:port]); yeniden bağlanmak için.</summary>
     public string Address { get; set; } = "";
     public DateTimeOffset LastUsed { get; set; }
+    /// <summary>S5-3: host'un oturumda bildirdiği MAC ("AA-BB-…"); "Uyandır" (Wake-on-LAN) için. Boş: bilinmiyor.</summary>
+    public string Mac { get; set; } = "";
 }
 
 /// <summary>
@@ -137,8 +139,19 @@ public sealed class AppSettings
             Lan = lan,
             Address = address.Length > 0 ? address : old?.Address ?? "",
             LastUsed = DateTimeOffset.Now,
+            Mac = old?.Mac ?? "",
         });
         if (RecentDevices.Count > 20) RecentDevices.RemoveRange(20, RecentDevices.Count - 20);
+    }
+
+    /// <summary>S5-3: kayıtlı cihazın MAC adresini günceller. Geçersiz MAC yok sayılır. true: değişti.</summary>
+    public bool SetRecentMac(string id, bool lan, string mac)
+    {
+        if (!FoxiDesk.Core.Net.MacAddress.TryNormalize(mac, out var normalized)) return false;
+        var d = RecentDevices.FirstOrDefault(x => x.Id == id && x.Lan == lan);
+        if (d == null || d.Mac == normalized) return false;
+        d.Mac = normalized;
+        return true;
     }
 
     public static AppSettings Load()

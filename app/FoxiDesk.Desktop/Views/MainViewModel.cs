@@ -6,7 +6,7 @@ using FoxiDesk.Desktop.Views.Controls;
 
 namespace FoxiDesk.Desktop.Views;
 
-public enum MainPage { Host, Connect, Devices, Settings }
+public enum MainPage { Host, Connect, Devices, Settings, History }
 
 /// <summary>"Bu bilgisayar" kartının durumu (§5.2 Sayfa A).</summary>
 public enum HostState { Starting, Ready, Reconnecting, Error, ConsentPending, InSession, Cooldown, NeedsSetup, NoNetwork }
@@ -69,9 +69,11 @@ public sealed class RecentItem
     public string Initial { get; }
     public bool HasName { get; }
     public bool IsLan => Device.Lan;
+    /// <summary>S5-3: MAC biliniyor ("Uyandır" görünür).</summary>
+    public bool CanWake => FoxiDesk.Core.Net.MacAddress.TryNormalize(Device.Mac, out _);
 }
 
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     private MainPage _page = MainPage.Host;
     private bool _isLanMode = true;
@@ -237,6 +239,7 @@ public sealed class MainViewModel : ObservableObject
         MainPage.Connect => "Bağlan",
         MainPage.Devices => "Cihazlar",
         MainPage.Settings => "Ayarlar",
+        MainPage.History => "Oturum geçmişi",
         _ => "Bu bilgisayar",
     };
 
