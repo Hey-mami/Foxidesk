@@ -28,6 +28,7 @@ public sealed class SettingsViewModel : ObservableObject
     private AccentChoice _accent;
     private string _displayName;
     private KeyboardMode _keyboardMode;
+    private int _maxViewers;
     private ConnectionMode _mode;
     private string _relayHost;
     private string _relayPort;
@@ -48,6 +49,7 @@ public sealed class SettingsViewModel : ObservableObject
         _accent = s.EffectiveAccent;
         _displayName = s.DisplayName;
         _keyboardMode = s.KeyboardMode;
+        _maxViewers = s.MaxViewers;
         _mode = s.Mode;
         _relayHost = s.RelayHost;
         _relayPort = s.RelayPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -134,6 +136,16 @@ public sealed class SettingsViewModel : ObservableObject
         set
         {
             if (Set(ref _keyboardMode, value)) Changed();
+        }
+    }
+
+    /// <summary>S5-4: aynı anda bağlanabilecek en fazla kişi (1–4). Her bağlantı ayrı onaylanır.</summary>
+    public int MaxViewers
+    {
+        get => _maxViewers;
+        set
+        {
+            if (Set(ref _maxViewers, Math.Clamp(value, 1, FoxiDesk.Core.Net.HostAgent.MaxSessionsLimit))) Changed();
         }
     }
 
@@ -320,6 +332,7 @@ public sealed class SettingsViewModel : ObservableObject
         || Accent != _source.EffectiveAccent
         || !string.Equals(DisplayName, _source.DisplayName, StringComparison.Ordinal)
         || KeyboardMode != _source.KeyboardMode
+        || MaxViewers != _source.MaxViewers
         || Mode != _source.Mode
         || !string.Equals(RelayHost, _source.RelayHost, StringComparison.Ordinal)
         || !string.Equals(RelayPort, _source.RelayPort.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
@@ -341,6 +354,7 @@ public sealed class SettingsViewModel : ObservableObject
         Accent = _source.EffectiveAccent;
         DisplayName = _source.DisplayName;
         KeyboardMode = _source.KeyboardMode;
+        MaxViewers = _source.MaxViewers;
         Mode = _source.Mode;
         RelayHost = _source.RelayHost;
         RelayPort = _source.RelayPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -388,6 +402,7 @@ public sealed class SettingsViewModel : ObservableObject
         }
         target.DisplayName = DisplayName.Trim(); // boş olabilir (W-6)
         target.KeyboardMode = KeyboardMode;
+        target.MaxViewers = MaxViewers;
         foreach (var f in target.BlockedFingerprints.ToList())
             if (!_blocked.Contains(f, StringComparer.OrdinalIgnoreCase)) target.Unblock(f);
         target.UpdateBaseUrl = url;

@@ -55,6 +55,7 @@ public sealed class EqualsTo : IValueConverter
         if (value is not true || parameter == null) return Binding.DoNothing;
         var t = Nullable.GetUnderlyingType(targetType) ?? targetType;
         if (t == typeof(bool)) return bool.Parse(parameter.ToString()!);
+        if (t == typeof(int)) return int.Parse(parameter.ToString()!, CultureInfo.InvariantCulture);
         return t.IsEnum ? Enum.Parse(t, parameter.ToString()!) : parameter;
     }
 }

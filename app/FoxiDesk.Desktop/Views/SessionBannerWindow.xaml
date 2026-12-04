@@ -6,37 +6,74 @@
         SizeToContent="WidthAndHeight" Background="{DynamicResource Brush.HudBg}" Foreground="{DynamicResource Brush.HudText}"
         FontFamily="{StaticResource Font.Ui}" FontSize="13.5" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <!-- Oturum bandı (§5.4, §8 kural 7): her monitörde, HER ZAMAN opak (malzeme/saydamlık yok), odak çalmaz, taşınamaz,
-       kapatılamaz; saniyede bir öne gelir. Karşı tarafın adı yalnızca Run/TextBlock (W-5). -->
+       kapatılamaz; saniyede bir öne gelir. Karşı tarafın adı yalnızca Run/TextBlock (W-5).
+       S5-4: bağlı TÜM izleyiciler satır satır listelenir (ad + ID + izinler + kendi "Bağlantıyı kes" düğmesi);
+       birden fazla kişi varken "Hepsini kes". -->
   <!-- Alt köşeler 12 (Radius.SheetBottom): pencere bölgesi (SetWindowRgn) ile kırpılır — katmanlı pencere/saydamlık YOK, bant opak kalır. -->
-  <Border x:Name="Frame" Background="{DynamicResource Brush.HudBg}" CornerRadius="{StaticResource Radius.SheetBottom}" Padding="14,0,6,0" Height="44">
-    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <Grid Width="14" Height="14" Margin="0,0,10,0" VerticalAlignment="Center">
+  <Border x:Name="Frame" Background="{DynamicResource Brush.HudBg}" CornerRadius="{StaticResource Radius.SheetBottom}" Padding="14,2,6,2" MinHeight="44">
+    <DockPanel>
+      <Grid DockPanel.Dock="Left" Width="14" Height="14" Margin="0,0,10,0" VerticalAlignment="Center">
         <Ellipse Fill="{DynamicResource Brush.Danger}" Opacity="0.35"/>
         <Ellipse Width="8" Height="8" Fill="{DynamicResource Brush.Danger}"/>
       </Grid>
-      <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520">
-        <Run Text="{Binding PeerName, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" bu bilgisayarı " Foreground="{DynamicResource Brush.HudText2}"/><Run Text="{Binding Verb, Mode=OneWay}" FontWeight="SemiBold"/>
-      </TextBlock>
-      <TextBlock Text="{Binding Elapsed}" Foreground="{DynamicResource Brush.HudText2}" Margin="10,0,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-      <TextBlock Text="{Binding IncomingFile}" Foreground="{DynamicResource Brush.HudText2}" Margin="10,0,0,0" VerticalAlignment="Center"
-                 MaxWidth="260" TextTrimming="CharacterEllipsis" Visibility="{Binding IncomingFile, Converter={x:Static c:VisibleIf.Instance}}"/>
-      <Border Width="1" Height="20" Background="#3DFFFFFF" Margin="12,0" VerticalAlignment="Center"/>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" TextElement.Foreground="{DynamicResource Brush.HudText2}">
-        <c:Icon Data="{StaticResource Icon.eye}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Ekranı görüyor" Margin="0,0,8,0"/>
-        <c:Icon Data="{StaticResource Icon.mouse}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Fare ve klavye" Margin="0,0,8,0"
-                Visibility="{Binding Control, Converter={x:Static c:VisibleIf.Instance}}"/>
-        <c:Icon Data="{StaticResource Icon.clip}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Pano" Margin="0,0,8,0"
-                Visibility="{Binding Clipboard, Converter={x:Static c:VisibleIf.Instance}}"/>
-        <c:Icon Data="{StaticResource Icon.file}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Dosya" Margin="0,0,8,0"
-                Visibility="{Binding Files, Converter={x:Static c:VisibleIf.Instance}}"/>
+      <!-- Hepsini kes (yalnızca birden fazla kişi bağlıyken) -->
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                  Visibility="{Binding Multiple, Converter={x:Static c:VisibleIf.Instance}}">
+        <Border Width="1" Height="20" Background="#3DFFFFFF" Margin="8,0" VerticalAlignment="Center"/>
+        <Button x:Name="DisconnectAllButton" Style="{StaticResource Button.Danger}" MinHeight="32" Padding="12,0" Focusable="False"
+                VerticalAlignment="Center" Command="{Binding DisconnectAllCommand}">
+          <StackPanel Orientation="Horizontal">
+            <c:Icon Data="{StaticResource Icon.power}" Width="14" Height="14" StrokeThickness="2" Foreground="{DynamicResource Brush.OnDanger}" Margin="0,0,6,0"/>
+            <TextBlock Text="Hepsini kes"/>
+          </StackPanel>
+        </Button>
       </StackPanel>
-      <Button x:Name="DisconnectButton" Style="{StaticResource Button.Danger}" MinHeight="32" Padding="12,0" Margin="4,0,0,0" Focusable="False"
-              VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal">
-          <c:Icon Data="{StaticResource Icon.power}" Width="14" Height="14" StrokeThickness="2" Foreground="{DynamicResource Brush.OnDanger}" Margin="0,0,6,0"/>
-          <TextBlock Text="Bağlantıyı kes"/>
-        </StackPanel>
-      </Button>
-    </StackPanel>
+      <StackPanel VerticalAlignment="Center">
+        <ItemsControl x:Name="Rows" ItemsSource="{Binding Items}" Focusable="False" Grid.IsSharedSizeScope="True">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid MinHeight="40">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="Who"/>
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="Time"/>
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="Perms"/>
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="Cut"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440">
+                    <Run Text="{Binding PeerName, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" bu bilgisayarı " Foreground="{DynamicResource Brush.HudText2}"/><Run Text="{Binding Verb, Mode=OneWay}" FontWeight="SemiBold"/>
+                  </TextBlock>
+                  <TextBlock Text="{Binding PeerId}" Foreground="{DynamicResource Brush.HudText2}" Margin="8,0,0,0" VerticalAlignment="Center"
+                             Typography.NumeralAlignment="Tabular" ToolTip="Bağlanan cihazın ID'si"
+                             Visibility="{Binding HasPeerId, Converter={x:Static c:VisibleIf.Instance}}"/>
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding Elapsed}" Foreground="{DynamicResource Brush.HudText2}" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Typography.NumeralAlignment="Tabular"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                  <Border Width="1" Height="20" Background="#3DFFFFFF" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                  <c:Icon Data="{StaticResource Icon.eye}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Ekranı görüyor" Margin="0,0,8,0"/>
+                  <c:Icon Data="{StaticResource Icon.mouse}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Fare ve klavye" Margin="0,0,8,0"
+                          Visibility="{Binding Control, Converter={x:Static c:VisibleIf.Instance}}"/>
+                  <c:Icon Data="{StaticResource Icon.clip}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Pano" Margin="0,0,8,0"
+                          Visibility="{Binding Clipboard, Converter={x:Static c:VisibleIf.Instance}}"/>
+                  <c:Icon Data="{StaticResource Icon.file}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Dosya" Margin="0,0,8,0"
+                          Visibility="{Binding Files, Converter={x:Static c:VisibleIf.Instance}}"/>
+                </StackPanel>
+                <Button Grid.Column="3" Style="{StaticResource Button.Danger}" MinHeight="32" Padding="12,0" Margin="4,0,0,0" Focusable="False"
+                        VerticalAlignment="Center" Command="{Binding DisconnectCommand}">
+                  <StackPanel Orientation="Horizontal">
+                    <c:Icon Data="{StaticResource Icon.power}" Width="14" Height="14" StrokeThickness="2" Foreground="{DynamicResource Brush.OnDanger}" Margin="0,0,6,0"/>
+                    <TextBlock Text="Bağlantıyı kes"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding IncomingFile}" Foreground="{DynamicResource Brush.HudText2}" Margin="0,0,0,6"
+                   MaxWidth="440" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"
+                   Visibility="{Binding IncomingFile, Converter={x:Static c:VisibleIf.Instance}}"/>
+      </StackPanel>
+    </DockPanel>
   </Border>
 </Window>

@@ -64,6 +64,11 @@
           </StackPanel>
         </DockPanel>
 
+        <!-- S5-4: başka biri zaten bağlıyken: bu ayrı bir kişidir, kendi onayı gerekir -->
+        <c:Callout Kind="Warning" Margin="0,16,0,0" Visibility="{Binding AlreadyConnectedText, Converter={x:Static c:VisibleIf.Instance}}">
+          <TextBlock Text="{Binding AlreadyConnectedText}" TextWrapping="Wrap"/>
+        </c:Callout>
+
         <!-- 3. Güvenlik bilgi kutusu: sabit, kaldırılamaz (PLAN §5 kural 12) -->
         <c:SecurityNotice Margin="0,16,0,0"/>
 

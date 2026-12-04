@@ -301,6 +301,21 @@ public sealed class MainViewModel : ObservableObject
 
     public bool InSession => Session != null;
 
+    private string? _moreSessions;
+
+    /// <summary>S5-4: ilk kişiden sonra bağlı olanlar ("ve 1 kişi daha bağlı"); tek kişide null.</summary>
+    public string? MoreSessionsText
+    {
+        get => _moreSessions;
+        set
+        {
+            if (Set(ref _moreSessions, value)) OnPropertyChanged(nameof(DisconnectLabel));
+        }
+    }
+
+    /// <summary>Ana penceredeki kesme düğmesi: birden fazla kişi bağlıyken hepsini keser.</summary>
+    public string DisconnectLabel => MoreSessionsText != null ? "Hepsini kes" : "Bağlantıyı kes";
+
     /// <summary>ID soluk mu (bağlanılıyor / yeniden bağlanılıyor / hata).</summary>
     public bool IdDim => HostState is HostState.Starting or HostState.Reconnecting or HostState.Error or HostState.NeedsSetup or HostState.NoNetwork;
 

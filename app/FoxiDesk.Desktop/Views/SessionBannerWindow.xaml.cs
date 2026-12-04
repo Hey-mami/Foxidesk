@@ -11,7 +11,8 @@ namespace FoxiDesk.Desktop.Views;
 /// Bir monitörün üst ortasında HER ZAMAN görünen oturum bandı (PLAN §5 kural 1, §8 kural 7) — WinForms SessionBanner ile aynı:
 /// TopMost, görev çubuğunda yok (WS_EX_TOOLWINDOW), odak çalmaz (WS_EX_NOACTIVATE, WM_MOUSEACTIVATE → MA_NOACTIVATE),
 /// taşınamaz/küçültülemez/kapatılamaz (SC_* engeli), her saniye öne getirilir ve gizlenmişse geri getirilir.
-/// Yalnızca <see cref="CloseBanner"/> kapatır.
+/// Yalnızca <see cref="CloseBanner"/> kapatır. S5-4: bağlı tüm izleyicileri (<see cref="HostSessionsViewModel"/>) listeler;
+/// her satırın ve "Hepsini kes"in düğmeleri görünüm modelinin komutlarını çağırır.
 /// </summary>
 public partial class SessionBannerWindow : Window
 {
@@ -24,17 +25,14 @@ public partial class SessionBannerWindow : Window
     /// <summary>Alt köşe yarıçapı (DIP), design.md §5.4 / Radius.Sheet.</summary>
     public const double BottomRadius = 12;
 
-    public event Action? DisconnectRequested;
-
     /// <param name="live">false: ekran görüntüsü modu (konumlandırma ve zamanlayıcı yok).</param>
-    public SessionBannerWindow(SessionViewModel vm, string? deviceName, System.Drawing.Rectangle screenBounds, bool live = true)
+    public SessionBannerWindow(HostSessionsViewModel vm, string? deviceName, System.Drawing.Rectangle screenBounds, bool live = true)
     {
         InitializeComponent();
         DataContext = vm;
         _deviceName = deviceName;
         _screenBounds = screenBounds;
         Title = $"{UiText.Product} bağlantısı";
-        DisconnectButton.Click += (_, _) => DisconnectRequested?.Invoke();
         if (!live) return;
         Left = -32000; // ilk konum SetWindowPos ile piksel cinsinden verilir
         Top = -32000;
@@ -110,7 +108,7 @@ public partial class SessionBannerWindow : Window
 
     private void ReassertCore()
     {
-        if (DataContext is SessionViewModel vm) vm.Tick(DateTimeOffset.Now);
+        if (DataContext is HostSessionsViewModel vm) vm.Tick(DateTimeOffset.Now);
         if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
         if (!IsVisible) Show();
         Reposition();
@@ -180,15 +178,13 @@ public partial class SessionBannerWindow : Window
 /// </summary>
 public sealed class SessionBanners
 {
-    private readonly SessionViewModel _session;
+    private readonly HostSessionsViewModel _session;
     private readonly Dispatcher _ui;
     private readonly List<SessionBannerWindow> _banners = [];
     private bool _shown;
     private bool _closed;
 
-    public event Action? DisconnectRequested;
-
-    public SessionBanners(SessionViewModel session)
+    public SessionBanners(HostSessionsViewModel session)
     {
         _session = session;
         _ui = Dispatcher.CurrentDispatcher;
@@ -219,7 +215,6 @@ public sealed class SessionBanners
 
     private void Add(SessionBannerWindow b)
     {
-        b.DisconnectRequested += () => DisconnectRequested?.Invoke();
         _banners.Add(b);
         b.Show();
     }

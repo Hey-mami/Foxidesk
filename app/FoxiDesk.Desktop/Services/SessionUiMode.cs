@@ -88,9 +88,10 @@ public static class SessionUiMode
         public void Show(SessionInfo session) => ui.BeginInvoke(() =>
         {
             Close();
-            var vm = new SessionViewModel(session);
-            _banners = new SessionBanners(vm);
-            _banners.DisconnectRequested += () => DisconnectRequested?.Invoke();
+            // Servis modu tek oturumludur (HostService: MaxSessions = 1); kesme isteği servise gider.
+            var list = new HostSessionsViewModel(_ => DisconnectRequested?.Invoke(), () => DisconnectRequested?.Invoke());
+            var vm = list.Add(session);
+            _banners = new SessionBanners(list);
             _banners.Show();
             // Bildirim alanı simgesi yalnızca bağlantıyı kesmek için (ana pencere yok).
             _tray = new TrayIcon($"{UiText.Product}: {vm.PeerName} bağlı", () => DisconnectRequested?.Invoke(), () => { });

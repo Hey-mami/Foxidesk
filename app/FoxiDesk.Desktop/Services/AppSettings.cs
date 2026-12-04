@@ -57,6 +57,8 @@ public sealed class AppSettings
     /// <summary>Karşı tarafa gösterilen ad; host'ta onaydan ÖNCE gider. Varsayılan BOŞ (W-6).</summary>
     public string DisplayName { get; set; } = "";
     public KeyboardMode KeyboardMode { get; set; } = KeyboardMode.Physical;
+    /// <summary>S5-4: bu bilgisayara aynı anda bağlanabilecek en fazla kişi (1–4, varsayılan 2). Her biri ayrı onaylanır.</summary>
+    public int MaxViewers { get; set; } = FoxiDesk.Core.Net.HostAgent.DefaultMaxSessions;
     public List<string> BlockedFingerprints { get; set; } = [];
     /// <summary>Engelleme tarihleri (parmak izi → zaman); yalnızca Ayarlar > Güvenlik'te gösterilir.</summary>
     public Dictionary<string, DateTimeOffset> BlockedAt { get; set; } = [];
@@ -166,6 +168,7 @@ public sealed class AppSettings
                     s.UpdateBaseUrl = s.UpdateBaseUrl?.Trim() ?? "";
                     if (s.UpdateChannel is not (UpdateChannels.Stable or UpdateChannels.Beta)) s.UpdateChannel = UpdateChannels.Stable;
                     if (!Enum.IsDefined(s.Theme)) s.Theme = ThemeChoice.System;
+                    s.MaxViewers = Math.Clamp(s.MaxViewers, 1, FoxiDesk.Core.Net.HostAgent.MaxSessionsLimit);
                     if (s.Accent is { } a && !Enum.IsDefined(a)) s.Accent = null;
                     if (s.SettingsVersion < CurrentVersion)
                     {
