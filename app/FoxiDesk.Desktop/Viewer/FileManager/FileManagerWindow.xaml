@@ -203,7 +203,7 @@
 
     <!-- ───── Aktarımlar ───── -->
     <DockPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="4,14,4,6">
-      <Button x:Name="ClearButton" DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" MinHeight="26" Content="Bitenleri temizle"
+      <Button x:Name="ClearButton" DockPanel.Dock="Right" Style="{StaticResource Button.Plain}" MinHeight="28" Content="Bitenleri temizle"
               Command="{Binding ClearFinishedCommand}"/>
       <TextBlock Text="Aktarımlar" Style="{StaticResource Text.GroupLabel}" VerticalAlignment="Center"/>
     </DockPanel>

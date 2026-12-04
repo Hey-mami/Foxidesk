@@ -31,7 +31,9 @@ public sealed class FileBrowseTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_share, "Belgeler", "Alt"));
         File.WriteAllText(Path.Combine(_share, "Belgeler", "rapor.txt"), "rapor içeriği");
         File.WriteAllText(Path.Combine(_share, "Belgeler", "Alt", "not.txt"), "not");
-        File.WriteAllText(Path.Combine(_share, ".gizli.txt"), "gizli dosya"); // Unix'te gizli sayılır
+        var hidden = Path.Combine(_share, ".gizli.txt");
+        File.WriteAllText(hidden, "gizli dosya"); // Unix'te nokta ile gizli; Windows'ta öznitelikle
+        if (OperatingSystem.IsWindows()) File.SetAttributes(hidden, FileAttributes.Hidden);
         Directory.CreateDirectory(Path.Combine(_share, "uygulama-verisi"));
         File.WriteAllText(Path.Combine(_share, "uygulama-verisi", "audit.log"), "denetim");
     }
@@ -235,8 +237,8 @@ public sealed class FileBrowseTests : IDisposable
     [InlineData("R/kacis/secret.txt", RemoteFileReasons.Link)]
     public async Task Path_attacks_are_rejected_by_host(string path, string reason)
     {
-        if (OperatingSystem.IsWindows() && (path.Contains("kacis", StringComparison.Ordinal) || path.Contains(".gizli", StringComparison.Ordinal)))
-            return; // sembolik bağlantı yetkisi / nokta-gizlilik Unix'e özgü
+        if (OperatingSystem.IsWindows() && path.Contains("kacis", StringComparison.Ordinal))
+            return; // sembolik bağlantı yetkisi gerekir
         if (!OperatingSystem.IsWindows())
             Directory.CreateSymbolicLink(Path.Combine(_share, "kacis"), _outside);
         await using var h = await StartAsync(Read);

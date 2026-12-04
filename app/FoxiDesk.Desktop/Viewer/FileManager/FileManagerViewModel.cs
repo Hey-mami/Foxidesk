@@ -593,6 +593,19 @@ public sealed class FileManagerViewModel : ObservableObject
         else d.BeginInvoke(a);
     }
 
+    // ───────────── Örnek kip (ekran görüntüleri) ─────────────
+
+    internal void ShowLocalSample(string path, List<FileRow> rows)
+    {
+        Local.Path = path;
+        Local.Location = path;
+        Replace(Local.Rows, rows);
+        OnPropertyChanged(nameof(DownloadFolder));
+        OnPropertyChanged(nameof(DownloadFolderText));
+    }
+
+    internal void AddSampleTransfer(TransferItem item) => Queue.Add(item);
+
     // ───────────── Yerel dosya sistemi ─────────────
 
     private static List<FileRow> LocalRoots()

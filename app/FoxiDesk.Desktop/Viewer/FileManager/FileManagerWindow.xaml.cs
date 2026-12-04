@@ -15,6 +15,11 @@ public partial class FileManagerWindow : Window
     private bool _force;
 
     public FileManagerWindow(FileManagerViewModel vm)
+        : this(vm, initialize: true)
+    {
+    }
+
+    internal FileManagerWindow(FileManagerViewModel vm, bool initialize)
     {
         _vm = vm;
         DataContext = vm;
@@ -22,7 +27,7 @@ public partial class FileManagerWindow : Window
         DragEnter += OnDragOver;
         DragOver += OnDragOver;
         Drop += OnDrop;
-        Loaded += (_, _) => Run(vm.InitializeAsync);
+        if (initialize) Loaded += (_, _) => Run(vm.InitializeAsync);
     }
 
     public FileManagerViewModel ViewModel => _vm;
