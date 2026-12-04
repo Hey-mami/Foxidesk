@@ -1,0 +1,10 @@
+<!-- S5-1: host'taki sohbet penceresi (bant düğmesinden veya yeni mesajda odak çalmadan açılır). DataContext: ChatViewModel. -->
+<Window x:Class="FoxiDesk.Desktop.Views.Chat.HostChatWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chat="clr-namespace:FoxiDesk.Desktop.Views.Chat"
+        Width="360" Height="500" MinWidth="300" MinHeight="320" ShowActivated="False" ShowInTaskbar="True"
+        WindowStartupLocation="Manual" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+        UseLayoutRounding="True">
+  <chat:ChatPanel x:Name="Panel"/>
+</Window>

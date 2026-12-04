@@ -36,6 +36,7 @@ public sealed class AppHost : IMainActions, IDisposable
     private MainWindow? _window;
     private HostRuntime? _host;
     private SessionBanners? _banners;
+    private HostCollab? _collab; // S5-1
     private TrayIcon? _tray;
     private IKnownHosts? _knownHosts;
     private string? _discoveryError;
@@ -167,8 +168,8 @@ public sealed class AppHost : IMainActions, IDisposable
             platform.Downloads.FileSaved += (name, _) => _ui.BeginInvoke(() => OnFileSaved(name));
             var audit = new JsonLinesAuditLog(AppPaths.AuditFile());
             var agent = lan
-                ? new HostAgent(new LanHostOptions(), _identity, platform, audit)
-                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
+                ? new HostAgent(new LanHostOptions(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true } // S5-1
+                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true };
             agent.IdAssigned += id => _ui.BeginInvoke(() =>
             {
                 if (_host?.Agent == agent) _vm.MyId = id;
@@ -464,6 +465,7 @@ public sealed class AppHost : IMainActions, IDisposable
         _banners = new SessionBanners(session); // her monitörde bir bant (W-4)
         _banners.DisconnectRequested += Disconnect;
         _banners.Show();
+        if (_host?.Agent is { } agent) _collab = new HostCollab(agent, session, () => _banners?.BringToFront()); // S5-1
         var peer = session.PeerName;
         _tray = new TrayIcon($"{UiText.Product}: {peer} bağlı", Disconnect, ShowMain);
         _tray.Balloon($"{peer} bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz.", warning: true);
@@ -479,6 +481,8 @@ public sealed class AppHost : IMainActions, IDisposable
 
     private void CloseSessionUi()
     {
+        _collab?.Dispose(); // S5-1: sohbet penceresi + çizim kaplaması kapanır, geçmiş silinir
+        _collab = null;
         _banners?.CloseAll();
         _banners = null;
         _tray?.Dispose();

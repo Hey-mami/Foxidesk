@@ -35,6 +35,7 @@ public partial class SessionBannerWindow : Window
         _screenBounds = screenBounds;
         Title = $"{UiText.Product} bağlantısı";
         DisconnectButton.Click += (_, _) => DisconnectRequested?.Invoke();
+        AnnotateButton.Click += (_, _) => OpenAnnotateMenu(); // S5-1
         if (!live) return;
         Left = -32000; // ilk konum SetWindowPos ile piksel cinsinden verilir
         Top = -32000;
@@ -154,6 +155,19 @@ public partial class SessionBannerWindow : Window
         _regionSize = (widthPx, heightPx); // başarılıysa bölge sistemindir (silinmez)
     }
 
+    /// <summary>S5-1: çizim menüsü (temizle / izin).</summary>
+    private void OpenAnnotateMenu()
+    {
+        if (AnnotateButton.ContextMenu is not { } menu) return;
+        menu.DataContext = DataContext;
+        menu.PlacementTarget = AnnotateButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>S5-1: bandı hemen öne getirir (ör. çizim kaplaması gösterildikten sonra; kaplama bandı asla örtmez).</summary>
+    internal void BringToFront() => Reassert();
+
     /// <summary>Oturum bittiğinde bandı kapatmanın tek yolu.</summary>
     public void CloseBanner()
     {
@@ -222,6 +236,13 @@ public sealed class SessionBanners
         b.DisconnectRequested += () => DisconnectRequested?.Invoke();
         _banners.Add(b);
         b.Show();
+    }
+
+    /// <summary>S5-1: tüm bantları öne getirir (çizim kaplamasının üstünde kalsın).</summary>
+    public void BringToFront()
+    {
+        if (_closed) return;
+        foreach (var b in _banners) b.BringToFront();
     }
 
     /// <summary>Oturum bittiğinde tüm bantları kapatmanın tek yolu.</summary>
