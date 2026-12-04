@@ -1,6 +1,12 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Eklendi (S5-2)
+- İki yönlü dosya yöneticisi: viewer'da **Dosyalar** penceresi (bu bilgisayar | uzak bilgisayar + aktarım kuyruğu, iptal),
+  host'tan dosya ve tüm klasör indirme, çoklu dosya/klasör gönderme ve sürükle-bırak. Yeni protokol kodları 0x47–0x4F
+  (FS_LIST_REQ … FS_PERMS), FILE_OFFER'a isteğe bağlı `dir`. Ayrı **"Dosya alabilir"** izni (varsayılan kapalı, oturum
+  sırasında açılıp kapatılabilir); bantta aktarım + "Durdur". Yol aşımı/bağlantı/gizli dosya korumaları, MotW, üzerine yazmama,
+  denetim kaydı (yalnızca ad/boyut/yön). Bkz. docs/protocol.md §4.2.1, docs/threat-model.md §4.4c.
 ### Güvenlik (S4-4)
 - Servis modunda en az yetki: SYSTEM'de çalışan WPF oturum ajanı (`FoxiDesk.exe --session-agent`) kaldırıldı ve ikiye
   ayrıldı — **yakalama ajanı** `FoxiDesk.Service.exe --session-capture` (SYSTEM, arayüzsüz, WPF'e başvurmaz; yalnızca

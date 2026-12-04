@@ -34,7 +34,12 @@ Aşağıda bilgisayarlara **A** (destek veren, bağlanan) ve **B** (destek alan,
 4. Bitirmek için B'de banttaki veya A'da sağ üstteki **Bağlantıyı kes**.
 
 ## 5. Kısaca denenecekler (isteğe bağlı)
-- A'da araç çubuğu: **Sığdır / 1:1**, **tam ekran (F11)**, **Pano paylaş** (her bağlantıda kapalı başlar), **Dosya gönder…** (B'de "Dosya gönderebilir" izni verildiyse; dosya B'nin `İndirilenler\FoxiDesk` klasörüne gider).
+- A'da araç çubuğu: **Sığdır / 1:1**, **tam ekran (F11)**, **Pano paylaş** (her bağlantıda kapalı başlar), **Dosyalar** (aşağıya bak).
+- **Dosyalar (iki yönlü):** B'de onayda **"Dosya alabilir"** kutusunu işaretle (varsayılan kapalı). A'da araç çubuğunda **Dosyalar** → solda A'nın, sağda B'nin dosyaları açılır.
+  1. Sağda bir klasöre çift tıkla, bir dosya seç → **İndir**. Dosya soldaki klasöre iner (aynı ad varsa "ad (1)"). Bir klasörü seçip indir: içindekilerle birlikte iner.
+  2. Solda dosya/klasör seç → **Gönder** (veya pencereye sürükle-bırak). B'de `İndirilenler\FoxiDesk` klasörüne gider.
+  3. Büyük bir dosya indirirken B'de bantta "Dosya gönderiliyor…" görünür; **Durdur**'a bas → A'da "İptal edildi".
+  4. B'nin ana penceresinde **"Dosyalarıma erişebilir"** kutusunu kapat → A'daki sağ bölme "izin vermedi" der.
 - A'da **Cihazlar** sayfası: bağlandığınız cihaz burada listelenir. Satırdaki **⋯** → **Yeniden adlandır…** ile kendi adınızı verin.
 - B'de art arda 3 kez **Reddet**: 10 dakika boyunca yeni istekler otomatik reddedilir (bilerek; kaldırma düğmesi yok).
 - Ayarlar → Genel → Tema: **Açık / Koyu**.

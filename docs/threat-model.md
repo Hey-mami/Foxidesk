@@ -184,6 +184,19 @@ arasına konan bir vekil ile TLS uçuşlarının bayt sayılarını ölçtü:
 | I | Denetim logunda dosya adı / içerik | Yalnızca boyut + doğrulanmış ad; güvenli olmayan ad için ad özeti (`#` + 16 hex); içerik asla; viewer app.log'a yalnızca sonuç kodu + boyut | Düşük |
 | E | Dosyalar SYSTEM adına yazılırsa yetki yükseltme | v1 kullanıcı oturumunda çalışır, dosyalar kullanıcı adına yazılır | Faz 5 servis modunda yeniden değerlendirilmeli (`WTSQueryUserToken` yardımcı süreç) |
 
+### 4.4c Dosya göz atma / indirme (S5-2, host → viewer, A1/A4/A5'e karşı)
+
+| STRIDE | Tehdit | Önlem | Kalan risk |
+|---|---|---|---|
+| I/E | İzinsiz dosya okuma | Ayrı izin **"Dosya alabilir"** (`perms.fileRead`), onayda varsayılan **kapalı**; göz atma da bu izne bağlı; host oturum sırasında kapatabilir (FS_PERMS, süren indirme durur); bant/oturum kartında klasör simgesi ve "Durdur"; testler `FileBrowseTests` (no permission, toggle mid-download) | **Orta:** izin verilince kökler (Masaüstü, Belgeler, İndirilenler, sabit/çıkarılabilir sürücüler) okunabilir — kullanıcı bilinçli açmalı |
+| I/T | **Yol aşımı** (`..`, mutlak yol, `C:`, UNC, ADS `a:b`, ayrılmış ad, `\`) | Uzak yol yalnızca kök kimliği + güvenli parçalar (`RemotePathRules`), host tarafında kökten çözüm + sözcüksel kapsama denetimi (`HostFileBrowser.Resolve`); viewer gerçek yolu görmez; testler `Path_attacks_are_rejected_by_host` | Düşük |
+| I | Bağlantı (symlink/junction) ile kök dışına çıkma | Bağlantılar listelenir ama izlenmez/indirilmez (`link`); yol üzerindeki her parça denetlenir | Düşük (TOCTOU: denetim ile açma arasında klasörün bağlantıya çevrilmesi yerel saldırgan gerektirir) |
+| I | Gizli/sistem dosyaları, uygulamanın kendi verisi (anahtar, denetim kaydı) | Gizli/sistem öğeler listelenmez ve çözülmez; AppData/LocalAppData/ProgramData ve ürün klasörleri hariç (`WindowsFileRoots.ExcludedPaths`) → `not_found` | Düşük–Orta: kullanıcı klasörlerindeki diğer hassas dosyalar (ör. tarayıcı dışı parolalar) izinle okunabilir |
+| D | Host'u yorma (dev klasör, çok istek) | Listeleme ≤ 5000 öğe / 1 MiB (`more`), aynı anda 1 listeleme + 1 indirme (`busy`), dosya ≤ 4 GiB, pencere 1 MiB, FS_CHUNK düşük öncelik | Düşük |
+| T/E (viewer) | Kötü host: zararlı ad, üzerine yazma, yol aşımı viewer diskinde | FS_FILE adı istenen adla aynı olmalı ve güvenli; `.part` → SHA-256 → MotW → benzersiz ad (asla üzerine yazmaz); klasör indirmesi yeni klasöre, alt klasörler `EnsureSubfolder` (bağlantı reddi); indirilen dosya **asla otomatik açılmaz** | Düşük–Orta: kullanıcı indirdiği dosyayı kendisi açabilir (MotW + SmartScreen) |
+| R | Kim ne aldı? | Denetim kaydı: `file_browse` (oturumda bir kez, yol yok), `file_sent`/`file_send_failed` (ad, boyut, sebep), `permissions` (file_read=on/off); içerik ve yol asla | Düşük |
+| E | Servis modunda SYSTEM olarak okuma | Servis modunda (ProxyHostPlatform) kök yok → izin hiç sunulmaz | Düşük |
+
 ### 4.5 Core + App — viewer tarafı (A5'e karşı)
 
 | STRIDE | Tehdit | Önlem | Kalan risk |

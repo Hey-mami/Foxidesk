@@ -102,7 +102,7 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | Kod | Ad | Yön | Yük |
 |---|---|---|---|
 | 0x01 | HELLO | ↔ | JSON `{"v":1,"name":"Ali","role":"viewer"\|"host","caps":{"codecs":["h264","jpeg-tiles"],"keyboard":["scancode","unicode"]}}` — `codecs` tercih sırasıyla (bkz. §4.3); `jpeg-tiles` her zaman listede |
-| 0x02 | CONSENT | H→V | JSON `{"accepted":true,"perms":{"view":true,"control":true,"clipboard":false,"file":false},"reason":null}` (`file` eksikse false) |
+| 0x02 | CONSENT | H→V | JSON `{"accepted":true,"perms":{"view":true,"control":true,"clipboard":false,"file":false,"fileRead":false},"reason":null}` (`file`/`fileRead` eksikse false; `fileRead` S5-2, §4.2.1) |
 | 0x10 | SCREEN_INFO | H→V | JSON `{"monitors":[{"index":0,"name":"DISPLAY1","x":0,"y":0,"w":1920,"h":1080,"primary":true}],"active":0}` |
 | 0x11 | TILES | H→V | ikili: `u32 frameNo, u16 screenW, u16 screenH, u16 count`, sonra her karo: `u16 x, u16 y, u16 w, u16 h, u32 len, len bayt JPEG`. JPEG Huffman temel/genişletilmiş/aşamalı (SOF0/1/2) olmalı ve SOF'taki boyut karonun `w×h` değerine **eşit** olmalı; değilse viewer protokol ihlali sayıp kapatır |
 | 0x12 | CURSOR | H→V | ikili: `i32 x, i32 y, u8 visible, u8 hasShape`, hasShape=1 ise: `u16 w, u16 h, u16 hotX, u16 hotY, u32 len, len bayt BGRA32 (w*h*4)` |
@@ -117,13 +117,22 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x22 | INPUT_TEXT | V→H | UTF-8 metin (en fazla 4 KiB) |
 | 0x23 | RELEASE_ALL | V→H | boş — basılı tüm tuş/fare düğmelerini bırak |
 | 0x30 | CLIPBOARD | ↔ | UTF-8 metin (en fazla 1 MiB) |
-| 0x40 | FILE_OFFER | V→H | JSON `{"id":<u32>,"name":"...","size":<u64>,"sha256":"<64 hex>"}` |
+| 0x40 | FILE_OFFER | V→H | JSON `{"id":<u32>,"name":"...","size":<u64>,"sha256":"<64 hex>","dir":"Proje/alt"}` — `dir` isteğe bağlı (S5-2 klasör gönderimi, §4.2.1) |
 | 0x41 | FILE_ACCEPT | H→V | JSON `{"id":..,"offset":<u64>}` (offset>0 = devam) |
 | 0x42 | FILE_CHUNK | V→H | ikili: `u32 id, u64 offset, bayt` (veri 1..64 KiB) |
 | 0x43 | FILE_DONE | V→H | `u32 id` |
 | 0x44 | FILE_RESULT | H→V | JSON `{"id":..,"ok":true/false,"reason":"rejected\|hash_mismatch\|too_large\|io\|cancelled\|no_permission\|bad_name\|busy"}` |
 | 0x45 | FILE_CANCEL | ↔ | `u32 id` |
 | 0x46 | FILE_ACK | H→V | JSON `{"id":..,"offset":<u64>}` — host'un o ana kadar aldığı bayt (akış denetimi) |
+| 0x47 | FS_LIST_REQ | V→H | JSON `{"req":<u32>,"path":"desktop/Faturalar"}` — S5-2, §4.2.1 (`path` "" = kökler) |
+| 0x48 | FS_LIST | H→V | JSON `{"req":..,"ok":true,"path":"..","entries":[{"name":"..","dir":bool,"size":<u64>,"mtime":<unix sn>,"link":bool,"label":".."}],"more":bool}` veya `{"req":..,"ok":false,"reason":".."}` (en fazla 1 MiB, 5000 öğe) |
+| 0x49 | FS_GET | V→H | JSON `{"id":<u32>,"path":"desktop/Teklif.pdf"}` — dosya indirme isteği (`id` artan) |
+| 0x4A | FS_FILE | H→V | JSON `{"id":..,"name":"..","size":<u64>}` — indirme başlıyor |
+| 0x4B | FS_CHUNK | H→V | ikili: FILE_CHUNK ile aynı (`u32 id, u64 offset, bayt`) |
+| 0x4C | FS_ACK | V→H | JSON: FILE_ACK ile aynı (`{"id":..,"offset":..}`) |
+| 0x4D | FS_END | H→V | JSON `{"id":..,"ok":true,"sha256":"<64 hex>"}` veya `{"id":..,"ok":false,"reason":".."}` |
+| 0x4E | FS_CANCEL | V→H | `u32 id` |
+| 0x4F | FS_PERMS | H→V | JSON `{"fileRead":bool}` — host "Dosya alabilir"ı oturum sırasında açtı/kapattı |
 | 0x50 | SAS_REQ | V→H | boş — Ctrl+Alt+Del (S4-2). Yalnızca host HELLO'da `caps.sas=true` dediyse ve `perms.control=true` ise; aksi hâlde host **yok sayar**. Host saniyede en fazla bir SAS işler |
 | 0x51 | UNATTENDED_AUTH | V→H | JSON `{"password":"..."}` (1–256 karakter) — katılımsız erişim (S4-2). Yalnızca viewer HELLO'da `caps.unattended=true` dediyse, HELLO'dan sonra **bir kez**; aksi protokol ihlali |
 | 0x7D | PONG | ↔ | `u64` (PING'deki değer) |
@@ -201,6 +210,25 @@ V: FILE_DONE(id) →
 - **Öncelik:** FILE_CHUNK düşük önceliklidir: viewer, bekleyen başka bir çerçeve (girdi, ACK, PING) varsa önce onu yazar. Ekran karoları ters yönde akar; pencere 1 MiB ile sınırlı olduğu için TILES ACK gecikmesi de sınırlıdır.
 - **Bitiş:** FILE_DONE'da host SHA-256'yı karşılaştırır: eşitse dosyayı kalıcı adına taşır (`ok=true`), değilse kısmi dosyayı siler (`hash_mismatch`). FILE_CANCEL (V→H) → host kısmi dosyayı siler ve `FILE_RESULT cancelled` döner. H→V FILE_CANCEL viewer'da aktarımı `cancelled` ile bitirir. Bağlantı koparsa host kısmi dosyayı siler. Disk hatası → `io`; platform dosya kabul etmiyorsa → `rejected`.
 - Viewer v1'de FILE_OFFER/CHUNK/DONE almaz (protokol ihlali); host FILE_ACCEPT/ACK/RESULT almaz.
+
+### 4.2.1 Dosya göz atma ve indirme (S5-2: host → viewer) + klasör gönderimi
+
+```
+V: FS_LIST_REQ {req,path} →           ← H: FS_LIST {req,ok,path,entries,more} (veya ok=false,reason)
+V: FS_GET {id,path} →                 ← H: FS_FILE {id,name,size}   (veya FS_END ok=false)
+                                      ← H: FS_CHUNK(id, offset, ≤64 KiB) ...
+V: FS_ACK {id,offset} →               (viewer her 256 KiB'ta; pencere 1 MiB)
+                                      ← H: FS_END {id,ok,sha256}    (viewer SHA-256'yı doğrular)
+V: FS_CANCEL(id) →                    ← H: FS_END {id,ok=false,reason=cancelled}
+                                      ← H: FS_PERMS {fileRead}      (izin değişince, her an)
+```
+- **Kodlar:** yalnızca 0x47–0x4F yeni. 0x40–0x46'nın ikili/JSON biçimleri (CHUNK, ACK) aynen yeniden kullanılır ama ayrı kodlarla — yön karışmasın diye viewer 0x40–0x46'yı almaz, host 0x48/0x4A/0x4B/0x4D/0x4F'yi almaz (protokol ihlali).
+- **İzin:** CONSENT `perms.fileRead=true` (onayda **"Dosya alabilir"**, varsayılan **kapalı**; `perms.file`'dan ayrı). Göz atma da bu izne bağlıdır. Host izni oturum sırasında açıp kapatabilir → FS_PERMS. Kapatınca süren indirme `no_permission` ile biter. İzin yokken istekler `ok=false,reason=no_permission` alır (bağlantı kapanmaz). Platform göz atmayı desteklemiyorsa (servis modu) onayda seçenek çıkmaz, izin hep kapalıdır.
+- **Yol biçimi:** `/` ile ayrılmış parçalar; ilk parça host'un verdiği **kök kimliği** (`desktop`, `documents`, `downloads`, sürücü harfi `C`…), `""` = kök listesi. Her parça FILE_OFFER ad kurallarına uyar (`..`, `:`, `\`, ayrılmış ad, denetim karakteri yok); en fazla 4096 karakter, 64 parça. Aksi `bad_path`. Viewer gerçek host yolunu hiç görmez.
+- **Host denetimleri:** yol kökten çözülür ve kökün altında kaldığı denetlenir; gizli/sistem öğeler listelenmez ve çözülemez (`not_found`), bağlantılar (symlink/junction) `link:true` olarak gösterilir ama izlenmez (`link`), uygulama veri klasörleri (denetim kaydı, anahtarlar) hariç tutulur (`not_found`). Dosya ≤ 4 GiB (`too_large`). Oturum başına aynı anda 1 listeleme + 1 indirme (`busy`). FS_GET `id` öncekinden büyük olmalı (aksi protokol ihlali).
+- **Sebepler:** `no_permission`, `not_found`, `bad_path`, `link`, `wrong_type`, `too_large`, `io`, `busy`, `cancelled`.
+- **Viewer denetimleri:** FS_FILE `name` istenen yolun son parçasıyla aynı olmalı, `size` ≤ 4 GiB; parçalar sıralı, `offset+len ≤ size`, pencere aşımı → protokol ihlali. Dosya seçilen klasöre gizli `.part` olarak yazılır, FS_END'de SHA-256 doğrulanır, Mark-of-the-Web eklenir ve var olanın üzerine yazmadan (`ad (1).uz`) kalıcı adına taşınır. İndirilen dosya asla otomatik açılmaz.
+- **Klasör gönderimi (viewer → host):** FILE_OFFER'a isteğe bağlı `dir` ("Proje/alt", her parça ad kurallarına uyar, en fazla 64 parça); host dosyayı `İndirilenler\<Ürün>\Proje\alt` altına yazar, bağlantı olan alt klasörleri reddeder (`bad_name`). Eski host `dir`'i bilmez → viewer yalnızca tek dosya gönderir. Klasör indirmesi (host → viewer) viewer'da yinelemeli FS_LIST + FS_GET ile yapılır (en fazla 10 000 dosya, 32 derinlik).
 
 ## 5. Yerel ağ modu (sunucusuz)
 
