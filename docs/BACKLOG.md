@@ -72,7 +72,7 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 | S5-1 | **Sohbet** (iki yönlü, okunmadı rozeti, oturum dışında da geçmiş) + **ekranda çizim/işaretçi** (teknisyen ok/daire/serbest çizim/lazer işaretçi; host'ta tıklama geçirgen kaplama; temizle) | 0x60–0x6F | atandı |
 | S5-2 | **İki yönlü dosya yöneticisi** (host→viewer indirme, çoklu dosya + klasör, kuyruk; host'ta ayrı "Dosya alabilir" izni, varsayılan kapalı) | 0x47–0x4F | atandı |
 | S5-3 | **Oturum araçları**: oturum raporu (CSV, fatura için), uzak sistem bilgisi, kısayol menüsü (Win, Alt+Tab, Ctrl+Esc, Ctrl+Shift+Esc…), uzaktan ekran görüntüsü kaydet, hız/kalite ayarı, Wake-on-LAN, uzaktan yeniden başlat + otomatik yeniden bağlan (servis modunda) | 0x70–0x7C | atandı |
-| S5-4 | **Çoklu bağlantı**: viewer'da sekmeli çoklu oturum; host'ta aynı anda birden fazla izleyici (her biri ayrı onay, bantta hepsi listelenir) | — | bekliyor |
+| S5-4 | **Çoklu bağlantı**: viewer'da sekmeli çoklu oturum; host'ta aynı anda birden fazla izleyici (her biri ayrı onay, bantta hepsi listelenir) | — | atandı (öncelik: host'a 2 kişi) |
 | S5-5 | **Yer değiştir** (karşı taraf bana bağlansın), **adres defteri** grupları/etiketleri/notları, **davet bağlantısı/QR** (yerel ağ) | — | bekliyor |
 | S5-6 | **Ses aktarımı** (isteğe bağlı, izinli), **uzaktan yazdırma** (araştırma) | — | bekliyor |
 
