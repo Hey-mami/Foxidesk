@@ -164,8 +164,22 @@ arasına konan bir vekil ile TLS uçuşlarının bayt sayılarını ölçtü:
 | E | İzin dışı girdi (view-only iken klavye vb.) | Host yok sayar; test `Input_is_applied_only_with_control_permission`, `Clipboard_flows_both_ways_only_with_permission` | Düşük |
 | E | Geçersiz monitör indeksi | Negatif indeks reddedilir; yalnızca listedeki indeks seçilir (`HostSession.cs:365`) | Düşük |
 | T/D | Bozuk/çok büyük çerçeve | Çerçeve ≤ 8 MiB (`FrameStream.cs:35`), JSON ≤ 64 KiB, INPUT_TEXT ≤ 4 KiB, pano ≤ 1 MiB, katı UTF-8, her ayrıştırma hatası bağlantıyı kapatır; testler `ProtocolTests` | Düşük–Orta (onaydan önce 8 MiB'lık çerçeveler bellek çalkantısı yaratabilir; C# ayrıştırıcıları için fuzz testi yok) |
-| D | 30 sn sessizlik, yazma zaman aşımı, tek oturum + tek "meşgul" yanıtı | `PeerConnection`, `HostAgent.cs:171` | Düşük |
+| D | 30 sn sessizlik, yazma zaman aşımı, oturum sınırı (`MaxSessions`, onay bekleyenler dahil) + tek "meşgul" yanıtı | `PeerConnection`, `HostAgent.cs` | Düşük |
 | S | Onay penceresinde ad sahteciliği (A1): RTL geçersiz kılma, sıfır genişlikli karakterler, görünmez dolgu, aksan yığma, boşlukla uyarıyı itme | `TextSanitizer.DisplayName` — S1-4 ile görünmez dolgu harfleri, aksan sınırı (2), boşluk daraltma eklendi; testler `Display_name_strips_spoofing_characters`, `Display_name_limits_stacked_marks_and_length` | Orta: benzer harfler (Kiril "а") ve "Microsoft Destek" gibi adlar engellenemez → kimlik insana kalır (Faz 6) |
+
+### 4.4a Çoklu bağlantı (S5-4, A1/A4'e karşı)
+
+Host aynı anda en fazla `MaxSessions` viewer kabul eder (varsayılan 2, en çok 4; servis modu 1).
+
+| STRIDE | Tehdit | Önlem | Kalan risk |
+|---|---|---|---|
+| E | Onay sırtına binme: ikinci kişi ilk kişinin onayı/izinleriyle girer | Her bağlantı kendi `HostSession`'ı, kendi onay penceresi ve kendi izinleri; katılımsızda her viewer ayrı kimlik doğrular. Onay pencereleri sıraya girer (aynı anda tek pencere), her pencerede Kabul 1,5 sn pasif, izinler kapalı başlar. Biri bağlıyken gelen istekte uyarı: "Bu ek bir bağlantı isteği…". Testler `Two_viewers_each_get_own_consent_rejected_one_does_not_piggyback`, `Input_follows_each_viewers_own_permissions`, `Consent_panel_says_when_someone_is_already_connected` | Orta: kullanıcı ikinci isteği ilkinin devamı sanıp kabul edebilir (sosyal mühendislik) |
+| E | Gizli ikinci izleyici (Kural 1) | Bant **tüm** izleyicileri listeler: ad + doğrulanmış anahtardan türetilen ID (`SessionInfo.PeerId`, ad gibi taklit edilemez) + izin simgeleri + satır başına "Bağlantıyı kes", ayrıca "Hepsini kes". Bildirim alanı ve ana pencere sayıyı gösterir | Düşük |
+| D | Onay penceresi seli | Onay bekleyen bağlantılar sınıra sayılır; sınır doluyken onay penceresi açılmadan `busy`; 3 ret → 10 dk soğuma tüm istekler için geçerli | Düşük |
+| D | Yavaş viewer diğerlerini yavaşlatır | Yakalama monitör başına tek iş parçacığı (`ScreenFeed`); değişen karolar her oturumun kendi kirli haritasına yazılır; kodlama okuma kilidinde, gönderme kilit dışında; kodlayıcı, kalite, geri basınç oturum başına | Düşük |
+| T | Kontrol izni olan iki viewer aynı anda girdi gönderir | Her biri kendi izniyle; girdiler karışabilir (tasarım gereği, AnyDesk ile aynı). Bir kontrol oturumu bitince "tüm tuşları bırak" paylaşılan klavyeyi etkiler | Düşük |
+| R | Hangi izleyicinin ne yaptığı | Denetim logunda her olay `session` alanı taşır; oturum başı ayrı start/end kayıtları | Düşük |
+| E | Servis modunda çoklu oturum | Servis/arayüz ajanı kanalı tek oturumludur → `MaxSessions = 1` zorlanır | Düşük (sınırlama, ileride IPC çoklu oturum) |
 
 ### 4.4b Dosya aktarımı (S3-2, host tarafı, A1/A4'e karşı)
 
