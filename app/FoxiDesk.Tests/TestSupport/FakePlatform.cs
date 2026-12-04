@@ -205,6 +205,10 @@ internal sealed class FakePlatform : IHostPlatform
     public IFileReceiver? Files => FilesSupported ? FilesOverride ?? FakeFiles : null;
     /// <summary>Faz 7: video kodlayıcı fabrikası (null = yalnızca JPEG karolar).</summary>
     public IVideoEncoderFactory? Video { get; set; }
+    /// <summary>S5-2: göz atılabilen kökler (null = indirme yok).</summary>
+    public IFileRoots? FileRoots { get; set; }
+    /// <summary>S5-2: onay penceresine gelen istekler (FakeConsent ise).</summary>
+    public ConsentRequest[] ConsentRequests() => Consent is FakeConsent f ? [.. f.Requests] : [];
 }
 
 /// <summary>Bellekte dosya alıcı (S3-2 testleri). Kalıcı dosyalar <see cref="Committed"/>'te, silinenler <see cref="Aborted"/>'ta.</summary>
@@ -235,6 +239,10 @@ internal sealed class FakeFileReceiver : IFileReceiver
         Interlocked.Increment(ref _open);
         return new Sink(this, safeName, ms);
     }
+
+    /// <summary>S5-2: klasör gönderimi — anahtar "a/b/ad".</summary>
+    public IFileSink Begin(string safeName, IReadOnlyList<string> safeFolder, long size, string sha256Hex) =>
+        Begin(string.Join('/', safeFolder.Append(safeName)), size, sha256Hex);
 
     private sealed class GatedStream(FakeFileReceiver owner) : MemoryStream
     {

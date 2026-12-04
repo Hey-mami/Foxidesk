@@ -62,7 +62,7 @@ internal sealed partial class HostSession
         _busyReject = busyReject;
         _agentToken = agentToken;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(agentToken);
-        _files = new HostFileTransfer(conn, platform.Files, (evt, detail) => Audit(evt, detail: detail));
+        _files = new HostFileTransfer(conn, platform.Files, (evt, detail) => Audit(evt, detail: detail), RaiseFileActivity);
         _adaptive = new AdaptiveQuality(timings.Adaptive with { StartJpegQuality = timings.JpegQuality });
         _hostCodecs = HostCodecs(platform);
         conn.RoundTripMeasured = _adaptive.OnRtt; // Faz 7: PING RTT, uyarlanabilir kalitenin taban gecikmesi
@@ -149,7 +149,7 @@ internal sealed partial class HostSession
                 return;
             }
 
-            var perms = consent.Permissions ?? Permissions.None;
+            var perms = EffectivePermissions(consent.Permissions ?? Permissions.None);
             // İzinler CONSENT yazılmadan ÖNCE etkinleşir (S3-10): viewer CONSENT'i alır almaz izinli bir mesaj
             // (FILE_OFFER, girdi) gönderebilir; okuma döngüsü bu mesajı, bu iş parçacığı SendAsync'ten dönmeden
             // işleyebilir. Eskiden o arada _perms null olduğundan yasal mesaj "no_permission" alıyor/yok sayılıyordu.
@@ -217,6 +217,7 @@ internal sealed partial class HostSession
             reason = CloseReasons.PreferPeer(reason, _peerReason); // okuyucu bitti: viewer CLOSE ile neden bildirdiyse o geçerli
             // Okuyucu bitti (dosya durumuna artık yalnızca burası dokunur): yarım kalan aktarımın kısmi dosyasını sil.
             _files.AbortActive(reason);
+            await StopFileServerAsync().ConfigureAwait(false); // S5-2: süren indirmeyi durdur
 
             if (_perms?.Control == true)
             {
@@ -336,7 +337,7 @@ internal sealed partial class HostSession
         Task reader, Task pinger, CancellationToken ct)
     {
         var request = new ConsentRequest(_peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, false, null,
-            OfferUnattendedAllowlist: Unattended is not null);
+            OfferUnattendedAllowlist: Unattended is not null, OfferFileRead: _platform.FileRoots is not null);
         using var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task<ConsentResult> ask;
         try
@@ -411,6 +412,8 @@ internal sealed partial class HostSession
                 HandleUnattendedAuth(f.Payload);
             else if (f.Type is MessageType.FileOffer or MessageType.FileChunk or MessageType.FileDone or MessageType.FileCancel)
                 await _files.HandleAsync(f, _perms).ConfigureAwait(false); // izin denetimi içeride (no_permission)
+            else if (HostFileServer.IsFsType(f.Type))
+                await FileServer.HandleAsync(f).ConfigureAwait(false); // S5-2: izin denetimi içeride (no_permission)
             else
                 Dispatch(f);
         }

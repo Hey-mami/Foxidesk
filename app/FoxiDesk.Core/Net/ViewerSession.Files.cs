@@ -16,9 +16,11 @@ public sealed partial class ViewerSession
     private uint _nextFileId;
     private bool _filesClosed;
 
-    private sealed class OutgoingFile(uint id, string name, long size, CancellationToken ct)
+    private sealed class OutgoingFile(uint id, string name, long size, CancellationToken ct, string? dir = null)
     {
         public uint Id { get; } = id;
+        /// <summary>S5-2: host'taki alt klasör ("a/b") veya null.</summary>
+        public string? Dir { get; } = dir;
         public string Name { get; } = name;
         public long Size { get; } = size;
         public CancellationTokenSource Cts { get; } = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -60,13 +62,21 @@ public sealed partial class ViewerSession
     /// dosya 4 GiB'tan büyükse ("too_large") veya okunamazsa ("io") ağa hiçbir şey gönderilmez.
     /// <paramref name="ct"/> veya <see cref="CancelFile"/> iptali FILE_CANCEL gönderir ("cancelled").
     /// </summary>
-    public async Task<FileTransferResult> SendFileAsync(string path, IProgress<FileTransferProgress>? progress, CancellationToken ct)
+    public Task<FileTransferResult> SendFileAsync(string path, IProgress<FileTransferProgress>? progress, CancellationToken ct) =>
+        SendFileAsync(path, null, progress, ct);
+
+    /// <summary>
+    /// S5-2: <see cref="SendFileAsync(string, IProgress{FileTransferProgress}?, CancellationToken)"/> gibi; dosya host'ta
+    /// hedef klasörün altındaki <paramref name="remoteFolder"/> alt klasörüne yazılır (klasör gönderimi; "a/b", her parça
+    /// güvenli ad olmalı, aksi "bad_name"). null/"" = hedef klasörün kendisi.
+    /// </summary>
+    public async Task<FileTransferResult> SendFileAsync(string path, string? remoteFolder, IProgress<FileTransferProgress>? progress, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         string name = Path.GetFileName(path);
         if (!Allowed(p => p.FileTransfer))
             return Finished(FileTransferResult.Fail(name, 0, FileTransferReasons.NoPermission));
-        if (!FileNameRules.IsSafe(name))
+        if (!FileNameRules.IsSafe(name) || !string.IsNullOrEmpty(remoteFolder) && !RemotePathRules.IsValid(remoteFolder))
             return Finished(FileTransferResult.Fail(name, 0, FileTransferReasons.BadName));
 
         FileStream fs;
@@ -97,7 +107,7 @@ public sealed partial class ViewerSession
                     return Finished(FileTransferResult.Fail(name, size, FileTransferReasons.Busy));
                 if (_filesClosed)
                     return Finished(FileTransferResult.Fail(name, size, FileTransferReasons.ConnectionLost));
-                f = new OutgoingFile(++_nextFileId, name, size, ct);
+                f = new OutgoingFile(++_nextFileId, name, size, ct, string.IsNullOrEmpty(remoteFolder) ? null : remoteFolder);
                 _file = f;
             }
             FileTransferResult result;
@@ -140,7 +150,7 @@ public sealed partial class ViewerSession
                 return FileTransferResult.Fail(f.Name, f.Size, FileTransferReasons.Io); // okurken değişti
 
             offered = true;
-            var offer = new FileOfferMessage(f.Id, f.Name, (ulong)f.Size, hash);
+            var offer = new FileOfferMessage(f.Id, f.Name, (ulong)f.Size, hash, f.Dir);
             if (OfferHook is { } hook)
                 offer = hook(offer);
             if (!await TrySendFileFrameAsync(MessageType.FileOffer, FileMessages.EncodeOffer(offer), lowPriority: false, ct).ConfigureAwait(false))
@@ -315,6 +325,7 @@ public sealed partial class ViewerSession
             _filesClosed = true;
             f = _file;
         }
+        FailFsTransfers(); // S5-2: indirmeler ve bekleyen listelemeler
         f?.Finish(FileTransferReasons.ConnectionLost);
     }
 }

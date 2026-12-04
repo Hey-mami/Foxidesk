@@ -32,5 +32,8 @@ public sealed record FileTransferProgress(string Name, long Sent, long Acknowled
 /// <summary>Gönderim sonucu. <paramref name="Reason"/> başarıda null, aksi hâlde <see cref="FileTransferReasons"/> kodu.</summary>
 public sealed record FileTransferResult(string Name, long Size, bool Ok, string? Reason)
 {
+    /// <summary>S5-2 (indirme): kaydedilen dosyanın tam yolu (başarıda). Gönderimde null.</summary>
+    public string? SavedPath { get; init; }
+
     public static FileTransferResult Fail(string name, long size, string reason) => new(name, size, false, reason);
 }

@@ -273,6 +273,8 @@ public sealed partial class HostAgent : IAsyncDisposable
                 Ended = busy ? null : OnSessionEnded,
                 Unattended = busy ? null : Unattended,
                 Sas = Sas,
+                FileActivity = busy ? null : OnFileActivity,              // S5-2
+                PermissionsChanged = busy ? null : OnPermissionsChanged,  // S5-2
             };
             if (!slot.Attach(session))
             {
@@ -429,6 +431,12 @@ public sealed partial class HostAgent : IAsyncDisposable
 
         public Task? Task { get; set; }
         public CancellationToken Token => _cts.Token;
+
+        /// <summary>S5-2: kurulmuş oturum (onay bekliyor olabilir); yoksa null.</summary>
+        public HostSession? Session
+        {
+            get { lock (_lock) return _closed ? null : _session; }
+        }
 
         public bool Attach(HostSession session)
         {

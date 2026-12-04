@@ -3,7 +3,8 @@ using System.Text.Json;
 
 namespace FoxiDesk.Core.Protocol;
 
-internal sealed record FileOfferMessage(uint Id, string Name, ulong Size, string Sha256Hex);
+/// <param name="Dir">S5-2: isteğe bağlı alt klasör ("a/b"); null = hedef klasörün kendisi. Doğrulaması host'ta (bad_name).</param>
+internal sealed record FileOfferMessage(uint Id, string Name, ulong Size, string Sha256Hex, string? Dir = null);
 
 internal readonly record struct FileOffsetMessage(uint Id, ulong Offset);
 
@@ -22,7 +23,7 @@ internal static class FileMessages
     // ── FILE_OFFER ───────────────────────────────────────────────────────────
     public static byte[] EncodeOffer(FileOfferMessage m) => JsonSerializer.SerializeToUtf8Bytes(new FileOfferDto
     {
-        Id = m.Id, Name = m.Name, Size = m.Size, Sha256 = m.Sha256Hex,
+        Id = m.Id, Name = m.Name, Size = m.Size, Sha256 = m.Sha256Hex, Dir = string.IsNullOrEmpty(m.Dir) ? null : m.Dir,
     }, CoreJsonContext.Default.FileOfferDto);
 
     public static FileOfferMessage DecodeOffer(ReadOnlySpan<byte> p)
@@ -32,7 +33,7 @@ internal static class FileMessages
             throw new ProtocolException("FILE_OFFER alanları eksik.");
         if (!IsSha256Hex(hash))
             throw new ProtocolException("FILE_OFFER sha256 geçersiz.");
-        return new FileOfferMessage(id, name, size, hash.ToLowerInvariant());
+        return new FileOfferMessage(id, name, size, hash.ToLowerInvariant(), d.Dir);
     }
 
     // ── FILE_ACCEPT / FILE_ACK ───────────────────────────────────────────────

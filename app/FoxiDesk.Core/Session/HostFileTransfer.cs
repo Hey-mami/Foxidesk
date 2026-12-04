@@ -22,6 +22,9 @@ internal sealed class HostFileTransfer
     private readonly PeerConnection _conn;
     private readonly IFileReceiver? _receiver;
     private readonly Action<string, string> _audit;
+    private readonly Action<FileActivity>? _activity;
+    /// <summary>S5-2: host kullanıcısı iptal istedi (UI iş parçacığından); okuma döngüsü bir sonraki parçada uygular.</summary>
+    private volatile bool _cancelRequested;
     private readonly HashSet<uint> _closedIds = [];
     private readonly Queue<uint> _closedOrder = new();
     private Incoming? _active;
@@ -45,11 +48,23 @@ internal sealed class HostFileTransfer
     }
 
     /// <param name="audit">(olay, ayrıntı): "file_received" / "file_rejected"; ayrıntıda yalnızca güvenli ad (veya ad özeti) ve boyut.</param>
-    public HostFileTransfer(PeerConnection conn, IFileReceiver? receiver, Action<string, string> audit)
+    /// <param name="activity">S5-2: bant için aktarım durumu (okuma iş parçacığından).</param>
+    public HostFileTransfer(PeerConnection conn, IFileReceiver? receiver, Action<string, string> audit, Action<FileActivity>? activity = null)
     {
         _conn = conn;
         _receiver = receiver;
         _audit = audit;
+        _activity = activity;
+    }
+
+    /// <summary>
+    /// S5-2: host kullanıcısı süren alımı iptal etti (herhangi bir iş parçacığından). Viewer'dan gelen bir sonraki parçada
+    /// kısmi dosya silinir ve viewer'a <c>FILE_RESULT cancelled</c> gider. Etkin aktarım yoksa etkisiz.
+    /// </summary>
+    public void RequestCancel()
+    {
+        if (Volatile.Read(ref _active) is not null)
+            _cancelRequested = true;
     }
 
     /// <summary>Test/tanılama: etkin aktarım var mı.</summary>
@@ -86,6 +101,7 @@ internal sealed class HostFileTransfer
         try
         {
             AbortSink(a);
+            Report(a, FileActivityState.Finished, TextSanitizer.ReasonCode(reason));
             _audit("file_rejected", Detail(TextSanitizer.ReasonCode(reason), a.Size, a.Name));
         }
         catch (Exception ex)
@@ -101,13 +117,14 @@ internal sealed class HostFileTransfer
             throw new ProtocolException("FILE_OFFER kimliği yeniden kullanıldı.");
 
         string? reject = null;
+        string[] folder = [];
         if (perms?.FileTransfer != true)
             reject = FileTransferReasons.NoPermission;
         else if (_active is not null)
             reject = FileTransferReasons.Busy;
         else if (o.Size > ProtocolLimits.MaxFileSize)
             reject = FileTransferReasons.TooLarge;
-        else if (!FileNameRules.IsSafe(o.Name))
+        else if (!FileNameRules.IsSafe(o.Name) || o.Dir is not null && !RemotePathRules.TrySplit(o.Dir, out folder))
             reject = FileTransferReasons.BadName;
         else if (_receiver is null)
             reject = FileTransferReasons.Rejected;
@@ -123,7 +140,12 @@ internal sealed class HostFileTransfer
         IFileSink sink;
         try
         {
-            sink = _receiver!.Begin(o.Name, size, o.Sha256Hex);
+            sink = folder.Length == 0 ? _receiver!.Begin(o.Name, size, o.Sha256Hex) : _receiver!.Begin(o.Name, folder, size, o.Sha256Hex);
+        }
+        catch (NotSupportedException)
+        {
+            await RejectAsync(o.Id, FileTransferReasons.Rejected, size, o.Name).ConfigureAwait(false);
+            return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -146,7 +168,9 @@ internal sealed class HostFileTransfer
             return;
         }
         a.Received = a.LastAck = offset;
+        _cancelRequested = false;
         _active = a;
+        Report(a, FileActivityState.Started, null);
         await _conn.SendAsync(MessageType.FileAccept,
             FileMessages.EncodeOffset(new FileOffsetMessage(o.Id, (ulong)offset))).ConfigureAwait(false);
     }
@@ -195,6 +219,11 @@ internal sealed class HostFileTransfer
             throw new ProtocolException("FILE_CHUNK dosya boyutunu aşıyor.");
         if (a.Received + len - a.LastAck > ProtocolLimits.FileWindowBytes)
             throw new ProtocolException("FILE_CHUNK akış penceresini aşıyor.");
+        if (_cancelRequested)
+        {
+            await FailActiveAsync(a, FileTransferReasons.Cancelled).ConfigureAwait(false);
+            return;
+        }
 
         try
         {
@@ -211,6 +240,7 @@ internal sealed class HostFileTransfer
         if (a.Received - a.LastAck >= ProtocolLimits.FileAckEveryBytes)
         {
             a.LastAck = a.Received;
+            Report(a, FileActivityState.Progress, null);
             await _conn.SendAsync(MessageType.FileAck,
                 FileMessages.EncodeOffset(new FileOffsetMessage(a.Id, (ulong)a.Received))).ConfigureAwait(false);
         }
@@ -227,6 +257,11 @@ internal sealed class HostFileTransfer
         }
         if (a.Received != a.Size)
             throw new ProtocolException("FILE_DONE dosya tamamlanmadan geldi.");
+        if (_cancelRequested)
+        {
+            await FailActiveAsync(a, FileTransferReasons.Cancelled).ConfigureAwait(false);
+            return;
+        }
 
         byte[] actual = a.Hash.GetHashAndReset();
         byte[] expected = Convert.FromHexString(a.Sha256Hex);
@@ -250,6 +285,7 @@ internal sealed class HostFileTransfer
         }
         Close(a);
         a.Dispose();
+        Report(a, FileActivityState.Finished, null);
         _audit("file_received", Detail(null, a.Size, string.IsNullOrEmpty(saved) ? a.Name : saved));
         await _conn.SendAsync(MessageType.FileResult,
             FileMessages.EncodeResult(new FileResultMessage(a.Id, true, null))).ConfigureAwait(false);
@@ -268,6 +304,7 @@ internal sealed class HostFileTransfer
     {
         Close(a);
         AbortSink(a);
+        Report(a, FileActivityState.Finished, reason);
         _audit("file_rejected", Detail(reason, a.Size, a.Name));
         await _conn.SendAsync(MessageType.FileResult,
             FileMessages.EncodeResult(new FileResultMessage(a.Id, false, reason))).ConfigureAwait(false);
@@ -286,6 +323,14 @@ internal sealed class HostFileTransfer
         if (ReferenceEquals(_active, a))
             _active = null;
         Remember(a.Id);
+    }
+
+    private void Report(Incoming a, FileActivityState state, string? reason)
+    {
+        if (_activity is not { } cb)
+            return;
+        try { cb(new FileActivity(FileDirection.FromViewer, state, a.Name, a.Size, a.Received, reason)); }
+        catch (Exception ex) { CoreLog.Warn("file activity handler failed", ex); }
     }
 
     private void Remember(uint id)
