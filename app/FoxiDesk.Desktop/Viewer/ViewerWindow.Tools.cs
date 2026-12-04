@@ -41,6 +41,7 @@ public partial class ViewerWindow : IViewerToolsView
 
     private ContextMenu BuildToolsMenu()
     {
+        _qualityItems.Clear();
         var menu = new ContextMenu { DataContext = _vm };
 
         var shortcuts = new MenuItem { Header = Label("Kısayol gönder") };
@@ -181,10 +182,31 @@ public partial class ViewerWindow : IViewerToolsView
         if (_toolsMenu != null) _toolsMenu.IsOpen = false;
     }
 
-    /// <summary>Örnek kip: araç menüsünü açık gösterir (ekran görüntüsü senaryosu).</summary>
+    /// <summary>
+    /// Örnek kip: araç menüsünü açık gösterir (ekran görüntüsü senaryosu). Açılır pencere (popup) pencere çiziminde
+    /// görünmediği için menü tuvalin sağ üstüne yerleştirilir.
+    /// </summary>
     internal void OpenToolsMenuForSample()
     {
         _vm.CaptureSystemKeys = true;
-        OpenToolsMenu(SessionToolsButton);
+        if (!_sample)
+        {
+            OpenToolsMenu(SessionToolsButton);
+            return;
+        }
+        var menu = BuildToolsMenu();
+        RefreshToolsMenu();
+        menu.HorizontalAlignment = HorizontalAlignment.Right;
+        menu.VerticalAlignment = VerticalAlignment.Top;
+        menu.Margin = new Thickness(0, 4, 120, 0);
+        CanvasHost.Children.Add(menu);
+    }
+
+    /// <summary>Ekran görüntüsü senaryosu için örnek viewer (araç menüsü açık).</summary>
+    public static ViewerWindow CreateToolsSample()
+    {
+        var w = CreateSample("connected");
+        w.OpenToolsMenuForSample();
+        return w;
     }
 }
