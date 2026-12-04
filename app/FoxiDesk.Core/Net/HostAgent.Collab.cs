@@ -6,8 +6,6 @@ namespace FoxiDesk.Core.Net;
 /// <summary>S5-1: sohbet ve ekranda çizim — host ajanının arayüze açılan kısmı.</summary>
 public sealed partial class HostAgent
 {
-    private volatile bool _annotationAllowed = true;
-
     /// <summary>
     /// Sohbet açık (HELLO'da <c>caps.chat</c>). Varsayılan false: mesajları gösterecek arayüzü olmayan ana bilgisayar
     /// (ör. servis modu) sohbeti ilan etmez; viewer'da düğme pasif kalır.
@@ -20,28 +18,28 @@ public sealed partial class HostAgent
     public bool AnnotationSupported { get; init; }
 
     /// <summary>
-    /// Host kullanıcısının "çizime izin ver" seçimi (varsayılan true; yalnızca <see cref="AnnotationSupported"/> iken anlamlı).
-    /// Değişince süren oturuma hemen ANNOTATE_STATE gönderilir; false iken gelen çizim komutları yok sayılır.
+    /// <paramref name="sessionId"/> oturumunda host kullanıcısının "çizime izin ver" seçimi (oturum başına; her oturum
+    /// izinli başlar; yalnızca <see cref="AnnotationSupported"/> iken anlamlı). Değişince viewer'a hemen ANNOTATE_STATE
+    /// gönderilir; false iken gelen çizim komutları yok sayılır. Oturum yoksa false döner.
     /// </summary>
-    public bool AnnotationAllowed
+    public bool SetAnnotationAllowed(string sessionId, bool allowed)
     {
-        get => _annotationAllowed;
-        set
-        {
-            if (_annotationAllowed == value)
-                return;
-            _annotationAllowed = value;
-            if (ActiveSession() is { } s)
-                CoreLog.Observe(s.PushAnnotationStateAsync().AsTask(), "annotation state");
-        }
+        ArgumentNullException.ThrowIfNull(sessionId);
+        if (FindSession(sessionId) is not { } s)
+            return false;
+        CoreLog.Observe(s.SetAnnotationAllowedAsync(allowed).AsTask(), "annotation state");
+        return true;
     }
+
+    /// <summary><paramref name="sessionId"/> oturumunda çizime izin var mı (oturum yoksa false).</summary>
+    public bool IsAnnotationAllowed(string sessionId) => FindSession(sessionId)?.AnnotationAllowed ?? false;
 
     /// <summary>Viewer'dan sohbet mesajı (arka plan iş parçacığından). Metin temizlenmiş düz metindir; Core saklamaz/loglamaz.</summary>
     public event Action<SessionInfo, ChatMessage>? ChatReceived;
 
     /// <summary>
     /// Viewer'dan çizim komutu (arka plan iş parçacığından; sırayla). Yalnızca onaylı oturumda ve
-    /// <see cref="AnnotationAllowed"/> iken. <see cref="AnnotationEvent.Monitor"/>: o an yakalanan monitör.
+    /// o oturumda çizime izin varken (<see cref="SetAnnotationAllowed"/>). <see cref="AnnotationEvent.Monitor"/>: o an yakalanan monitör.
     /// </summary>
     public event Action<SessionInfo, AnnotationEvent>? AnnotationReceived;
 
@@ -64,7 +62,7 @@ public sealed partial class HostAgent
     {
         ArgumentNullException.ThrowIfNull(sessionId);
         ArgumentNullException.ThrowIfNull(text);
-        return ActiveSession() is { } s && s.SessionId == sessionId
+        return FindSession(sessionId) is { } s
             ? s.SendChatAsync(text, senderName)
             : ValueTask.FromResult(ChatSendStatus.Unavailable);
     }
@@ -76,6 +74,8 @@ public sealed partial class HostAgent
             slot = _active;
         return slot?.Session;
     }
+
+    private HostSession? FindSession(string sessionId) => ActiveSession() is { } s && s.SessionId == sessionId ? s : null;
 
     private void OnChat(SessionInfo info, ChatMessage message) => CoreLog.Raise(ChatReceived, info, message, nameof(ChatReceived));
 

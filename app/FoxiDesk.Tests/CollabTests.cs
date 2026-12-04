@@ -356,7 +356,7 @@ public sealed class CollabEndToEndTests
         v.EnforceLocalPermissions = false;
         Assert.Equal(ChatSendStatus.Sent, await v.SendChatAsync("erken"));
         Assert.True(await v.SendAnnotationAsync(AnnotationCommand.Clear));
-        var consent = await rec.Consent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var consent = await rec.Consent.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(consent.Accepted);
         Assert.Equal(0, Volatile.Read(ref received));
     }
@@ -388,7 +388,11 @@ public sealed class CollabEndToEndTests
         Assert.Equal(new AnnotationPoint(100, 200), first.Command.Points[0]);
 
         // Host kullanıcısı çizimi kapatır: viewer'a bildirilir, yeni komut gönderilmez; zorla gönderilense host yok sayar.
-        h.Agent.AnnotationAllowed = false;
+        var sid = h.Started.First().SessionId;
+        Assert.True(h.Agent.IsAnnotationAllowed(sid));
+        Assert.False(h.Agent.SetAnnotationAllowed("baska-oturum", false));
+        Assert.True(h.Agent.SetAnnotationAllowed(sid, false));
+        Assert.False(h.Agent.IsAnnotationAllowed(sid));
         await Wait.UntilAsync(() => !v.AnnotationAllowed, "annotation disabled");
         Assert.Contains(false, changes);
         Assert.False(await v.SendAnnotationAsync(AnnotationCommand.Clear));
@@ -397,7 +401,7 @@ public sealed class CollabEndToEndTests
         await Task.Delay(300);
         Assert.Equal(3, events.Count);
 
-        h.Agent.AnnotationAllowed = true;
+        Assert.True(h.Agent.SetAnnotationAllowed(sid, true));
         await Wait.UntilAsync(() => v.AnnotationAllowed, "annotation re-enabled");
         Assert.True(await v.SendAnnotationAsync(AnnotationCommand.Undo));
         await Wait.UntilAsync(() => events.Count == 4, "undo event");

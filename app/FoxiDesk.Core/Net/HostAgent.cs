@@ -275,7 +275,6 @@ public sealed partial class HostAgent : IAsyncDisposable
                 Sas = Sas,
                 ChatEnabled = ChatEnabled && !busy,       // S5-1
                 AnnotationSupported = AnnotationSupported && !busy,
-                AnnotationAllowed = () => _annotationAllowed,
                 ChatIn = busy ? null : OnChat,
                 AnnotationIn = busy ? null : OnAnnotation,
             };

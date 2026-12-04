@@ -25,8 +25,17 @@ internal sealed partial class HostSession
     /// <summary>Bu host'ta çizim kaplaması var (HELLO <c>caps.annotate</c>); false ise ANNOTATE yok sayılır.</summary>
     public bool AnnotationSupported { get; init; }
 
-    /// <summary>Host kullanıcısının anlık "çizime izin ver" ayarı (ajan sağlar). null = izin yok.</summary>
-    public Func<bool>? AnnotationAllowed { get; init; }
+    private volatile bool _annotationAllowed = true;
+
+    /// <summary>Bu oturumda host kullanıcısının "çizime izin ver" seçimi (oturum başına; varsayılan true).</summary>
+    internal bool AnnotationAllowed => _annotationAllowed;
+
+    /// <summary>Çizim iznini değiştirir; onaylı oturumda hemen ANNOTATE_STATE gönderilir.</summary>
+    internal ValueTask SetAnnotationAllowedAsync(bool allowed)
+    {
+        _annotationAllowed = allowed;
+        return PushAnnotationStateAsync();
+    }
 
     public Action<SessionInfo, ChatMessage>? ChatIn { get; init; }
 
@@ -35,7 +44,7 @@ internal sealed partial class HostSession
     /// <summary>Onaylı oturumun kimliği (<see cref="SessionInfo.SessionId"/>); onaydan önce null.</summary>
     internal string? SessionId => _sessionInfo?.SessionId;
 
-    private bool AnnotationActive => AnnotationSupported && _viewerAnnotate && AnnotationAllowed?.Invoke() == true;
+    private bool AnnotationActive => AnnotationSupported && _viewerAnnotate && _annotationAllowed;
 
     /// <summary>HELLO'dan sonra (okuma döngüsü başlamadan): viewer yetenekleri.</summary>
     private void SetViewerCaps(HelloMessage hello)
