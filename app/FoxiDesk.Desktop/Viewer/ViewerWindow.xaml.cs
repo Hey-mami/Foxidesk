@@ -79,6 +79,7 @@ public partial class ViewerWindow : Window, IViewerView
         MaxButton.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         CloseWindowButton.Click += (_, _) => Close();
         StateChanged += (_, _) => UpdateChromeForState();
+        InitTools(); // S5-3
 
         // Açılış boyutu: çalışma alanının %80'i (en az 800×600 DIP).
         var area = SystemParameters.WorkArea;
@@ -322,6 +323,7 @@ public partial class ViewerWindow : Window, IViewerView
         base.OnClosing(e);
         if (e.Cancel) return;
         CloseKeySheet(false);
+        CloseTools(); // S5-3
         _vm.OnClosing();
         Surface.Detach();
         _pullDownHideTimer.Stop();

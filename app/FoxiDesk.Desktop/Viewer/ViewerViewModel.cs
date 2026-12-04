@@ -57,7 +57,7 @@ internal interface IViewerView
 /// dağıtıcı (Dispatcher) üzerinden. Giden girdi mesajları deneme başına tek bir kuyruktan sırayla gönderilir
 /// (UI iş parçacığı hiçbir zaman ağ için beklemez). "Yeniden bağlan" her seferinde yeni bir deneme (kuyruk + iptal) açar.
 /// </summary>
-public sealed class ViewerViewModel : ObservableObject
+public sealed partial class ViewerViewModel : ObservableObject
 {
     private readonly ViewerRequest? _request;
     private readonly Dispatcher _dispatcher;
@@ -114,7 +114,8 @@ public sealed class ViewerViewModel : ObservableObject
         DismissFileCommand = new RelayCommand(() => FileStrip = FileStripKind.Hidden);
         TogglePinCommand = new RelayCommand(() => ToolbarPinned = !ToolbarPinned);
         // S4-2: Ctrl+Alt+Del yalnızca host destekliyorsa (servis modu + ilke) ve kontrol izni varken.
-        SasCommand = new RelayCommand(() => { Enqueue(s => s.SendSasAsync()); _view?.FocusRemote(); }, () => CanSendSas);
+        SasCommand = new RelayCommand(() => { _history?.Use(FoxiDesk.Core.Diagnostics.SessionFeatures.Sas); Enqueue(s => s.SendSasAsync()); _view?.FocusRemote(); }, () => CanSendSas);
+        InitTools(); // S5-3
 
         ConnectingText = $"{ViewerText.FormatTarget(_targetId)} cihazına bağlanılıyor…";
         UpdateTitle();
@@ -641,6 +642,7 @@ public sealed class ViewerViewModel : ObservableObject
         s.CursorReceived += c => Post(a, () => { if (!a.Ended) _view?.SetRemoteCursor(c); });
         s.ClipboardReceived += OnRemoteClipboard;
         s.Closed += reason => Post(a, () => OnEnded(a, reason));
+        AttachTools(a, s); // S5-3
 
         SecurityCode = s.SecurityCode;
         CardTitle = "Karşı tarafın onayı bekleniyor";
@@ -673,6 +675,7 @@ public sealed class ViewerViewModel : ObservableObject
         Connected?.Invoke(_targetId, ViewerText.PeerNameOrNull(a.Session.PeerName) ?? "");
         _waitingImage = !_hasImage;
         State = ViewerState.Connected;
+        OnToolsConnected(a); // S5-3
         _view?.SetInputEnabled(r.Permissions.Control);
         // Pano otomatik BAŞLAMAZ: host izin verse de teknisyen "Panoyu paylaş"ı açmalı (W-1).
         _qualityTimer.Start();
@@ -737,6 +740,7 @@ public sealed class ViewerViewModel : ObservableObject
             $"Bağlantı yolu: {PathText}\n" +
             "Şifreleme: Uçtan uca (TLS 1.3)\n" +
             $"İzinler: {PermissionsText}";
+        UpdateToolStats(fps); // S5-3
     }
 
     /// <summary>Karşı tarafın adı; ad yoksa (boş/"?") hedef ID.</summary>
@@ -785,6 +789,8 @@ public sealed class ViewerViewModel : ObservableObject
     private void OnEnded(Attempt a, string reason)
     {
         if (a.Ended) return;
+        if (TryStartRestartWait(a)) return; // S5-3
+        FinishHistory(reason);
         var rejected = reason == "rejected";
         Fail(a, ViewerText.EndTitle(reason), ViewerText.EndReason(reason), null, canRetry: true, error: reason is "error" or "protocol", rejected: rejected);
     }
@@ -1122,6 +1128,7 @@ public sealed class ViewerViewModel : ObservableObject
     {
         if (_closing) return;
         _closing = true;
+        CloseTools(); // S5-3
         var a = _current;
         _view?.ReleaseAllInput();      // tuş bırakmaları kuyruğa girer
         _view?.SetInputEnabled(false);
@@ -1194,6 +1201,7 @@ public sealed class ViewerViewModel : ObservableObject
                 _sampleRtt = TimeSpan.FromMilliseconds(38);
                 _sampleCodec = "h264";
                 _sampleCodecHw = true;
+                ApplyToolsSample(); // S5-3
                 UpdateQuality();
                 if (state == "filedrop")
                 {

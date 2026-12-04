@@ -412,6 +412,15 @@ internal sealed class RemoteSurface : Border
         ApplyDecoded(w, h, [new DecodedTile(new PixelRect(0, 0, w, h), px)]);
     }
 
+    /// <summary>S5-3: o anki uzak görüntünün donmuş kopyası (imleç hariç). Görüntü yoksa null. UI iş parçacığında.</summary>
+    public BitmapSource? Snapshot()
+    {
+        if (_bitmap == null) return null;
+        var copy = _bitmap.Clone();
+        copy.Freeze();
+        return copy;
+    }
+
     /// <summary>UI iş parçacığında çağrılır.</summary>
     public void SetCursor(CursorState state)
     {

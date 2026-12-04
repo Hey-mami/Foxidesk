@@ -45,24 +45,69 @@ public static class RemoteShortcuts
 
 /// <summary>
 /// S5-3: "Sistem kısayollarını uzak bilgisayara gönder" açıkken alt düzey klavye kancasının (WH_KEYBOARD_LL) hangi
-/// tuşları yerelden alıp uzağa göndereceği. Yalnızca Windows'un uygulamaya iletmeden kendisinin işlediği kısayollar
-/// alınır; diğer tuşlar normal yoldan (metin modu dahil) gider.
+/// tuşları yerelden alıp uzağa göndereceği. Windows'un uygulamaya iletmeden kendisinin işlediği kısayollar alınır
+/// (Win, Alt+Tab, Ctrl+Esc, PrtSc…). Fiziksel klavye modunda Ctrl/Alt da kancadan gider (sıra korunsun, yerel Alt menüsü
+/// açılmasın); metin modunda AltGr karakterleri bozulmasın diye Ctrl/Alt normal yoldan gider.
+/// Bir tuşun basılışı alındıysa bırakılışı da alınır (karşı tarafta takılı tuş kalmaz). Yalnızca kancanın iş parçacığı.
 /// </summary>
-public static class SystemKeyFilter
+public sealed class SystemKeyFilter
 {
-    public const int VkTab = 0x09, VkEscape = 0x1B, VkSnapshot = 0x2C, VkLWin = 0x5B, VkRWin = 0x5C, VkF4 = 0x73, VkSpace = 0x20;
+    public const int VkTab = 0x09, VkControl = 0x11, VkMenu = 0x12, VkEscape = 0x1B, VkSpace = 0x20, VkSnapshot = 0x2C,
+        VkLWin = 0x5B, VkRWin = 0x5C, VkF4 = 0x73, VkLControl = 0xA2, VkRControl = 0xA3, VkLMenu = 0xA4, VkRMenu = 0xA5;
 
-    /// <param name="vk">Sanal tuş kodu.</param>
-    /// <param name="altDown">Alt basılı (LLKHF_ALTDOWN).</param>
-    /// <param name="ctrlDown">Ctrl basılı.</param>
-    /// <param name="winDown">Win basılı (bu kanca tarafından alınmış).</param>
-    public static bool ShouldCapture(int vk, bool altDown, bool ctrlDown, bool winDown) => vk switch
+    private readonly HashSet<int> _captured = [];
+    private bool _ctrl, _alt, _win;
+
+    /// <summary>Ctrl/Alt da alınsın mı (fiziksel klavye modu).</summary>
+    public bool CaptureModifiers { get; set; } = true;
+
+    /// <summary>Alınmış, henüz bırakılmamış tuş var mı.</summary>
+    public bool HasCaptured => _captured.Count > 0;
+
+    /// <summary>
+    /// Bir tuş olayı. <paramref name="active"/>: yakalama şu an açık mı (anahtar açık, pencere önde, uzak yüzey odakta).
+    /// true: tuş yerelden alınmalı ve uzağa gönderilmeli.
+    /// </summary>
+    public bool Process(int vk, bool up, bool active)
+    {
+        if (up)
+        {
+            SetModifier(vk, false);
+            return _captured.Remove(vk);
+        }
+        SetModifier(vk, true);
+        if (_captured.Contains(vk)) return true; // otomatik tekrar
+        if (!active || !ShouldCapture(vk)) return false;
+        _captured.Add(vk);
+        return true;
+    }
+
+    /// <summary>Yakalama kapanınca: henüz bırakılmamış alınmış tuşlar (uzakta bırakılmalı).</summary>
+    public IReadOnlyList<int> TakeCaptured()
+    {
+        var list = _captured.ToList();
+        _captured.Clear();
+        return list;
+    }
+
+    public bool ShouldCapture(int vk) => vk switch
     {
         VkLWin or VkRWin or VkSnapshot => true,
-        VkTab => altDown,                 // Alt+Tab
-        VkEscape => altDown || ctrlDown,  // Alt+Esc, Ctrl+Esc, Ctrl+Shift+Esc
-        VkF4 => altDown,                  // Alt+F4 uzaktaki pencereyi kapatsın, viewer'ı değil
-        VkSpace => altDown,               // Alt+Boşluk pencere menüsü
-        _ => winDown,                      // Win+<tuş> (Win+R, Win+E …) bütünüyle uzağa
+        VkControl or VkMenu or VkLControl or VkRControl or VkLMenu or VkRMenu => CaptureModifiers,
+        VkTab => _alt,                // Alt+Tab
+        VkEscape => _alt || _ctrl,    // Alt+Esc, Ctrl+Esc, Ctrl+Shift+Esc
+        VkF4 => _alt,                 // Alt+F4 uzaktaki pencereyi kapatsın, viewer'ı değil
+        VkSpace => _alt,              // Alt+Boşluk pencere menüsü
+        _ => _win,                    // Win+<tuş> (Win+R, Win+E …) bütünüyle uzağa
     };
+
+    private void SetModifier(int vk, bool down)
+    {
+        switch (vk)
+        {
+            case VkControl or VkLControl or VkRControl: _ctrl = down; break;
+            case VkMenu or VkLMenu or VkRMenu: _alt = down; break;
+            case VkLWin or VkRWin: _win = down; break;
+        }
+    }
 }
