@@ -315,6 +315,15 @@ public static class ScreenshotRunner
             w.Width = 640;
             return w;
         });
+        // S5-1: sohbet yan paneli açık; ekranda çizim paleti (okunmamış rozeti ile); dar pencerede sohbet.
+        yield return ("93-viewer-chat", () => Viewer.ViewerWindow.CreateSample("chat"));
+        yield return ("94-viewer-annotate", () => Viewer.ViewerWindow.CreateSample("annotate"));
+        yield return ("95-viewer-chat-narrow", () =>
+        {
+            var w = Viewer.ViewerWindow.CreateSample("chat");
+            w.Width = 800;
+            return w;
+        });
 
         yield return ("70-banner-control", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: true)), null, default, live: false));
         yield return ("71-banner-view", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: false)), null, default, live: false));
@@ -322,6 +331,26 @@ public static class ScreenshotRunner
         {
             var s = new SessionViewModel(SampleSession(control: true)) { IncomingFile = "Dosya alındı: rapor.xlsx" };
             return new SessionBannerWindow(s, null, default, live: false);
+        });
+        // S5-1: bantta sohbet (2 okunmamış) ve çizim düğmeleri; host sohbet penceresi.
+        yield return ("73-banner-collab", () =>
+        {
+            var s = new SessionViewModel(SampleSession(control: true)) { ChatEnabled = true, AnnotationEnabled = true };
+            s.Chat.Receive("Merhaba, bağlandım. Ekranınızda gösteriyorum.", DateTimeOffset.Now);
+            s.Chat.Receive("Sağ alttaki simgeye bakın.", DateTimeOffset.Now);
+            return new SessionBannerWindow(s, null, default, live: false);
+        });
+        yield return ("74-host-chat", () =>
+        {
+            var s = new SessionViewModel(SampleSession(control: true));
+            var t = new DateTimeOffset(2026, 11, 20, 10, 41, 0, TimeSpan.FromHours(3));
+            s.Chat.PeerName = s.PeerName;
+            s.Chat.SetSender(_ => Task.FromResult(FoxiDesk.Core.Net.ChatSendStatus.Sent));
+            s.Chat.AddSystem(Views.Chat.ChatTexts.Started, t);
+            s.Chat.Receive("Merhaba, yazıcı sorununa bakmak için bağlandım. Ekranınızda kırmızı okla gösteriyorum.", t.AddMinutes(1));
+            s.Chat.AddMine("Tamam, görüyorum. Teşekkürler!", t.AddMinutes(2));
+            s.Chat.Draft = "Şimdi deniyorum.";
+            return new Views.Chat.HostChatWindow(s.Chat);
         });
     }
 
@@ -441,6 +470,7 @@ public static class ScreenshotRunner
         finally
         {
             if (w is SessionBannerWindow banner) banner.CloseBanner();
+            else if (w is Views.Chat.HostChatWindow chat) chat.CloseForGood();
             else w.Close();
             Pump();
         }
