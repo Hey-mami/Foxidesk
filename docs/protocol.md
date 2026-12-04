@@ -126,11 +126,17 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x46 | FILE_ACK | H→V | JSON `{"id":..,"offset":<u64>}` — host'un o ana kadar aldığı bayt (akış denetimi) |
 | 0x50 | SAS_REQ | V→H | boş — Ctrl+Alt+Del (S4-2). Yalnızca host HELLO'da `caps.sas=true` dediyse ve `perms.control=true` ise; aksi hâlde host **yok sayar**. Host saniyede en fazla bir SAS işler |
 | 0x51 | UNATTENDED_AUTH | V→H | JSON `{"password":"..."}` (1–256 karakter) — katılımsız erişim (S4-2). Yalnızca viewer HELLO'da `caps.unattended=true` dediyse, HELLO'dan sonra **bir kez**; aksi protokol ihlali |
+| 0x60 | CHAT | ↔ | ikili: `u8 n, n bayt gönderen adı (UTF-8, 0..192; 0 = ad yok), metin (UTF-8, 1..12000 bayt, ≤ 4000 karakter)` — oturum içi sohbet (S5-1, §4.4) |
+| 0x61 | ANNOTATE_STATE | H→V | JSON `{"enabled":true}` — host ekranda çizime izin veriyor mu (S5-1, §4.4) |
+| 0x62 | ANNOTATE | V→H | ikili çizim komutu (S5-1, §4.4) |
+| 0x63–0x6F | — | — | S5-1 için ayrılmış (kullanılmıyor) |
 | 0x7D | PONG | ↔ | `u64` (PING'deki değer) |
 | 0x7E | PING | ↔ | `u64` gönderenin zaman damgası (ms) |
 | 0x7F | CLOSE | ↔ | JSON `{"reason":"user"}` |
 
 **HELLO yetenekleri (S4-2):** `caps.sas` (host → viewer, bool): uzaktan Ctrl+Alt+Del destekleniyor (servis modu + `SoftwareSASGeneration` ilkesi). `caps.unattended` (viewer → host, bool): viewer HELLO'dan hemen sonra UNATTENDED_AUTH gönderecek. İkisi de yalnızca `true` iken yazılır; eksik = `false` (eski sürümlerle uyumlu).
+
+**HELLO yetenekleri (S5-1):** `caps.chat` (↔, bool): sohbet destekleniyor. `caps.annotate` (↔, bool): host'ta çizim kaplaması var (host) / viewer çizim gönderebilir ve ANNOTATE_STATE'i anlar (viewer). Yalnızca `true` iken yazılır.
 
 ### 4.1 Akış
 
@@ -201,6 +207,34 @@ V: FILE_DONE(id) →
 - **Öncelik:** FILE_CHUNK düşük önceliklidir: viewer, bekleyen başka bir çerçeve (girdi, ACK, PING) varsa önce onu yazar. Ekran karoları ters yönde akar; pencere 1 MiB ile sınırlı olduğu için TILES ACK gecikmesi de sınırlıdır.
 - **Bitiş:** FILE_DONE'da host SHA-256'yı karşılaştırır: eşitse dosyayı kalıcı adına taşır (`ok=true`), değilse kısmi dosyayı siler (`hash_mismatch`). FILE_CANCEL (V→H) → host kısmi dosyayı siler ve `FILE_RESULT cancelled` döner. H→V FILE_CANCEL viewer'da aktarımı `cancelled` ile bitirir. Bağlantı koparsa host kısmi dosyayı siler. Disk hatası → `io`; platform dosya kabul etmiyorsa → `rejected`.
 - Viewer v1'de FILE_OFFER/CHUNK/DONE almaz (protokol ihlali); host FILE_ACCEPT/ACK/RESULT almaz.
+
+### 4.4 Sohbet ve ekranda çizim (S5-1, kodlar 0x60–0x6F)
+
+**Ortak:** üç mesaj da yalnızca CONSENT (kabul) sonrasında anlamlıdır. Onaydan önce gelen CHAT/ANNOTATE **biçim olarak doğrulanır** (bozuksa protokol ihlali) ama içerik **yok sayılır**. Relay hiçbirini göremez (iç TLS); Core içerik loglamaz, denetim kaydına yazmaz, diske yazmaz.
+
+**CHAT (0x60, ↔):** yalnızca iki taraf da HELLO'da `caps.chat=true` dediyse gönderilir; host sohbeti kapalıysa gelen CHAT yok sayılır.
+- Yük: `u8 n`, `n` bayt gönderen adı, kalan bayt metin. Katı UTF-8 (geçersiz bayt → ihlal). `n ≤ 192` ve ad ≤ 64 karakter; metin 1..12000 bayt ve ≤ 4000 UTF-16 karakter. Aşım/eksik → protokol ihlali.
+- **Düz metin:** alıcı metni temizler (satır sonları `\n`, sekme → boşluk; denetim, biçim/bidi (U+202E…), özel kullanım, eşi olmayan vekil ve görünmez dolgu karakterleri atılır; en fazla 2 ardışık satır sonu, harf başına en fazla 3 aksan; baş/son boşluk kırpılır). Boş kalan mesaj atılır. Biçim, HTML ve bağlantılar yorumlanmaz/çalıştırılmaz.
+- **Gönderen adı:** host → viewer yönünde isteğe bağlıdır (çoklu viewer'da kimin yazdığını göstermek için); görünen ad kurallarıyla temizlenir; kimlik kanıtı değildir. Host, viewer'ın yazdığı adı **yok sayar** ve gönderen olarak oturumun (onayda gösterilen) adını kullanır.
+- **Hız sınırı:** her iki yönde, gönderen ve alıcıda kova: 10 mesaj birikir, saniyede 2 dolar. Alıcıda sınırı aşan mesajlar atılır (bağlantı kapatılmaz).
+
+**ANNOTATE_STATE (0x61, H→V):** host `caps.annotate=true` ve viewer `caps.annotate=true` ise, CONSENT'ten hemen sonra ve host kullanıcısının "çizime izin ver" seçimi değiştikçe (yalnızca değişince) gönderilir. `enabled` zorunlu; eksik → ihlal. Viewer'dan gelirse ihlal. `enabled=false` iken viewer ANNOTATE göndermez; host gelenleri yok sayar.
+
+**ANNOTATE (0x62, V→H):** koordinatlar o an yakalanan monitöre göre 0..65535 normalize (INPUT_MOUSE gibi). Yük uzunluğu komuta göre **tam** olmalı; aksi ihlal. Host'tan gelirse ihlal.
+
+| op | Ad | Yük | Uzunluk |
+|---|---|---|---|
+| 1 | BEGIN | `u8 op, u32 id, u8 tool, u8 color, u8 width, u16 x, u16 y` | 12 |
+| 2 | POINTS | `u8 op, u32 id, u16 n, n × (u16 x, u16 y)`, 1 ≤ n ≤ 128 | 7 + 4n |
+| 3 | END | `u8 op, u32 id` | 5 |
+| 4 | CLEAR | `u8 op` | 1 |
+| 5 | UNDO | `u8 op` (son lazer olmayan çizgiyi siler) | 1 |
+
+- `tool`: 0 kalem, 1 ok, 2 dikdörtgen, 3 elips, 4 lazer işaretçi. `color` 0..7 (palet: kırmızı, turuncu, sarı, yeşil, mavi, mor, beyaz, siyah). `width` 1..32 (uzak piksel). Aralık dışı → ihlal.
+- BEGIN `id`'leri oturum içinde **kesin artan** olmalı (eşit/küçük → ihlal; izin yokken gelenler de sayılır). Yeni BEGIN önceki açık çizgiyi bitirir. Bilinmeyen/bitmiş `id`'ye POINTS/END yok sayılır.
+- Şekillerde (ok/dikdörtgen/elips) yalnızca başlangıç ve son nokta tutulur. Çizgi başına en fazla 4096 nokta, tahtada en fazla 200 çizgi (en eskisi silinir). Lazer izi son 32 noktadır ve son hareketten sonra 1,5 sn içinde söner.
+- **Hız sınırı:** host'ta kova 240 komut, saniyede 120 dolar; aşan komutlar atılır (END hiç atılmaz).
+- **Gösterim (host):** yakalanan monitörün üstünde saydam, tıklama geçirgen, odak almayan bir kaplama; yalnızca yarı saydam çizgi (dolgu yok) — ekranı örtemez, oturum bandının altında kalır. Host kullanıcısı istediği an temizler veya izni kapatır (kaplama kapanır). Kaplama yakalamadan hariç tutulmaz: viewer çizimleri ekran görüntüsünde görür. Viewer monitör değiştirirse host çizimleri siler.
 
 ## 5. Yerel ağ modu (sunucusuz)
 

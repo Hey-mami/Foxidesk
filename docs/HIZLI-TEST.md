@@ -38,6 +38,8 @@ Aşağıda bilgisayarlara **A** (destek veren, bağlanan) ve **B** (destek alan,
 - A'da **Cihazlar** sayfası: bağlandığınız cihaz burada listelenir. Satırdaki **⋯** → **Yeniden adlandır…** ile kendi adınızı verin.
 - B'de art arda 3 kez **Reddet**: 10 dakika boyunca yeni istekler otomatik reddedilir (bilerek; kaldırma düğmesi yok).
 - Ayarlar → Genel → Tema: **Açık / Koyu**.
+- **Sohbet:** A'da araç çubuğundaki konuşma balonu → sağda panel açılır. Yazıp **Enter** (yeni satır: Shift+Enter). B'de mesaj gelince sağ altta sohbet penceresi açılır (odak çalmaz); banttaki balonda okunmamış sayısı görünür. B'den cevap yazın, A'da panel kapalıysa düğmede kırmızı sayı çıkar.
+- **Ekranda çizim:** A'da kalem düğmesi → üstte palet açılır (bu sırada fare B'ye gitmez). Ok, kutu, kalem veya lazerle çizin; B'nin ekranında görünür, B yine tıklayabilir (çizim tıklamayı engellemez). B'de banttaki kalem → **Çizimleri temizle** veya **Çizime izin ver** işaretini kaldırın: çizimler silinir, A'da kalem düğmesi pasifleşir. A'da palette **Kapat** ile normal kontrole dönün.
 
 ## Sorun giderme
 
