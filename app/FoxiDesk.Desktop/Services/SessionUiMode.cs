@@ -51,6 +51,7 @@ public static class SessionUiMode
             Clipboard = clipboard,
             Consent = new ConsentPromptAdapter(app.Dispatcher, settings),
             Indicator = indicator,
+            Tools = new HostToolsUi(app.Dispatcher), // S5-3: yeniden başlatma onayı + kilitleme
         };
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var server = new UiAgentServer(pipe, services, Environment.ProcessId, session);

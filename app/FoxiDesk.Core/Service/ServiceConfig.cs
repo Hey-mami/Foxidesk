@@ -45,6 +45,11 @@ public sealed class UnattendedSettings
     public PasswordHashRecord? Password { get; set; }
     public List<AllowedDevice> AllowedDevices { get; set; } = [];
     public LockoutState Lockout { get; set; } = new();
+    /// <summary>
+    /// S5-3: katılımsız (onay penceresiz) oturumda teknisyen Windows'u uzaktan yeniden başlatabilir. Varsayılan KAPALI;
+    /// yalnızca yönetici penceresinden açılır. Onaylı oturumda her istek kullanıcıya ayrıca sorulur (bu ayar kullanılmaz).
+    /// </summary>
+    public bool AllowRestart { get; set; }
 }
 
 /// <summary>PBKDF2-SHA256 özeti (şifrenin kendisi asla saklanmaz).</summary>

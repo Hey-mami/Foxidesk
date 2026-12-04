@@ -33,6 +33,15 @@ internal enum MessageType : byte
     SasRequest = 0x50,
     /// <summary>S4-2: katılımsız erişim şifresi (V→H, JSON). Yalnızca viewer HELLO'da <c>caps.unattended=true</c> dediyse, bir kez.</summary>
     UnattendedAuth = 0x51,
+    // S5-3: oturum araçları (0x70–0x7C, docs/protocol.md §4.4; mantık: Session/HostSession.Tools.cs, Net/ViewerSession.Tools.cs)
+    ToolsInfo = 0x70,
+    SysInfoRequest = 0x71,
+    SysInfo = 0x72,
+    QualityPref = 0x73,
+    QualityState = 0x74,
+    RestartRequest = 0x75,
+    RestartResult = 0x76,
+    LockRequest = 0x77,
     Pong = 0x7D,
     Ping = 0x7E,
     Close = 0x7F,

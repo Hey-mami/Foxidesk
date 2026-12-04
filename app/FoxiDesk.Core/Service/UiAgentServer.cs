@@ -11,6 +11,8 @@ public sealed class UiAgentServices
     public required IClipboard Clipboard { get; init; }
     public required IConsentPrompt Consent { get; init; }
     public required ISessionIndicator Indicator { get; init; }
+    /// <summary>S5-3: yeniden başlatma onayı ve kilitleme (null: onay hep "Hayır", kilit yok sayılır).</summary>
+    public IHostToolsUi? Tools { get; init; }
 }
 
 /// <summary>
@@ -106,7 +108,18 @@ public sealed class UiAgentServer : IAsyncDisposable
                 var request = AgentCodec.DecodeConsentAsk(p);
                 _ = AskAsync(f, request);
                 break;
+            case AgentMessage.RestartAsk:
+                string peer = AgentCodec.DecodeText(p, ProtocolLimits.MaxInputTextBytes);
+                _ = ConfirmRestartAsync(f, TextSanitizer.DisplayName(peer));
+                break;
+            case AgentMessage.LockWorkstation:
+                if (p.Length != 0)
+                    throw new AgentProtocolException("LockWorkstation yükü boş olmalı.");
+                if (_s.Tools is { } lockTools)
+                    CaptureAgentServer.Safe(lockTools.LockWorkstation);
+                break;
             case AgentMessage.ConsentCancel:
+            case AgentMessage.RestartCancel:
                 uint seq = AgentCodec.DecodeU32(p);
                 if (_consents.TryGetValue(seq, out var cts))
                 {
@@ -157,6 +170,35 @@ public sealed class UiAgentServer : IAsyncDisposable
             _consents.TryRemove(f.Seq, out _);
         }
         _channel.Reply(f, AgentMessage.ConsentAnswer, AgentCodec.EncodeConsentAnswer(result));
+    }
+
+    /// <summary>S5-3: yeniden başlatma onayı (iptal: ConsentCancel ile aynı sıra tablosu). Hata/iptal = Hayır.</summary>
+    private async Task ConfirmRestartAsync(AgentFrame f, string peerName)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_channel.Lifetime);
+        if (!_consents.TryAdd(f.Seq, cts))
+        {
+            _channel.Reply(f, AgentMessage.Error, AgentCodec.EncodeError("busy"));
+            return;
+        }
+        bool yes = false;
+        try
+        {
+            if (_s.Tools is { } tools)
+                yes = await tools.ConfirmRestartAsync(peerName, cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            CoreLog.Warn("agent restart prompt failed", ex);
+        }
+        finally
+        {
+            _consents.TryRemove(f.Seq, out _);
+        }
+        _channel.Reply(f, AgentMessage.RestartAnswer, [yes ? (byte)1 : (byte)0]);
     }
 
     public ValueTask DisposeAsync() => _channel.DisposeAsync();

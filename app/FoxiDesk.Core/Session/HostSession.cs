@@ -167,6 +167,7 @@ internal sealed partial class HostSession
                 AllowUnattendedDevice(ua);
             Audit("start", perms);
             CoreLog.Raise(Started, info, nameof(Started));
+            await SendToolsInfoAsync(perms, ct).ConfigureAwait(false); // S5-3
 
             var running = new List<Task> { reader, pinger, Task.Delay(Timeout.Infinite, ct) };
             if (perms.View)
@@ -411,6 +412,8 @@ internal sealed partial class HostSession
                 HandleUnattendedAuth(f.Payload);
             else if (f.Type is MessageType.FileOffer or MessageType.FileChunk or MessageType.FileDone or MessageType.FileCancel)
                 await _files.HandleAsync(f, _perms).ConfigureAwait(false); // izin denetimi içeride (no_permission)
+            else if (ToolMessages.IsToolMessage(f.Type))
+                HandleToolMessage(f); // S5-3 (HostSession.Tools.cs)
             else
                 Dispatch(f);
         }
@@ -583,6 +586,7 @@ internal sealed partial class HostSession
         if (!list.Any(m => m.Index == capturer.SelectedMonitor))
             capturer.SelectMonitor((list.FirstOrDefault(m => m.Primary) ?? list[0]).Index); // seçili monitör yok oldu → birincil
         _monitor = list.FirstOrDefault(m => m.Index == capturer.SelectedMonitor) ?? list[0];
+        _toolsMonitors = list; // S5-3: sistem bilgisindeki ekranlar
         return list;
     }
 

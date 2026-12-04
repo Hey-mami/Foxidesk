@@ -31,6 +31,7 @@ public sealed class AppHost : IMainActions, IDisposable
     private readonly Dispatcher _ui;
     private readonly MainViewModel _vm = new();
     private readonly ConsentPromptAdapter _consent;
+    private readonly HostToolsUi _toolsUi;
     private readonly UpdateNotifier _updates;
     private readonly DispatcherTimer _timer;
     private MainWindow? _window;
@@ -62,6 +63,7 @@ public sealed class AppHost : IMainActions, IDisposable
         _identity = identity;
         _ui = app.Dispatcher;
         _consent = new ConsentPromptAdapter(_ui, settings);
+        _toolsUi = new HostToolsUi(_ui);
         _consent.PendingChanged += _ => UpdateHostState();
         _consent.CooldownStarted += UpdateHostState;
         _consent.Withdrawn += () => ShowNotice("Bağlantı isteği geri çekildi.");
@@ -185,6 +187,8 @@ public sealed class AppHost : IMainActions, IDisposable
                     if (_host?.Agent == agent) UpdateHostState();
                 });
             };
+            // S5-3: oturum araçları. Kullanıcı uygulamasında katılımsız erişim yok: yeniden başlatma her seferinde sorulur.
+            agent.Tools = new FoxiDesk.Windows.Tools.WindowsSessionTools(() => _toolsUi, () => false, serviceMode: false);
             agent.SessionStarted += info => _ui.BeginInvoke(() => OnSessionStarted(info));
             agent.SessionEnded += (_, reason) => _ui.BeginInvoke(() => OnSessionEnded(reason));
 

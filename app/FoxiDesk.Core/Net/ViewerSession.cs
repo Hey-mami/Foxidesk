@@ -138,6 +138,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
             // CloseAsync okuyucunun bitmesini bekledi: host bir neden bildirdiyse (CLOSE), aynı anda yaşanan bir
             // G/Ç hatası (ör. kapanan bağlantıya PING yazılamadı) bu nedeni ezmemeli.
             FailFileTransfers();
+            FailToolWaits();
             RaiseClosed(CloseReasons.PreferPeer(reason, _peerReason));
         }
     }
@@ -160,6 +161,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
                 return CloseReasons.ConnectionLost;
             if (_closing)
                 continue;
+            CountReceived(f.Payload.Length + 5); // S5-3: bit hızı göstergesi (yalnızca sayı)
             if (await _conn.HandleKeepAliveAsync(f).ConfigureAwait(false))
                 continue;
 
@@ -241,6 +243,8 @@ public sealed partial class ViewerSession : IAsyncDisposable
                 case MessageType.ReleaseAll:
                     throw new ProtocolException("Host'tan beklenmeyen mesaj türü.");
                 default:
+                    if (ToolMessages.IsToolMessage(f.Type))
+                        HandleToolMessage(f); // S5-3 (ViewerSession.Tools.cs)
                     break; // bilinmeyen türler yok sayılır
             }
         }
@@ -381,6 +385,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
             _closing = true;
             await _conn.CloseAsync(CloseReasons.User, null).ConfigureAwait(false);
             FailFileTransfers();
+            FailToolWaits();
             RaiseClosed(CloseReasons.User);
         }
         _stop.Dispose();

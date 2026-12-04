@@ -23,6 +23,7 @@ public sealed class UnattendedAdminViewModel : ObservableObject
 {
     private readonly ServiceConfigStore _store;
     private bool _enabled;
+    private bool _allowRestart;
     private bool _passwordSet;
     private string _newFingerprint = "";
     private string _newName = "";
@@ -48,6 +49,13 @@ public sealed class UnattendedAdminViewModel : ObservableObject
     {
         get => _enabled;
         set => Set(ref _enabled, value);
+    }
+
+    /// <summary>S5-3: katılımsız oturumda uzaktan yeniden başlatma (varsayılan kapalı).</summary>
+    public bool AllowRestart
+    {
+        get => _allowRestart;
+        set => Set(ref _allowRestart, value);
     }
 
     public bool PasswordSet
@@ -101,6 +109,7 @@ public sealed class UnattendedAdminViewModel : ObservableObject
     {
         var c = _store.Read();
         Enabled = c.Unattended.Enabled;
+        AllowRestart = c.Unattended.AllowRestart;
         PasswordSet = c.Unattended.Password is not null;
         Devices.Clear();
         foreach (var d in c.Unattended.AllowedDevices)
@@ -169,6 +178,7 @@ public sealed class UnattendedAdminViewModel : ObservableObject
         {
             var u = c.Unattended;
             u.Enabled = Enabled;
+            u.AllowRestart = AllowRestart;
             if (hash != null)
             {
                 u.Password = hash;
