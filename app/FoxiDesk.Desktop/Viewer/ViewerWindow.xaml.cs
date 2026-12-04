@@ -73,6 +73,7 @@ public partial class ViewerWindow : Window, IViewerView
         PullDown.MouseEnter += (_, _) => _pullDownHideTimer.Stop();
         PullDown.MouseLeave += (_, _) => { if (!_vm.ToolbarPinned) _pullDownHideTimer.Start(); };
         _vm.PropertyChanged += OnVmPropertyChanged;
+        _vm.FileManagerRequested += ShowFileManager; // S5-2
         KeySheetTrust.Click += (_, _) => CloseKeySheet(KeySheetUnderstand.IsChecked == true);
         KeySheetCancel.Click += (_, _) => CloseKeySheet(false);
         MinButton.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -322,6 +323,7 @@ public partial class ViewerWindow : Window, IViewerView
         base.OnClosing(e);
         if (e.Cancel) return;
         CloseKeySheet(false);
+        CloseFileManagerWindow(); // S5-2
         _vm.OnClosing();
         Surface.Detach();
         _pullDownHideTimer.Stop();
