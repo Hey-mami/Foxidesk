@@ -83,9 +83,10 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
                 }
 
                 var platform = hub.ReplacePlatform(config.DisplayName);
+                // S5-4: servis modu tek oturum (yakalama ajanı tek yakalayıcı açar, bant IPC'si tek oturum bildirir).
                 await using var agent = config.IsLanMode
-                    ? new HostAgent(new LanHostOptions(), identity, platform, audit) { Unattended = unattended, Sas = sas }
-                    : new HostAgent(config.ToEndpoint(), identity, platform, audit) { Unattended = unattended, Sas = sas };
+                    ? new HostAgent(new LanHostOptions(), identity, platform, audit) { Unattended = unattended, Sas = sas, MaxSessions = 1 }
+                    : new HostAgent(config.ToEndpoint(), identity, platform, audit) { Unattended = unattended, Sas = sas, MaxSessions = 1 };
                 hub.Bind(agent);
                 agent.StatusChanged += _ => status.Poke();
                 LanDiscovery? discovery = null;

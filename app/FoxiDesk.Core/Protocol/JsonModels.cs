@@ -135,6 +135,8 @@ internal sealed class AuditLineDto
     public PermsDto? Permissions { get; set; }
     public long? DurationMs { get; set; }
     public string? Detail { get; set; }
+    /// <summary>S5-4: oturum kimliği (eşzamanlı oturumların olayları ayrılsın).</summary>
+    public string? Session { get; set; }
 }
 
 [JsonSourceGenerationOptions(

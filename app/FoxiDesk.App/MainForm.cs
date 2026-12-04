@@ -255,9 +255,10 @@ internal sealed partial class MainForm : Form
                 _tray?.ShowBalloonTip(5000, Ui.Product, $"Dosya alındı: {name} (İndirilenler\\{Ui.Product})", ToolTipIcon.Info));
             var audit = new JsonLinesAuditLog(AppPaths.AuditFile());
             // Yerel ağ: pencere görünürken başlar (gizli mod yok); dinleyici tüm IPv4 arayüzlerinde 45000–45009.
+            // S5-4: eski WinForms bandı tek oturum gösterir; çoklu bağlantı yalnızca WPF arayüzünde.
             var agent = lan
-                ? new HostAgent(new LanHostOptions(), _identity, platform, audit)
-                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
+                ? new HostAgent(new LanHostOptions(), _identity, platform, audit) { MaxSessions = 1 }
+                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit) { MaxSessions = 1 };
             agent.IdAssigned += id => Ui.Post(this, () => SetId(id));
             agent.StatusChanged += s => Ui.Post(this, () => SetStatus(s));
             // Core olayı seyreltir (kod değişince veya aynı kod ≥60 sn sonra): log taşmaz.
