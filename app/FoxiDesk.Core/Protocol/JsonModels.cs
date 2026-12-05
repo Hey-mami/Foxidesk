@@ -54,6 +54,8 @@ internal sealed class PermsDto
     public bool Clipboard { get; set; }
     /// <summary>S3-2: dosya aktarımı izni (<c>perms.file</c>). Eski host göndermezse false.</summary>
     public bool File { get; set; }
+    /// <summary>S5-2: "Dosya alabilir" (<c>perms.fileRead</c>): viewer host dosyalarına göz atıp indirebilir. Eksikse false.</summary>
+    public bool FileRead { get; set; }
 }
 
 internal sealed class FileOfferDto
@@ -62,6 +64,69 @@ internal sealed class FileOfferDto
     public string? Name { get; set; }
     public ulong? Size { get; set; }
     public string? Sha256 { get; set; }
+    /// <summary>S5-2: isteğe bağlı alt klasör (klasör gönderimi), "a/b" biçiminde; eksik = hedef klasörün kendisi.</summary>
+    public string? Dir { get; set; }
+}
+
+/// <summary>S5-2: FS_LIST_REQ (0x47).</summary>
+internal sealed class FsListRequestDto
+{
+    public uint? Req { get; set; }
+    public string? Path { get; set; }
+}
+
+/// <summary>S5-2: FS_LIST (0x48).</summary>
+internal sealed class FsListDto
+{
+    public uint? Req { get; set; }
+    public bool? Ok { get; set; }
+    public string? Path { get; set; }
+    public List<FsEntryDto>? Entries { get; set; }
+    public bool? More { get; set; }
+    public string? Reason { get; set; }
+}
+
+internal sealed class FsEntryDto
+{
+    public string? Name { get; set; }
+    public bool? Dir { get; set; }
+    public ulong? Size { get; set; }
+    /// <summary>Son değişiklik, Unix saniye.</summary>
+    public long? Mtime { get; set; }
+    /// <summary>Bağlantı (symlink/junction): açılamaz/indirilemez.</summary>
+    public bool? Link { get; set; }
+    /// <summary>Yalnızca kök listesinde: gösterim adı.</summary>
+    public string? Label { get; set; }
+}
+
+/// <summary>S5-2: FS_GET (0x49).</summary>
+internal sealed class FsGetDto
+{
+    public uint? Id { get; set; }
+    public string? Path { get; set; }
+}
+
+/// <summary>S5-2: FS_FILE (0x4A).</summary>
+internal sealed class FsFileDto
+{
+    public uint? Id { get; set; }
+    public string? Name { get; set; }
+    public ulong? Size { get; set; }
+}
+
+/// <summary>S5-2: FS_END (0x4D).</summary>
+internal sealed class FsEndDto
+{
+    public uint? Id { get; set; }
+    public bool? Ok { get; set; }
+    public string? Sha256 { get; set; }
+    public string? Reason { get; set; }
+}
+
+/// <summary>S5-2: FS_PERMS (0x4F).</summary>
+internal sealed class FsPermsDto
+{
+    public bool? FileRead { get; set; }
 }
 
 /// <summary>FILE_ACCEPT ve FILE_ACK: <c>{"id","offset"}</c>.</summary>
@@ -165,6 +230,12 @@ internal sealed class AuditLineDto
 [JsonSerializable(typeof(FileOfferDto))]
 [JsonSerializable(typeof(FileOffsetDto))]
 [JsonSerializable(typeof(FileResultDto))]
+[JsonSerializable(typeof(FsListRequestDto))]
+[JsonSerializable(typeof(FsListDto))]
+[JsonSerializable(typeof(FsGetDto))]
+[JsonSerializable(typeof(FsFileDto))]
+[JsonSerializable(typeof(FsEndDto))]
+[JsonSerializable(typeof(FsPermsDto))]
 [JsonSerializable(typeof(RelayLine))]
 [JsonSerializable(typeof(KnownHostsFileDto))]
 [JsonSerializable(typeof(AuditLineDto))]
@@ -172,9 +243,13 @@ internal sealed partial class CoreJsonContext : JsonSerializerContext
 {
     /// <summary>Ağdan gelen JSON'u ayrıştırır; her hata ProtocolException olur.</summary>
     public static T Parse<T>(ReadOnlySpan<byte> utf8, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
+        where T : class => Parse(utf8, info, ProtocolLimits.MaxJsonBytes);
+
+    /// <summary>Üst sınırı farklı JSON yükü (S5-2 FS_LIST: <see cref="ProtocolLimits.MaxFsListBytes"/>).</summary>
+    public static T Parse<T>(ReadOnlySpan<byte> utf8, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info, int maxBytes)
         where T : class
     {
-        if (utf8.Length > ProtocolLimits.MaxJsonBytes)
+        if (utf8.Length > maxBytes)
             throw new ProtocolException("JSON yükü çok büyük.");
         try
         {

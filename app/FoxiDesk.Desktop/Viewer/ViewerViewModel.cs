@@ -108,7 +108,7 @@ public sealed partial class ViewerViewModel : ObservableObject
         }, () => IsConnected);
         ToggleScaleCommand = new RelayCommand(() => FitToWindow = !FitToWindow);
         FullscreenCommand = new RelayCommand(() => _view?.ToggleFullscreen());
-        ChooseFileCommand = new RelayCommand(ChooseAndSendFile, () => CanSendFiles && !IsSendingFile);
+        ChooseFileCommand = new RelayCommand(OpenFileManager, () => CanOpenFiles); // S5-2: dosya yöneticisi
         CancelFileCommand = new RelayCommand(() => _current?.Session?.CancelFile(), () => IsSendingFile);
         RetryFileCommand = new RelayCommand(() => { if (_lastFilePath != null) StartSendFile(_lastFilePath); }, () => FileCanRetry && CanSendFiles && !IsSendingFile);
         DismissFileCommand = new RelayCommand(() => FileStrip = FileStripKind.Hidden);
@@ -643,6 +643,7 @@ public sealed partial class ViewerViewModel : ObservableObject
         s.ClipboardReceived += OnRemoteClipboard;
         s.Closed += reason => Post(a, () => OnEnded(a, reason));
         AttachCollab(a, s); // S5-1
+        AttachFiles(a, s); // S5-2
 
         SecurityCode = s.SecurityCode;
         CardTitle = "Karşı tarafın onayı bekleniyor";
@@ -776,12 +777,12 @@ public sealed partial class ViewerViewModel : ObservableObject
         ClipboardTip = CanShareClipboard
             ? "Açıkken kopyaladığınız metin karşı tarafa gider, karşı tarafın kopyaladığı metin panonuza yazılır. Parola kopyalamadan önce kapatın."
             : p is { Clipboard: false } ? "Karşı taraf pano izni vermedi." : "Bağlı değil.";
-        FileTip = p?.FileTransfer == true ? ViewerText.FileTip
-            : p is { FileTransfer: false } ? ViewerText.FileNoPermission : "Bağlı değil.";
+        FileTip = FilesTipFor(p); // S5-2
         if (!CanShareClipboard && _clipboardShared) ClipboardShared = false; // anahtar "açık" görünüp çalışmıyor olmasın
         OnPropertyChanged(nameof(CanChangeKeyboard));
         OnPropertyChanged(nameof(CanShareClipboard));
         OnPropertyChanged(nameof(CanSendFiles));
+        OnPropertyChanged(nameof(CanOpenFiles));
         OnPropertyChanged(nameof(ShowViewOnly));
     }
 
@@ -993,7 +994,7 @@ public sealed partial class ViewerViewModel : ObservableObject
     internal bool OnDragOver(IReadOnlyList<string>? paths)
     {
         if (!IsConnected) return false;
-        var v = Evaluate(paths);
+        var v = EvaluateMultiDrop(paths) ?? Evaluate(paths);
         DropOk = v.Ok;
         DropTitle = v.Title;
         DropDetail = v.Detail;
@@ -1006,7 +1007,7 @@ public sealed partial class ViewerViewModel : ObservableObject
     internal void OnDrop(IReadOnlyList<string>? paths)
     {
         DropVisible = false;
-        if (!IsConnected) return;
+        if (!IsConnected || DropToFileManager(paths)) return;
         var v = Evaluate(paths);
         if (v.Ok && v.Path != null) StartSendFile(v.Path);
         else if (CanSendFiles) ShowFileError(v.Detail, retry: false);
@@ -1132,6 +1133,7 @@ public sealed partial class ViewerViewModel : ObservableObject
         _qualityTimer.Stop();
         _fileDismissTimer.Stop();
         StopClipboard();
+        CloseFileManager(); // S5-2
         if (a == null) return;
         a.Outbox.Writer.TryComplete(); // gönderici kuyruğu boşaltıp CLOSE gönderir, sonra iptal eder
         a.Session?.CancelFile();

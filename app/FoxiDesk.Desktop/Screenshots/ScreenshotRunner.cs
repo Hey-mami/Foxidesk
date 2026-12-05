@@ -309,6 +309,12 @@ public static class ScreenshotRunner
             vm.Tick(opened.AddSeconds(3));
             return new ConsentWindow(vm, live: false);
         });
+        // S5-2: "Dosya alabilir" (ayrı izin, varsayılan kapalı; burada açılmış hâli).
+        yield return ("64-consent-fileread", () => Consent(SampleRequest("Ali Yılmaz — X Bilişim") with { OfferFileRead = true }, 23, vm =>
+        {
+            vm.AllowFiles = true;
+            vm.AllowFileRead = true;
+        }));
 
         var n = 80;
         foreach (var st in new[] { "connecting", "consent", "connected", "viewonly", "filedrop", "filexfer", "error", "fullscreen" })
@@ -413,6 +419,19 @@ public static class ScreenshotRunner
             s.Chat.Draft = "Şimdi deniyorum.";
             return new Views.Chat.HostChatWindow(s.Chat);
         });
+        // S5-2: karşı taraf dosya indiriyor; bantta ilerleme + "Durdur", klasör simgesi (Dosya alabilir açık).
+        yield return ("77-banner-transfer", () =>
+        {
+            var all = Sessions(SampleSession(control: true));
+            var s = all.Items[0];
+            s.FileReadSupported = true;
+            s.ApplyFileRead(true);
+            s.OnFileActivity(new FileActivity(FileDirection.ToViewer, FileActivityState.Progress, "Teklif 2026.pdf", 2_418_342, 1_088_254, null));
+            return new SessionBannerWindow(all, null, default, live: false);
+        });
+        // S5-2: viewer dosya yöneticisi (iki bölme + aktarım kuyruğu) ve izin yokken uzak bölme.
+        yield return ("97-files-queue", () => Viewer.FileManager.FileManagerSample.Create("queue"));
+        yield return ("98-files-noperm", () => Viewer.FileManager.FileManagerSample.Create("noperm"));
     }
 
     private static MainWindow Main(Action<MainViewModel> edit)

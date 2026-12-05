@@ -88,7 +88,7 @@ internal static class Messages
         Perms = new PermsDto
         {
             View = m.Permissions.View, Control = m.Permissions.Control, Clipboard = m.Permissions.Clipboard,
-            File = m.Permissions.FileTransfer,
+            File = m.Permissions.FileTransfer, FileRead = m.Permissions.FileRead,
         },
         Reason = m.Reason,
     }, CoreJsonContext.Default.ConsentDto);
@@ -99,7 +99,7 @@ internal static class Messages
         if (d.Accepted is not bool accepted)
             throw new ProtocolException("CONSENT.accepted eksik.");
         var perms = accepted && d.Perms is { } pd
-            ? new Permissions(pd.View, pd.Control, pd.Clipboard, pd.File)
+            ? new Permissions(pd.View, pd.Control, pd.Clipboard, pd.File, pd.FileRead)
             : Permissions.None;
         return new ConsentMessage(accepted, perms, d.Reason is null ? null : TextSanitizer.ReasonCode(d.Reason));
     }

@@ -195,6 +195,16 @@ public sealed class AppHost : IMainActions, IDisposable
             };
             agent.SessionStarted += info => _ui.BeginInvoke(() => OnSessionStarted(info));
             agent.SessionEnded += (info, reason) => _ui.BeginInvoke(() => OnSessionEnded(info, reason));
+            // S5-2: bant aktarım göstergesi ve "Dosya alabilir" izninin güncel durumu (yalnızca ad/boyut; yol yok).
+            // S5-4: oturum kimliğine göre ilgili satıra.
+            agent.SessionFileActivity += (id, a) => _ui.BeginInvoke(() =>
+            {
+                if (_host?.Agent == agent) _sessions.Find(id)?.OnFileActivity(a);
+            });
+            agent.SessionPermissionsChangedFor += (id, p) => _ui.BeginInvoke(() =>
+            {
+                if (_host?.Agent == agent) _sessions.Find(id)?.ApplyFileRead(p.FileRead);
+            });
 
             var cts = new CancellationTokenSource();
             var run = Task.Run(() => agent.RunAsync(cts.Token));
@@ -472,6 +482,7 @@ public sealed class AppHost : IMainActions, IDisposable
     {
         if (_host == null) return; // durdurulurken gelen geç olay
         var session = _sessions.Add(info);
+        WireSessionFiles(session); // S5-2
         if (_banners == null)
         {
             _banners = new SessionBanners(_sessions); // her monitörde bir bant (W-4)
@@ -488,6 +499,23 @@ public sealed class AppHost : IMainActions, IDisposable
             : $"{who} bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz.", warning: true);
         SyncSessionsVm();
         UpdateHostState();
+    }
+
+    /// <summary>S5-2: oturum satırındaki "Dosyalarıma erişebilir" anahtarı ve "Durdur" düğmesi (oturum başına).</summary>
+    private void WireSessionFiles(SessionViewModel session)
+    {
+        var agent = _host?.Agent;
+        var id = session.SessionId;
+        session.FileReadSupported = agent?.SupportsFileRead == true;
+        session.FileReadRequested += on =>
+        {
+            if (agent != null && agent.SetFileReadAllowed(id, on))
+            {
+                session.ApplyFileRead(on);
+                AppLog.Info($"Dosya alabilir izni {(on ? "açıldı" : "kapatıldı")}.");
+            }
+        };
+        session.CancelTransferRequested += () => agent?.CancelFileTransfers(id);
     }
 
     private void OnSessionEnded(SessionInfo info, string reason)

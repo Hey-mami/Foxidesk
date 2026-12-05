@@ -29,6 +29,25 @@ internal enum MessageType : byte
     FileResult = 0x44,
     FileCancel = 0x45,
     FileAck = 0x46,
+    // ── S5-2: host → viewer dosya göz atma / indirme (docs/protocol.md §4.2.1) ──
+    /// <summary>V→H JSON <c>{"req","path"}</c>: klasör listesi iste ("" = kökler).</summary>
+    FsListRequest = 0x47,
+    /// <summary>H→V JSON <c>{"req","ok","path","entries","more","reason"}</c>.</summary>
+    FsList = 0x48,
+    /// <summary>V→H JSON <c>{"id","path"}</c>: dosyayı indir.</summary>
+    FsGet = 0x49,
+    /// <summary>H→V JSON <c>{"id","name","size"}</c>: dosya açıldı, parçalar geliyor.</summary>
+    FsFile = 0x4A,
+    /// <summary>H→V ikili: FILE_CHUNK ile aynı düzen (<c>u32 id, u64 offset, 1..64 KiB</c>).</summary>
+    FsChunk = 0x4B,
+    /// <summary>V→H JSON <c>{"id","offset"}</c>: viewer'ın o ana kadar yazdığı bayt (akış denetimi).</summary>
+    FsAck = 0x4C,
+    /// <summary>H→V JSON <c>{"id","ok","sha256"|"reason"}</c>: indirme bitti / reddedildi / iptal edildi.</summary>
+    FsEnd = 0x4D,
+    /// <summary>V→H <c>u32 id</c>: indirmeyi iptal et.</summary>
+    FsCancel = 0x4E,
+    /// <summary>H→V JSON <c>{"fileRead":bool}</c>: host "Dosya alabilir" iznini oturum sırasında değiştirdi.</summary>
+    FsPerms = 0x4F,
     /// <summary>S4-2: Ctrl+Alt+Del isteği (V→H, boş). Yalnızca kontrol izniyle ve host HELLO'da <c>caps.sas=true</c> dediyse.</summary>
     SasRequest = 0x50,
     /// <summary>S4-2: katılımsız erişim şifresi (V→H, JSON). Yalnızca viewer HELLO'da <c>caps.unattended=true</c> dediyse, bir kez.</summary>
@@ -75,6 +94,15 @@ internal static class ProtocolLimits
     public const int FileAckEveryBytes = 256 * 1024;
     /// <summary>Dosya adı üst sınırı (UTF-16 karakter).</summary>
     public const int MaxFileNameChars = 200;
+    /// <summary>S5-2: FS_LIST yükünün üst sınırı (genel JSON sınırından büyük: binlerce öğe).</summary>
+    public const int MaxFsListBytes = 1024 * 1024;
+    /// <summary>S5-2: bir FS_LIST'teki en fazla öğe (fazlası <c>more=true</c> ile kesilir).</summary>
+    public const int MaxFsListEntries = 5000;
+    /// <summary>S5-2: uzak yol üst sınırı (UTF-16 karakter) ve en fazla parça sayısı (kök dahil).</summary>
+    public const int MaxRemotePathChars = 4096;
+    public const int MaxRemotePathSegments = 64;
+    /// <summary>S5-2: FS_LIST kök etiketinin üst sınırı.</summary>
+    public const int MaxRootLabelChars = 64;
     /// <summary>S4-2: katılımsız erişim şifresinin üst sınırı (UTF-16 karakter).</summary>
     public const int MaxUnattendedPasswordChars = 256;
     public const string CodecJpegTiles = "jpeg-tiles";

@@ -231,6 +231,18 @@ public sealed partial class ViewerSession : IAsyncDisposable
                     RequireAccepted();
                     HandleCollab(f);
                     break;
+                case MessageType.FsList:      // S5-2: dosya göz atma / indirme
+                case MessageType.FsFile:
+                case MessageType.FsChunk:
+                case MessageType.FsEnd:
+                case MessageType.FsPerms:
+                    RequireAccepted();
+                    await HandleFsMessageAsync(f).ConfigureAwait(false);
+                    break;
+                case MessageType.FsListRequest: // S5-2: yalnızca viewer → host
+                case MessageType.FsGet:
+                case MessageType.FsAck:
+                case MessageType.FsCancel:
                 case MessageType.SasRequest:  // S4-2: yalnızca viewer → host
                 case MessageType.UnattendedAuth:
                 case MessageType.FileOffer:   // v1: yalnızca viewer → host

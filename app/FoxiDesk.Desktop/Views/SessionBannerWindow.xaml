@@ -75,6 +75,15 @@
                       </ContextMenu>
                     </Button.ContextMenu>
                   </Button>
+                  <!-- S5-2: bu kişiyle süren dosya aktarımı (iki yönde) + durdurma -->
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0"
+                              Visibility="{Binding IsTransferring, Converter={x:Static c:VisibleIf.Instance}}">
+                    <c:Icon Data="{StaticResource Icon.down2}" Width="14" Height="14" Foreground="{DynamicResource Brush.HudText}" Margin="0,0,6,0"/>
+                    <TextBlock Text="{Binding TransferText}" Foreground="{DynamicResource Brush.HudText}" VerticalAlignment="Center"
+                               MaxWidth="280" TextTrimming="CharacterEllipsis"/>
+                    <Button Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="10,0" Margin="8,0,0,0"
+                            Focusable="False" Content="Durdur" ToolTip="Dosya aktarımını durdur" Command="{Binding CancelTransferCommand}"/>
+                  </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                   <Border Width="1" Height="20" Background="#3DFFFFFF" Margin="0,0,12,0" VerticalAlignment="Center"/>
@@ -85,6 +94,8 @@
                           Visibility="{Binding Clipboard, Converter={x:Static c:VisibleIf.Instance}}"/>
                   <c:Icon Data="{StaticResource Icon.file}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Dosya" Margin="0,0,8,0"
                           Visibility="{Binding Files, Converter={x:Static c:VisibleIf.Instance}}"/>
+                  <c:Icon Data="{StaticResource Icon.folder}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Dosyalarınıza erişebilir" Margin="0,0,8,0"
+                          Visibility="{Binding FileRead, Converter={x:Static c:VisibleIf.Instance}}"/>
                 </StackPanel>
                 <Button Grid.Column="3" Style="{StaticResource Button.Danger}" MinHeight="32" Padding="12,0" Margin="4,0,0,0" Focusable="False"
                         VerticalAlignment="Center" Command="{Binding DisconnectCommand}">

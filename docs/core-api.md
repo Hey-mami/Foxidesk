@@ -331,3 +331,51 @@ public sealed partial class ViewerSession
     public ValueTask<bool> SendAnnotationAsync(AnnotationCommand command);  // izin yok/geçersiz/hız sınırı → false
 }
 ```
+
+**S5-2 — dosya göz atma / indirme (host → viewer) ve klasör gönderimi** (protokol §4.2.1):
+
+```csharp
+// Platform / izinler
+public sealed record Permissions(bool View, bool Control, bool Clipboard, bool FileTransfer = false, bool FileRead = false);
+public sealed record ConsentRequest(..., bool OfferUnattendedAllowlist = false, bool OfferFileRead = false);
+public interface IHostPlatform { IFileRoots? FileRoots => null; /* null = göz atma yok (servis modu) */ }
+public interface IFileReceiver { FileReceiveTarget Begin(string safeName, IReadOnlyList<string> safeFolder, long size, string sha256Hex); }
+public sealed record FileRoot(string Id, string Label, string FullPath);
+public interface IFileRoots { IReadOnlyList<FileRoot> GetRoots(); IReadOnlyList<string> ExcludedPaths { get; } }
+public enum FileDirection { ToViewer, FromViewer }
+public enum FileActivityState { Started, Progress, Finished }
+public sealed record FileActivity(FileDirection Direction, FileActivityState State, string Name, long Size, long Done, string? Reason);
+
+// Host (oturum başına; S5-4 çoklu viewer için durum HostSession'da tutulur)
+public sealed partial class HostAgent
+{
+    public event Action<FileActivity>? FileActivity;            // bant göstergesi (yalnızca ad/boyut; herhangi bir oturum)
+    public event Action<Permissions>? SessionPermissionsChanged; // "Dosya alabilir" değişti (herhangi bir oturum)
+    public event Action<string, FileActivity>? SessionFileActivity;          // S5-4: + oturum kimliği
+    public event Action<string, Permissions>? SessionPermissionsChangedFor;  // S5-4: + oturum kimliği
+    public bool SupportsFileRead { get; }
+    public bool SetFileReadAllowed(string sessionId, bool on);  // FS_PERMS gönderir, kapatınca indirmeyi durdurur
+    public bool SetFileReadAllowed(bool on);                     // tüm oturumlar
+    public void CancelFileTransfers(string? sessionId = null);   // banttaki "Durdur" (null: hepsi)
+}
+
+// Viewer
+public sealed partial class ViewerSession
+{
+    public event Action<Permissions>? PermissionsChanged;        // FS_PERMS
+    public bool CanBrowseRemote { get; }
+    public bool IsDownloading { get; }
+    public Task<RemoteListing> ListRemoteAsync(string path, CancellationToken ct);           // RemoteFileException(reason)
+    public Task<FileTransferResult> DownloadFileAsync(string remotePath, string localFolder,
+        IProgress<FileTransferProgress>? progress, CancellationToken ct);                       // SavedPath başarıda
+    public Task<FileTransferResult> SendFileAsync(string path, string? remoteFolder,
+        IProgress<FileTransferProgress>? progress, CancellationToken ct);                       // remoteFolder "Proje/alt"
+}
+public sealed record RemoteEntry(string Name, bool IsDirectory, long Size, DateTimeOffset? Modified, bool IsLink, string? Label);
+public sealed record RemoteListing(string Path, IReadOnlyList<RemoteEntry> Entries, bool Truncated);
+public sealed class RemoteFileException : Exception { public string Reason { get; } }
+public static class RemoteFileReasons { NoPermission, NotFound, BadPath, Link, WrongType, TooLarge, Io, Busy, Cancelled,
+    Unsupported, HashMismatch, ConnectionLost, Timeout }
+public static class RemotePathRules { TrySplit, IsValid, Combine, Parent, LastSegment }   // "kök/klasör/ad"
+public static class LocalDownloads { ZoneIdentifier, IsSafeName, CreateUniqueFolder, EnsureSubfolder, Numbered }
+```

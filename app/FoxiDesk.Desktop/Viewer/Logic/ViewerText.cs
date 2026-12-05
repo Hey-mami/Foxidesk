@@ -177,6 +177,30 @@ internal static class ViewerText
     public static bool FileRetryable(string? reason) =>
         reason is FileTransferReasons.HashMismatch or FileTransferReasons.Io;
 
+    // ── S5-2: dosya yöneticisi ──
+    public const string FilesTip = "Dosya yöneticisi: karşı taraftan dosya indirin veya karşıya gönderin.";
+    public const string RemoteNoReadPermission = "Karşı taraf \"Dosya alabilir\" izni vermedi; dosyalarına göz atamazsınız. Gerekirse karşı taraftan bu izni açmasını isteyin.";
+    public const string RemoteUploadNote = "Gönderilen dosyalar karşı tarafın İndirilenler klasörüne kaydedilir.";
+    public const string RemoteNoWritePermission = "Karşı taraf dosya gönderme izni vermedi; yalnızca indirebilirsiniz.";
+
+    public static string RemoteFileMessage(string? reason) => reason switch
+    {
+        null => "Tamam",
+        RemoteFileReasons.NoPermission => "Karşı taraf dosyalarına erişim iznini kapattı.",
+        RemoteFileReasons.NotFound => "Bulunamadı (silinmiş veya erişilemiyor olabilir).",
+        RemoteFileReasons.BadPath => "Bu ad veya yol güvenli değil; açılamaz.",
+        RemoteFileReasons.Link => "Kısayol/bağlantılar güvenlik için açılmaz.",
+        RemoteFileReasons.WrongType => "Bu öğe açılamaz.",
+        RemoteFileReasons.TooLarge => "Dosya çok büyük (en fazla 4 GB).",
+        RemoteFileReasons.Io => "Dosya okunamadı ya da kaydedilemedi (kullanımda olabilir veya disk dolu).",
+        RemoteFileReasons.Busy => "Başka bir aktarım sürüyor; bitmesini bekleyin.",
+        RemoteFileReasons.Cancelled => "İptal edildi",
+        RemoteFileReasons.HashMismatch => "Dosya bozuk ulaştı ve silindi. Yeniden deneyin.",
+        RemoteFileReasons.ConnectionLost => "Bağlantı koptu.",
+        RemoteFileReasons.Timeout => "Karşı taraf yanıt vermedi.",
+        _ => $"Aktarım başarısız ({reason}).",
+    };
+
     public static string FormatBytes(long b) => b switch
     {
         < 1024 => string.Format(Tr, "{0} B", b),

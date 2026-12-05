@@ -359,6 +359,8 @@ public sealed partial class HostAgent : IAsyncDisposable
                 AnnotationSupported = AnnotationSupported && !busy,
                 ChatIn = busy ? null : OnChat,
                 AnnotationIn = busy ? null : OnAnnotation,
+                FileActivity = busy ? null : a => OnFileActivity(sid, a),              // S5-2 (+ S5-4 oturum kimliği)
+                PermissionsChanged = busy ? null : p => OnPermissionsChanged(sid, p),  // S5-2
             };
             if (!slot.Attach(session))
             {

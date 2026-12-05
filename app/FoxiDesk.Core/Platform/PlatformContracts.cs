@@ -76,14 +76,22 @@ public interface IClipboard
 /// S3-2: viewer → host dosya gönderebilir (CONSENT <c>perms.file</c>). Oturum düzeyinde izin; v1'de her dosya için
 /// ayrıca sorulmaz. Varsayılan false (en az yetki, Kural 11).
 /// </param>
-public sealed record Permissions(bool View, bool Control, bool Clipboard, bool FileTransfer = false)
+/// <param name="FileRead">
+/// S5-2: viewer host'un dosyalarına göz atıp indirebilir ("Dosya alabilir", CONSENT <c>perms.fileRead</c>). Ayrı izindir,
+/// varsayılan false; host oturum sırasında açıp kapatabilir (FS_PERMS). Yalnızca platform <see cref="IHostPlatform.FileRoots"/>
+/// sağlıyorsa etkindir (servis modunda yok).
+/// </param>
+public sealed record Permissions(bool View, bool Control, bool Clipboard, bool FileTransfer = false, bool FileRead = false)
 {
-    public static readonly Permissions None = new(false, false, false, false);
+    public static readonly Permissions None = new(false, false, false, false, false);
 }
 
 /// <param name="OfferUnattendedAllowlist">
 /// S4-2: host servis modunda ve katılımsız erişim yönetilebiliyor; onay panelinde "Bu cihaza katılımsız erişim izni ver"
 /// seçeneği (varsayılan işaretsiz) gösterilebilir.
+/// </param>
+/// <param name="OfferFileRead">
+/// S5-2: platform dosya göz atma/indirme destekliyor; onay panelinde "Dosya alabilir" seçeneği (varsayılan işaretsiz) gösterilir.
 /// </param>
 public sealed record ConsentRequest(
     string PeerName,
@@ -91,7 +99,8 @@ public sealed record ConsentRequest(
     string SecurityCode,
     bool PeerVerified,
     string? PeerOrganization,
-    bool OfferUnattendedAllowlist = false);
+    bool OfferUnattendedAllowlist = false,
+    bool OfferFileRead = false);
 
 /// <param name="AllowUnattended">
 /// S4-2: kullanıcı onay panelinde bu cihazı katılımsız erişim izin listesine eklemeyi açıkça seçti (yalnızca
@@ -118,6 +127,8 @@ public interface IHostPlatform
     IFileReceiver? Files { get; }
     /// <summary>Faz 7: video kodlayıcılar (H.264). null ise yalnızca JPEG karolar (varsayılan; eski platformlar değişmeden çalışır).</summary>
     IVideoEncoderFactory? Video => null;
+    /// <summary>S5-2: viewer'ın göz atabileceği kökler (sürücüler, kullanıcı klasörleri). null = indirme yok (varsayılan; servis modu).</summary>
+    IFileRoots? FileRoots => null;
 }
 
 /// <summary>
@@ -134,6 +145,15 @@ public interface IFileReceiver
     /// (devam etme); yoksa boş. G/Ç hatasında <see cref="IOException"/> veya <see cref="UnauthorizedAccessException"/> fırlatır.
     /// </summary>
     IFileSink Begin(string safeName, long size, string sha256Hex);
+
+    /// <summary>
+    /// S5-2 (klasör gönderimi): dosyayı hedef klasörün altındaki <paramref name="safeFolder"/> alt klasörüne yazar
+    /// (parçalar Core'da <c>FileNameRules</c> ile doğrulanmıştır; boş = hedef klasörün kendisi). Uygulama alt klasörleri
+    /// oluşturur, bağlantı (symlink/junction) olan bir klasörün içine yazmaz. Varsayılan: alt klasör desteklenmez
+    /// (<see cref="NotSupportedException"/> → "rejected").
+    /// </summary>
+    IFileSink Begin(string safeName, IReadOnlyList<string> safeFolder, long size, string sha256Hex) =>
+        safeFolder.Count == 0 ? Begin(safeName, size, sha256Hex) : throw new NotSupportedException("Alt klasör desteklenmiyor.");
 }
 
 /// <summary>Tek bir gelen dosyanın geçici verisi (ör. <c>.part</c>). Dispose, Commit/Abort çağrılmadıysa Abort gibi davranır.</summary>

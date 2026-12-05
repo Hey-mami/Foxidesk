@@ -27,6 +27,7 @@ public sealed partial class SessionViewModel : ObservableObject
         Control = info.Permissions.Control;
         Clipboard = info.Permissions.Clipboard;
         Files = info.Permissions.FileTransfer;
+        _fileRead = info.Permissions.FileRead; // S5-2
         Tick(DateTimeOffset.Now);
     }
 

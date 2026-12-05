@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FoxiDesk.Core;
+using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Platform;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -45,6 +46,37 @@ public sealed class DownloadsFileReceiver : IFileReceiver
             throw new IOException("Geçersiz dosya adı.");
         string folder = Folder;
         Directory.CreateDirectory(folder);
+        return BeginIn(folder, safeName, size);
+    }
+
+    /// <summary>
+    /// S5-2 (klasör gönderimi): <see cref="Folder"/> altındaki göreli alt klasöre yazar. Parçalar Core'da doğrulanmıştır;
+    /// yine de her parça yeniden denetlenir ve var olan bir bağlantının (symlink/junction) içine yazılmaz.
+    /// </summary>
+    public IFileSink Begin(string safeName, IReadOnlyList<string> safeFolder, long size, string sha256Hex)
+    {
+        ArgumentNullException.ThrowIfNull(safeFolder);
+        if (safeFolder.Count == 0)
+            return Begin(safeName, size, sha256Hex);
+        ArgumentException.ThrowIfNullOrEmpty(safeName);
+        if (Path.GetFileName(safeName) != safeName || safeName.IndexOfAny(['/', '\\', ':']) >= 0 || safeName is "." or "..")
+            throw new IOException("Geçersiz dosya adı.");
+        string root = Folder;
+        Directory.CreateDirectory(root);
+        string folder;
+        try
+        {
+            folder = LocalDownloads.EnsureSubfolder(root, safeFolder);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new IOException("Geçersiz klasör adı.", ex);
+        }
+        return BeginIn(folder, safeName, size);
+    }
+
+    private Sink BeginIn(string folder, string safeName, long size)
+    {
         string part = Path.Combine(folder, "." + Guid.NewGuid().ToString("N") + ".part");
         var fs = new FileStream(part, new FileStreamOptions
         {
