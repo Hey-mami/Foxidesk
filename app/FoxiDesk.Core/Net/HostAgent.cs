@@ -8,10 +8,13 @@ namespace FoxiDesk.Core.Net;
 
 /// <summary>
 /// Host tarafı: relay'e kayıt olur (yeniden bağlanma: 1, 2, 4 … 30 sn), gelen bağlantıları kabul eder ve
-/// oturumu yürütür. Aynı anda tek oturum vardır (onay bekleyen istek dahil). Meşgulken gelen ikinci istek için
-/// veri bağlantısı kurulur, HELLO sonrası <c>CONSENT accepted=false reason="busy"</c> gönderilip kapatılır;
-/// böylece viewer 15 sn relay zaman aşımı yerine anlaşılır bir neden görür. Aynı anda en fazla bir "meşgul"
-/// yanıtı işlenir; fazlası join edilmeden bırakılır (relay "timeout" döner).
+/// oturumları yürütür. S5-4: aynı anda en fazla <see cref="MaxSessions"/> oturum (onay bekleyen istekler dahil);
+/// her gelen izleyici KENDİ onayından (veya katılımsız doğrulamasından) geçer — başka bir oturumun kabul edilmiş
+/// olması hiçbir şey vermez. Sınır doluyken gelen istek için veri bağlantısı kurulur, HELLO sonrası
+/// <c>CONSENT accepted=false reason="busy"</c> gönderilip kapatılır; böylece viewer 15 sn relay zaman aşımı yerine
+/// anlaşılır bir neden görür. Aynı anda en fazla bir "meşgul" yanıtı işlenir; fazlası join edilmeden bırakılır
+/// (relay "timeout" döner). Oturumlar <see cref="HostSession"/> nesneleridir (oturum başına özellikler buraya bağlanır);
+/// ekran yakalama paylaşılır (<see cref="ScreenFeeds"/>).
 /// Olaylar arka plan iş parçacıklarından tetiklenir; arayüz kendi iş parçacığına aktarmalıdır.
 /// </summary>
 public sealed partial class HostAgent : IAsyncDisposable
@@ -24,11 +27,14 @@ public sealed partial class HostAgent : IAsyncDisposable
     private readonly Lock _lock = new();
     private SslStreamCertificateContext? _serverContext;
     private Task? _runTask;
-    private SessionSlot? _active;
+    private readonly List<SessionSlot> _slots = [];
+    private ScreenFeeds? _screens;
     private Task? _busyTask;
+    private int _maxSessions = DefaultMaxSessions;
+    private int _startedSessions;
     private string? _id;
     private HostAgentStatus _status = HostAgentStatus.Stopped;
-    private bool _registered, _everRegistered, _running, _inSession;
+    private bool _registered, _everRegistered, _running;
     private RelayError? _lastError;
     private string? _lastRaisedCode;
     private long _lastRaisedTicks;
@@ -125,19 +131,94 @@ public sealed partial class HostAgent : IAsyncDisposable
         }
     }
 
-    /// <summary>Test kancası: etkin (onaylı veya onay bekleyen) bir oturum yuvası var mı. Yeni bağlantı varsa "busy" alır.</summary>
-    internal bool HasActiveSession
+    /// <summary>S5-4: varsayılan eşzamanlı oturum sınırı.</summary>
+    public const int DefaultMaxSessions = 2;
+    /// <summary>S5-4: <see cref="MaxSessions"/>'ın üst sınırı.</summary>
+    public const int MaxSessionsLimit = 4;
+
+    /// <summary>
+    /// S5-4: aynı anda en fazla bu kadar oturum (onay bekleyen istekler dahil; 1–<see cref="MaxSessionsLimit"/>, varsayılan
+    /// <see cref="DefaultMaxSessions"/>). Sınır doluyken gelen istek "busy" alır. Çalışırken değiştirilebilir; düşürmek
+    /// süren oturumları kesmez, yalnızca yenilerini etkiler.
+    /// </summary>
+    public int MaxSessions
     {
-        get { lock (_lock) return _active is not null; }
+        get { lock (_lock) return _maxSessions; }
+        set
+        {
+            lock (_lock)
+                _maxSessions = Math.Clamp(value, 1, MaxSessionsLimit);
+        }
     }
 
-    /// <summary>Etkin oturumu (veya bekleyen onay isteğini) kapatır.</summary>
+    /// <summary>Test kancası: etkin (onaylı veya onay bekleyen) bir oturum yuvası var mı.</summary>
+    internal bool HasActiveSession
+    {
+        get { lock (_lock) return _slots.Count > 0; }
+    }
+
+    /// <summary>Test kancası: etkin (onaylı veya onay bekleyen) oturum yuvası sayısı.</summary>
+    internal int SlotCount
+    {
+        get { lock (_lock) return _slots.Count; }
+    }
+
+    /// <summary>S5-4: paylaşılan ekran yakalayıcıları (testler için de görünür).</summary>
+    internal ScreenFeeds Screens
+    {
+        get { lock (_lock) return _screens ??= new ScreenFeeds(_platform, Timings); }
+    }
+
+    /// <summary>S5-4: onaylanmış (başlamış) oturumlar, başlama sırasıyla.</summary>
+    public IReadOnlyList<SessionInfo> ActiveSessions
+    {
+        get
+        {
+            lock (_lock)
+                return [.. _slots.Select(s => s.Session?.Info).OfType<SessionInfo>().OrderBy(i => i.StartedAt)];
+        }
+    }
+
+    /// <summary>
+    /// S5-4: oturum nesneleri (onay bekleyenler dahil). Oturum başına özellikler (sohbet, dosya yöneticisi, araçlar)
+    /// <see cref="HostSession"/>'a bağlanır; genel API'leri oturum kimliğiyle <see cref="FindSession"/> kullanmalıdır.
+    /// </summary>
+    internal IReadOnlyList<HostSession> Sessions
+    {
+        get
+        {
+            lock (_lock)
+                return [.. _slots.Select(s => s.Session).OfType<HostSession>()];
+        }
+    }
+
+    /// <summary>S5-4: kimliği verilen oturum (yoksa null).</summary>
+    internal HostSession? FindSession(string sessionId)
+    {
+        lock (_lock)
+            return _slots.Select(s => s.Session).FirstOrDefault(s => s?.SessionId == sessionId);
+    }
+
+    /// <summary>Tüm oturumları (ve bekleyen onay isteklerini) kapatır ("Hepsini kes").</summary>
     public void DisconnectActiveSession()
     {
+        SessionSlot[] slots;
+        lock (_lock)
+            slots = [.. _slots];
+        foreach (var slot in slots)
+            slot.Close(CloseReasons.User);
+    }
+
+    /// <summary>S5-4: tek bir oturumu kapatır (banttaki o izleyicinin "Bağlantıyı kes" düğmesi). Diğerleri sürer.</summary>
+    /// <returns>Böyle bir oturum vardı.</returns>
+    public bool DisconnectSession(string sessionId)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
         SessionSlot? slot;
         lock (_lock)
-            slot = _active;
+            slot = _slots.FirstOrDefault(s => s.SessionId == sessionId);
         slot?.Close(CloseReasons.User);
+        return slot is not null;
     }
 
     public async ValueTask DisposeAsync()
@@ -239,15 +320,15 @@ public sealed partial class HostAgent : IAsyncDisposable
         {
             if (agentToken.IsCancellationRequested)
                 return false;
-            if (_active is null)
+            if (_slots.Count < _maxSessions)
             {
-                var slot = new SessionSlot(agentToken);
-                _active = slot;
+                var slot = new SessionSlot(sid, agentToken);
+                _slots.Add(slot);
                 slot.Task = Task.Run(() => RunSessionAsync(slot, sid, busy: false, lanChannel), CancellationToken.None);
             }
             else if (_busyTask is null || _busyTask.IsCompleted)
             {
-                var slot = new SessionSlot(agentToken);
+                var slot = new SessionSlot(sid, agentToken);
                 _busyTask = Task.Run(() => RunSessionAsync(slot, sid, busy: true, lanChannel), CancellationToken.None);
             }
             else
@@ -273,6 +354,7 @@ public sealed partial class HostAgent : IAsyncDisposable
                 Ended = busy ? null : OnSessionEnded,
                 Unattended = busy ? null : Unattended,
                 Sas = Sas,
+                Screens = busy ? null : Screens,
             };
             if (!slot.Attach(session))
             {
@@ -289,15 +371,12 @@ public sealed partial class HostAgent : IAsyncDisposable
         {
             string code = ex is RelayException re ? re.Code : "error";
             CoreLog.Warn("incoming connection failed: " + code, ex);
-            WriteAudit(new AuditEvent(DateTimeOffset.UtcNow, "error", null, null, null, null, "connect:" + code));
+            WriteAudit(new AuditEvent(DateTimeOffset.UtcNow, "error", null, null, null, null, "connect:" + code) { SessionId = sid });
         }
         finally
         {
             lock (_lock)
-            {
-                if (ReferenceEquals(_active, slot))
-                    _active = null;
-            }
+                _slots.Remove(slot);
             slot.Dispose();
         }
     }
@@ -327,7 +406,7 @@ public sealed partial class HostAgent : IAsyncDisposable
     private void OnSessionStarted(SessionInfo info)
     {
         lock (_lock)
-            _inSession = true;
+            _startedSessions++;
         UpdateStatus();
         CoreLog.Raise(SessionStarted, info, nameof(SessionStarted));
     }
@@ -335,21 +414,24 @@ public sealed partial class HostAgent : IAsyncDisposable
     private void OnSessionEnded(SessionInfo info, string reason)
     {
         lock (_lock)
-            _inSession = false;
+            _startedSessions--;
         UpdateStatus();
         CoreLog.Raise(SessionEnded, info, reason, nameof(SessionEnded));
     }
 
     private async Task StopSessionsAsync()
     {
-        Task? a, b;
+        var tasks = new List<Task?>();
         lock (_lock)
         {
-            _active?.Close(CloseReasons.Stopped);
-            a = _active?.Task;
-            b = _busyTask;
+            foreach (var slot in _slots)
+            {
+                slot.Close(CloseReasons.Stopped);
+                tasks.Add(slot.Task);
+            }
+            tasks.Add(_busyTask);
         }
-        foreach (var t in new[] { a, b })
+        foreach (var t in tasks)
         {
             if (t is null) continue;
             try { await t.ConfigureAwait(false); }
@@ -402,7 +484,7 @@ public sealed partial class HostAgent : IAsyncDisposable
         lock (_lock)
         {
             next = !_running ? HostAgentStatus.Stopped
-                : _inSession ? HostAgentStatus.InSession
+                : _startedSessions > 0 ? HostAgentStatus.InSession
                 : _registered ? HostAgentStatus.Online
                 : _everRegistered ? HostAgentStatus.Reconnecting
                 : HostAgentStatus.Connecting;
@@ -420,8 +502,15 @@ public sealed partial class HostAgent : IAsyncDisposable
     }
 
     /// <summary>Bir gelen bağlantının yaşam süresi: iptal belirteci + (kurulduysa) oturum.</summary>
-    private sealed class SessionSlot(CancellationToken agentToken) : IDisposable
+    private sealed class SessionSlot(string sessionId, CancellationToken agentToken) : IDisposable
     {
+        public string SessionId { get; } = sessionId;
+
+        public HostSession? Session
+        {
+            get { lock (_lock) return _session; }
+        }
+
         private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(agentToken);
         private readonly Lock _lock = new();
         private HostSession? _session;

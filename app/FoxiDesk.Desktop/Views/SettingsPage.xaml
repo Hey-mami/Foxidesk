@@ -209,6 +209,28 @@
             <TextBlock Style="{StaticResource Text.Hint}" Margin="4,8,4,16" TextWrapping="Wrap"
                        Text="Katılımsız erişim için iki koşul birden gerekir: bağlanan cihaz izin listesinde olmalı VE şifre doğru olmalı. 10 yanlış denemeden sonra 1 saat kilitlenir."/>
           </StackPanel>
+          <!-- S5-4: eşzamanlı bağlantı sınırı (her bağlantı yine ayrı onaylanır) -->
+          <TextBlock Text="Aynı anda bağlantı" Style="{StaticResource Text.GroupLabel}"/>
+          <Border Style="{StaticResource Group}" Margin="0,0,0,16">
+            <DockPanel Margin="16,10">
+              <Border DockPanel.Dock="Right" Style="{StaticResource Segmented}">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Style="{StaticResource RadioButton.Segment}" Content="1" GroupName="maxv"
+                               IsChecked="{Binding MaxViewers, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=1}"/>
+                  <RadioButton Style="{StaticResource RadioButton.Segment}" Content="2" GroupName="maxv"
+                               IsChecked="{Binding MaxViewers, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=2}"/>
+                  <RadioButton Style="{StaticResource RadioButton.Segment}" Content="3" GroupName="maxv"
+                               IsChecked="{Binding MaxViewers, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=3}"/>
+                  <RadioButton Style="{StaticResource RadioButton.Segment}" Content="4" GroupName="maxv"
+                               IsChecked="{Binding MaxViewers, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=4}"/>
+                </StackPanel>
+              </Border>
+              <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                <TextBlock Text="En fazla kişi"/>
+                <TextBlock Text="Her bağlanan kişi ayrıca onayınızı ister." Style="{StaticResource Text.Hint}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
           <TextBlock Text="Engellenen cihazlar" Style="{StaticResource Text.GroupLabel}"/>
           <Border Style="{StaticResource Group}" Visibility="{Binding HasBlocked, Converter={x:Static c:VisibleIf.Instance}}">
             <ItemsControl ItemsSource="{Binding Blocked}">

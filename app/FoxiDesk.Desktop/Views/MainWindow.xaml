@@ -68,10 +68,12 @@
                     <Run Text="{Binding Session.PeerName, Mode=OneWay}"/><Run Text=" bağlı · " FontWeight="Normal" Foreground="{DynamicResource Brush.Text2}"/><Run Text="{Binding Session.Elapsed, Mode=OneWay}" FontWeight="Normal" Foreground="{DynamicResource Brush.Text2}"/>
                   </TextBlock>
                 </DockPanel>
+                <TextBlock Text="{Binding MoreSessionsText}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" Margin="16,-4,0,10" TextWrapping="Wrap"
+                           Visibility="{Binding MoreSessionsText, Converter={x:Static c:VisibleIf.Instance}}"/>
                 <Button Style="{StaticResource Button.Danger}" Command="{Binding DisconnectCommand}" HorizontalAlignment="Stretch">
                   <StackPanel Orientation="Horizontal">
                     <c:Icon Data="{StaticResource Icon.power}" Width="15" Height="15" Foreground="{DynamicResource Brush.OnDanger}" StrokeThickness="2" Margin="0,0,6,0"/>
-                    <TextBlock Text="Bağlantıyı kes"/>
+                    <TextBlock Text="{Binding DisconnectLabel}"/>
                   </StackPanel>
                 </Button>
               </StackPanel>

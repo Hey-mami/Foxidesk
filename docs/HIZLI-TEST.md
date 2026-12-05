@@ -39,6 +39,19 @@ Aşağıda bilgisayarlara **A** (destek veren, bağlanan) ve **B** (destek alan,
 - B'de art arda 3 kez **Reddet**: 10 dakika boyunca yeni istekler otomatik reddedilir (bilerek; kaldırma düğmesi yok).
 - Ayarlar → Genel → Tema: **Açık / Koyu**.
 
+## 6. Aynı anda iki kişi bağlansın (isteğe bağlı)
+Üç bilgisayar gerekir (A ve C bağlanır, B ekranını paylaşır). Üçüncü bilgisayar yoksa: A'da **iki** viewer penceresi açın
+(Bağlan → B'ye bağlan, sonra tekrar Bağlan → B'ye bağlan).
+1. A'dan B'ye bağlanın ve B'de **Kabul et**.
+2. C'den (veya A'nın ikinci penceresinden) B'ye bağlanın. B'de yeni bir onay penceresi açılır ve
+   "Bu ek bir bağlantı isteği" yazar. **Reddet**'e basın → ikinci kişi bağlanamaz, ilk bağlantı sürer.
+3. Tekrar bağlanın ve bu kez **Kabul et**. B'deki bant **iki satır** gösterir (ad, ID, izinler).
+4. Her iki viewer'da B'nin ekranı canlı görünür. A'da birden fazla pencere varsa araç çubuğunun solunda **Oturumlar** düğmesi çıkar.
+5. B'de banttaki bir satırın **Bağlantıyı kes** düğmesi: yalnızca o kişi düşer, diğeri sürer.
+6. Üçüncü bir bağlantı deneyin: bağlantı reddedilir ("meşgul"), çünkü varsayılan sınır 2'dir.
+   Sınırı B'de Ayarlar → Güvenlik → **Aynı anda bağlantı** ile değiştirebilirsiniz (1–4).
+7. **Hepsini kes** ile tüm bağlantılar kapanır.
+
 ## Sorun giderme
 
 | Sorun | Çözüm |

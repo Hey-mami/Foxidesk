@@ -123,6 +123,15 @@ public sealed class TrayIcon : IDisposable
         lock (Live) Live.Add(this);
     }
 
+    /// <summary>S5-4: ipucu metnini günceller ("2 kişi bağlı"); menüdeki "Bağlantıyı kes" hepsini keser.</summary>
+    public void SetText(string tooltip, bool multiple)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _icon.Text = tooltip.Length > 60 ? tooltip[..60] : tooltip;
+        if (_menu.Items.Count > 0)
+            _menu.Items[0].Text = multiple ? "Hepsini kes" : "Bağlantıyı kes";
+    }
+
     public void Balloon(string text, bool warning) =>
         _icon.ShowBalloonTip(5000, Brand.ProductName, text, warning ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
 

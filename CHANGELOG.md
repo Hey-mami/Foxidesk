@@ -1,6 +1,20 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Eklendi (S5-4: aynı anda birden fazla bağlantı)
+- Host aynı anda birden fazla viewer kabul eder: varsayılan **2**, Ayarlar → Güvenlik → "Aynı anda bağlantı" ile 1–4.
+  Her bağlanan kişi **ayrı onaydan** ve ayrı izinlerden geçer (katılımsızda ayrı kimlik doğrulama); otomatik kabul yok.
+  Sınır doluyken (onay bekleyenler dahil) yeni viewer onay penceresi açılmadan "meşgul" alır.
+- Ekran yakalama paylaşılır: monitör başına tek yakalama (`ScreenFeed`), değişen karolar her oturuma dağıtılır; kodlayıcı,
+  kalite ve geri basınç oturum başına (yavaş viewer diğerlerini bekletmez).
+- Bant tüm izleyicileri listeler (ad + doğrulanmış anahtardan ID + izinler), satır başına **Bağlantıyı kes** ve
+  **Hepsini kes**. Onay pencereleri sıraya girer; biri bağlıyken gelen istekte uyarı gösterilir.
+- Denetim logu satırlarına `session` alanı eklendi. Core: `HostAgent.MaxSessions`, `ActiveSessions`,
+  `DisconnectSession(id)`, `SessionInfo.PeerId`; iç `HostAgent.Sessions` / `FindSession` (S5-1/2/3 için).
+- Viewer: birden fazla oturum açıkken araç çubuğunda **Oturumlar** geçiş düğmesi (ayrı pencereler; sekme değil —
+  nedeni `ViewerSessions.cs`).
+- Sınırlama: servis modu ve eski WinForms uygulaması tek oturumlu kalır.
+
 ### Güvenlik (S4-4)
 - Servis modunda en az yetki: SYSTEM'de çalışan WPF oturum ajanı (`FoxiDesk.exe --session-agent`) kaldırıldı ve ikiye
   ayrıldı — **yakalama ajanı** `FoxiDesk.Service.exe --session-capture` (SYSTEM, arayüzsüz, WPF'e başvurmaz; yalnızca

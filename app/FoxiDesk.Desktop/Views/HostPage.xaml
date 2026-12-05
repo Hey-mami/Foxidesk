@@ -133,6 +133,9 @@
               <Run Text="{Binding Session.PeerName, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" bu bilgisayarı "/><Run Text="{Binding Session.Verb, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" · "/><Run Text="{Binding Session.Elapsed, Mode=OneWay}" Foreground="{DynamicResource Brush.Text2}"/>
             </TextBlock>
           </DockPanel>
+          <!-- S5-4: başka kişiler de bağlıysa (her biri bantta ayrı listelenir ve tek tek kesilebilir) -->
+          <TextBlock Text="{Binding MoreSessionsText}" Style="{StaticResource Text.Hint}" Margin="52,6,0,0" TextWrapping="Wrap"
+                     Visibility="{Binding MoreSessionsText, Converter={x:Static c:VisibleIf.Instance}}"/>
           <WrapPanel Margin="52,10,0,0">
             <Border Style="{StaticResource Chip}">
               <StackPanel Orientation="Horizontal">
@@ -166,7 +169,7 @@
           <Button Style="{StaticResource Button.Danger}" MinHeight="44" Margin="0,8,0,0" HorizontalAlignment="Left" Command="{Binding DisconnectCommand}">
             <StackPanel Orientation="Horizontal">
               <c:Icon Data="{StaticResource Icon.power}" Width="16" Height="16" StrokeThickness="2" Foreground="{DynamicResource Brush.OnDanger}" Margin="0,0,8,0"/>
-              <TextBlock Text="Bağlantıyı kes"/>
+              <TextBlock Text="{Binding DisconnectLabel}"/>
             </StackPanel>
           </Button>
         </StackPanel>

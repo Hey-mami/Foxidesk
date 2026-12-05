@@ -23,6 +23,19 @@ public sealed record SessionInfo(
 {
     /// <summary>S4-2: oturum katılımsız erişimle (onay penceresi olmadan) başladı. Bant yine gösterilir.</summary>
     public bool Unattended { get; init; }
+
+    /// <summary>
+    /// S5-4: izleyici cihazın 9 haneli ID'si — TLS'te doğrulanan anahtarından türetilir (<see cref="LanId.FromSpkiSha256"/>),
+    /// karşı tarafın beyanı değildir (ad aksine taklit edilemez). Parmak izi geçersizse boş.
+    /// </summary>
+    public string PeerId
+    {
+        get
+        {
+            try { return LanId.FromSpkiSha256(Convert.FromHexString(PeerFingerprintHex)); }
+            catch (Exception ex) when (ex is FormatException or ArgumentException) { return ""; }
+        }
+    }
 }
 
 public sealed class HostKeyChangedException(string targetId, string expectedHex, string actualHex)
@@ -81,7 +94,11 @@ public sealed record AuditEvent(
     string? PeerFingerprintHex,
     Permissions? Permissions,
     TimeSpan? Duration,
-    string? Detail);
+    string? Detail)
+{
+    /// <summary>S5-4: olayın ait olduğu oturum (aynı anda birden fazla oturum olabilir); oturum dışı olaylarda null.</summary>
+    public string? SessionId { get; init; }
+}
 
 public interface IAuditLog
 {

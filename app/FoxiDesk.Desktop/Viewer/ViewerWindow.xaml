@@ -63,6 +63,7 @@
       <Geometry x:Key="Icon.Close">M6,6 L18,18 M18,6 L6,18</Geometry>
       <Geometry x:Key="Icon.Min">M5,12 H19</Geometry>
       <Geometry x:Key="Icon.Max">M5,5 H19 V19 H5 Z</Geometry>
+      <Geometry x:Key="Icon.Sessions">M3,9 H15 V20 H3 Z M7,9 V5 H21 V16 H15</Geometry>
       <Geometry x:Key="Icon.Restore">M8,8 H18 V18 H8 Z M6,15 V6 H15</Geometry>
 
       <Style x:Key="Viewer.Ico" TargetType="Path">
@@ -252,6 +253,15 @@
       <DockPanel x:Name="ToolbarDock" LastChildFill="True">
         <!-- Kimlik bölgesi (sürükleme alanı: başlık çubuğu) -->
         <StackPanel x:Name="IdentityArea" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+          <!-- S5-4: birden fazla viewer oturumu açıkken "Oturumlar" geçiş düğmesi (ViewerSessions.cs: neden sekme değil) -->
+          <Button x:Name="SessionsButton" Style="{StaticResource Viewer.Button.Icon}" Margin="0,0,10,0" MinHeight="30"
+                  DataContext="{x:Static v:ViewerSessions.List}" ToolTip="{Binding Tip}" AutomationProperties.Name="Oturumlar"
+                  Visibility="{Binding Multiple, Converter={StaticResource Viewer.BoolVis}}" Click="OnSessionsClick">
+            <StackPanel Orientation="Horizontal">
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Sessions}"/>
+              <TextBlock Text="{Binding Count}" FontSize="12" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
           <StackPanel x:Name="IdentityText" VerticalAlignment="Center" MaxWidth="240">
             <TextBlock x:Name="PeerTitleText" Text="{Binding PeerTitle}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                        LineHeight="17" LineStackingStrategy="BlockLineHeight" ToolTip="{Binding PeerTitle}"/>

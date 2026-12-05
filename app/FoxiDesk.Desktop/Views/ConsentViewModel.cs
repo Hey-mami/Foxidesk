@@ -82,6 +82,16 @@ public sealed class ConsentViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// S5-4: istek geldiğinde bu bilgisayara zaten bağlı olanlar ("Ali bağlı", "2 kişi bağlı"); yoksa null. Panel bunu
+    /// açıkça söyler: yeni istek ayrı bir kişidir ve kendi onayını ister (önceki onay devralınmaz).
+    /// </summary>
+    public string? AlreadyConnected { get; init; }
+
+    public string? AlreadyConnectedText => AlreadyConnected is { } s
+        ? $"Bu ek bir bağlantı isteği. Şu anda: {s}. Kabul ederseniz bu kişi de bağlanır."
+        : null;
+
     /// <summary>S4-2: servis modunda "Bu cihaza katılımsız erişim izni ver" seçeneği gösterilir.</summary>
     public bool OfferUnattended => Request.OfferUnattendedAllowlist;
 

@@ -26,9 +26,28 @@ public sealed class HostAgent : IAsyncDisposable
     // başarılı kayıttan sonraki ilk hata her zaman. Kayıtlı bağlantının kopması tetiklemez (StatusChanged → Reconnecting).
     public event Action<RelayError>? ConnectionError;
     public Task RunAsync(CancellationToken ct);       // yeniden bağlanma döngüsü (1,2,4..30 sn)
-    public void DisconnectActiveSession();
+    public void DisconnectActiveSession();            // S5-4: TÜM oturumları keser ("Hepsini kes")
     public ValueTask DisposeAsync();
+    // S5-4: çoklu bağlantı. Her viewer kendi onayı/izinleriyle ayrı oturumdur; SessionStarted/Ended her oturum için ayrı tetiklenir.
+    public const int DefaultMaxSessions = 2;
+    public const int MaxSessionsLimit = 4;
+    public int MaxSessions { get; set; }               // 1..4 (kırpılır); onay bekleyenler de sayılır; çalışırken değiştirilebilir
+    public IReadOnlyList<SessionInfo> ActiveSessions { get; }
+    public bool DisconnectSession(string sessionId);   // yalnızca o oturum; bulunamazsa false
 }
+
+// S5-4 eklemeleri (PublicApi.cs)
+public sealed record SessionInfo(string SessionId, ...)   // mevcut alanlar değişmedi
+{
+    public string PeerId { get; }   // viewer'ın doğrulanmış TLS anahtarından (SPKI) türetilen ID; ad gibi taklit edilemez. Hatalıysa "".
+}
+public sealed record AuditEvent(...) { public string? SessionId { get; init; } }   // JSON satırında "session"
+
+// İç (internal, InternalsVisibleTo testler): S5-1/2/3 oturum başı özellikleri buraya bağlar.
+//   HostAgent.Sessions : IReadOnlyList<HostSession>  — onaylanmış + bekleyen oturumlar
+//   HostAgent.FindSession(string sessionId) : HostSession?
+//   HostSession.SessionId, HostSession.Info (onaydan sonra)
+//   ScreenFeeds: monitör başına tek yakalama iş parçacığı; oturumlar abone olur (değişen karolar her aboneye dağıtılır).
 
 // Viewer tarafı
 public static class ViewerConnector
@@ -213,7 +232,7 @@ public sealed partial class HostAgent
 {
     // LAN modu: TCP dinler (45000–45009), Id = LanId.For(identity), IdAssigned RunAsync başında hemen tetiklenir,
     // dinlemeye başlayınca Status = Online. Port alınamazsa ConnectionError(Code = LanErrorCodes.PortInUse), geri çekilip yeniden dener.
-    // Oturum yolu (tek oturum, busy, onay, SessionStarted/Ended) relay moduyla aynı.
+    // Oturum yolu (MaxSessions, busy, onay, SessionStarted/Ended) relay moduyla aynı.
     public HostAgent(LanHostOptions lan, IDeviceIdentity identity, IHostPlatform platform, IAuditLog audit);
     public int? LanPort { get; }      // dinlenen port (dinlemiyorsa null)
     public bool IsLanMode { get; }

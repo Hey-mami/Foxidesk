@@ -36,6 +36,8 @@ public sealed class AppHost : IMainActions, IDisposable
     private MainWindow? _window;
     private HostRuntime? _host;
     private SessionBanners? _banners;
+    /// <summary>S5-4: bu bilgisayara bağlı tüm izleyiciler (bant, tepsi, ana pencere).</summary>
+    private readonly HostSessionsViewModel _sessions;
     private TrayIcon? _tray;
     private IKnownHosts? _knownHosts;
     private string? _discoveryError;
@@ -62,6 +64,9 @@ public sealed class AppHost : IMainActions, IDisposable
         _identity = identity;
         _ui = app.Dispatcher;
         _consent = new ConsentPromptAdapter(_ui, settings);
+        _sessions = new HostSessionsViewModel(DisconnectSession, Disconnect);
+        // S5-4: başka biri zaten bağlıyken gelen istekte onay paneli bunu açıkça söyler (onay devralınmaz).
+        _consent.ConnectedSummary = () => _sessions.Count == 0 ? null : _sessions.Summary;
         _consent.PendingChanged += _ => UpdateHostState();
         _consent.CooldownStarted += UpdateHostState;
         _consent.Withdrawn += () => ShowNotice("Bağlantı isteği geri çekildi.");
@@ -169,6 +174,7 @@ public sealed class AppHost : IMainActions, IDisposable
             var agent = lan
                 ? new HostAgent(new LanHostOptions(), _identity, platform, audit)
                 : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
+            agent.MaxSessions = _settings.MaxViewers; // S5-4: her bağlantı yine ayrı onaylanır
             agent.IdAssigned += id => _ui.BeginInvoke(() =>
             {
                 if (_host?.Agent == agent) _vm.MyId = id;
@@ -186,7 +192,7 @@ public sealed class AppHost : IMainActions, IDisposable
                 });
             };
             agent.SessionStarted += info => _ui.BeginInvoke(() => OnSessionStarted(info));
-            agent.SessionEnded += (_, reason) => _ui.BeginInvoke(() => OnSessionEnded(reason));
+            agent.SessionEnded += (info, reason) => _ui.BeginInvoke(() => OnSessionEnded(info, reason));
 
             var cts = new CancellationTokenSource();
             var run = Task.Run(() => agent.RunAsync(cts.Token));
@@ -448,7 +454,7 @@ public sealed class AppHost : IMainActions, IDisposable
 
     private void OnSecond()
     {
-        _vm.Session?.Tick(DateTimeOffset.Now);
+        _sessions.Tick(DateTimeOffset.Now);
         PollService();
         if (_settings.IsLanMode) RefreshDevices(); // "x sn önce"
         if (_vm.HostState == HostState.Cooldown || _consent.CooldownUntilUtc > DateTime.UtcNow) UpdateHostState();
@@ -456,25 +462,47 @@ public sealed class AppHost : IMainActions, IDisposable
 
     // ───────────────────────────── Oturum (host) ─────────────────────────────
 
+    /// <summary>
+    /// S5-4: her yeni izleyici bant listesine eklenir (bant zaten açıksa aynı bant büyür — bantsız an olmaz) ve
+    /// bildirim balonu bu kişiyi ayrıca duyurur.
+    /// </summary>
     private void OnSessionStarted(SessionInfo info)
     {
-        CloseSessionUi();
-        var session = new SessionViewModel(info);
-        _vm.Session = session;
-        _banners = new SessionBanners(session); // her monitörde bir bant (W-4)
-        _banners.DisconnectRequested += Disconnect;
-        _banners.Show();
+        if (_host == null) return; // durdurulurken gelen geç olay
+        var session = _sessions.Add(info);
+        if (_banners == null)
+        {
+            _banners = new SessionBanners(_sessions); // her monitörde bir bant (W-4)
+            _banners.Show();
+        }
         var peer = session.PeerName;
-        _tray = new TrayIcon($"{UiText.Product}: {peer} bağlı", Disconnect, ShowMain);
-        _tray.Balloon($"{peer} bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz.", warning: true);
+        var who = session.HasPeerId ? $"{peer} ({session.PeerId})" : peer;
+        _tray ??= new TrayIcon($"{UiText.Product}: {_sessions.Summary}", Disconnect, ShowMain);
+        _tray.SetText($"{UiText.Product}: {_sessions.Summary}", _sessions.Multiple);
+        _tray.Balloon(_sessions.Multiple
+            ? $"{who} de bu bilgisayara bağlandı. Şu anda {_sessions.Count} kişi bağlı; her birini üstteki banttan kesebilirsiniz."
+            : $"{who} bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz.", warning: true);
+        SyncSessionsVm();
         UpdateHostState();
     }
 
-    private void OnSessionEnded(string reason)
+    private void OnSessionEnded(SessionInfo info, string reason)
     {
-        CloseSessionUi();
-        AppLog.Info($"Host oturumu bitti ({reason}).");
+        _sessions.Remove(info.SessionId);
+        AppLog.Info($"Host oturumu bitti ({reason}); bağlı kalan: {_sessions.Count}.");
+        if (_sessions.Count == 0) CloseSessionUi();
+        else
+        {
+            _tray?.SetText($"{UiText.Product}: {_sessions.Summary}", _sessions.Multiple);
+            SyncSessionsVm();
+        }
         UpdateHostState();
+    }
+
+    private void SyncSessionsVm()
+    {
+        _vm.Session = _sessions.First;
+        _vm.MoreSessionsText = _sessions.MoreText;
     }
 
     private void CloseSessionUi()
@@ -483,7 +511,9 @@ public sealed class AppHost : IMainActions, IDisposable
         _banners = null;
         _tray?.Dispose();
         _tray = null;
-        _vm.Session = null;
+        _sessions.Clear();
+        _sessions.IncomingFile = null;
+        SyncSessionsVm();
     }
 
     private void OnFileSaved(string name)
@@ -491,8 +521,9 @@ public sealed class AppHost : IMainActions, IDisposable
         var text = $"Dosya alındı: {name} (İndirilenler\\{UiText.Product})";
         _tray?.Balloon(text, warning: false);
         ShowNotice(text);
-        if (_vm.Session is { } s)
+        if (_sessions.Count > 0)
         {
+            var s = _sessions;
             s.IncomingFile = $"Dosya alındı: {name}";
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
             t.Tick += (_, _) =>
@@ -504,11 +535,25 @@ public sealed class AppHost : IMainActions, IDisposable
         }
     }
 
+    /// <summary>Tüm bağlantıları keser (tepsi menüsü, ana pencere, banttaki "Hepsini kes").</summary>
     public void Disconnect()
     {
         try
         {
             _host?.Agent.DisconnectActiveSession();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Oturum kesilemedi", ex);
+        }
+    }
+
+    /// <summary>S5-4: yalnızca bir izleyiciyi keser (banttaki satırın "Bağlantıyı kes" düğmesi); diğerleri sürer.</summary>
+    private void DisconnectSession(string sessionId)
+    {
+        try
+        {
+            _host?.Agent.DisconnectSession(sessionId);
         }
         catch (Exception ex)
         {
@@ -857,6 +902,7 @@ public sealed class AppHost : IMainActions, IDisposable
         if (updateBefore != (_settings.UpdateBaseUrl, _settings.UpdateChannel)) _updates.Start(_settings);
         var after = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName, _settings.Mode);
         _vm.Settings = NewSettingsVm();
+        if (_host != null) _host.Agent.MaxSessions = _settings.MaxViewers; // S5-4: süren oturumlar kesilmez
         if (before != after || _host == null) _ = RestartHostAsync();
         else ApplyModeUi();
         return true;
@@ -1006,7 +1052,7 @@ public sealed class AppHost : IMainActions, IDisposable
         if (_shuttingDown) return false;
         if (_vm.Session is { } s)
         {
-            _vm.Sheet = CloseSheet(s.PeerNameInSentence, () =>
+            _vm.Sheet = CloseSheet(_sessions.Multiple ? $"{_sessions.Count} kişinin" : s.PeerNameInSentence, () =>
             {
                 _vm.Sheet = null;
                 _ = ShutdownAsync();

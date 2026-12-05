@@ -8,7 +8,7 @@ namespace FoxiDesk.Core.Net;
 
 /// <summary>
 /// HostAgent'ın yerel ağ (sunucusuz) taşıması (docs/protocol.md §5). Kabul edilen TCP soketi doğrudan iç TLS'in
-/// sunucu tarafına verilir; TLS kurulunca relay modundaki oturum yolu (tek oturum, "busy", onay) aynen kullanılır.
+/// sunucu tarafına verilir; TLS kurulunca relay modundaki oturum yolu (oturum sınırı, "busy", oturum başına onay) aynen kullanılır.
 /// Sınırlar: TLS el sıkışması zaman aşımı, en fazla 4 eşzamanlı el sıkışması, IP başına dakikada 10 bağlantı.
 /// </summary>
 public sealed partial class HostAgent

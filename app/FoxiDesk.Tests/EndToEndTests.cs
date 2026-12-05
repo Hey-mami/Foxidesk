@@ -264,6 +264,7 @@ public sealed class EndToEndTests
     public async Task Second_viewer_gets_busy_while_session_active()
     {
         await using var h = await Harness.StartAsync(FakeConsent.Accept(ViewOnly));
+        h.Agent.MaxSessions = 1; // S5-4: sınır doluyken (varsayılan 2) aynı davranış
         await using var v1 = await h.ConnectAsync("first");
         var rec1 = new ViewerRecorder(v1).Start();
         await rec1.Consent.Task.WaitAsync(TimeSpan.FromSeconds(10));

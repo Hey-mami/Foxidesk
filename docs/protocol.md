@@ -145,6 +145,12 @@ V: ACK(1) →           ← H: TILES(2) ...
 - **Geri basınç:** Host, en fazla **2** onaylanmamış kare (TILES veya VIDEO_FRAME) tutar. Beklerken değişen bölgeleri biriktirir; onay gelince birikimi tek karede gönderir (videoda: ara kareler hiç kodlanmaz, en yeni ekran kodlanır — P-kare zinciri kopmaz; ≥ 1 sn takılmadan sonra ilk kare anahtar karedir).
 - Viewer izinsiz mesaj gönderirse (control=false iken INPUT_*, clipboard=false iken CLIPBOARD) host mesajı **yok sayar**.
 - Herhangi bir ayrıştırma hatası → bağlantı kapatılır.
+- **Eşzamanlı oturum sınırı (S5-4):** host aynı anda en fazla `MaxSessions` viewer kabul eder (varsayılan **2**, ayarla
+  1–4; servis modu ve eski WinForms uygulaması **1**). Onay penceresi bekleyen bağlantılar da sayılır (onay seli olmasın).
+  Sınır doluyken gelen viewer onay penceresi açılmadan `CONSENT accepted=false reason="busy"` alır ve bağlantı kapanır;
+  aynı anda en fazla bir "meşgul" yanıtı yürütülür (fazlası hemen kapatılır). Etkin oturumlar etkilenmez. Her viewer
+  **kendi** onayından (katılımsızda kendi UNATTENDED_AUTH'undan) ve kendi izinlerinden geçer; önceki onay devralınmaz.
+  Yeni mesaj kodu yok: her oturum bu belgedeki akışı ayrı ayrı yürütür.
 - Taraflardan biri 30 sn boyunca hiçbir çerçeve almazsa kapatır (PING her 10 sn).
 
 ### 4.1.1 Katılımsız erişim (S4-2)
@@ -225,7 +231,7 @@ IP ile bağlanırken ID bilinmiyorsa kontrol yapılamaz; koruma güvenlik kodu +
 - Host tüm IPv4 arayüzlerinde **TCP 45000**'i dinler (doluysa 45001–45009). Windows'ta `ExclusiveAddressUse`.
 - Kabul edilen soket doğrudan iç TLS'in sunucu tarafıdır (relay el sıkışması yok); sonrası §4.1.
 - Sınırlar: TLS el sıkışması 15 sn; aynı anda en fazla **4** el sıkışması; IP başına dakikada **10** yeni bağlantı
-  (aşan TLS'ten önce sessizce kapatılır); tek etkin oturum (ikinci viewer `CONSENT accepted=false reason="busy"`).
+  (aşan TLS'ten önce sessizce kapatılır); eşzamanlı oturum sınırı relay moduyla aynı (§4.1; sınırı aşan viewer `CONSENT accepted=false reason="busy"`).
 - Uygulama yalnızca pencere görünürken dinler (gizli mod yok).
 
 ### 5.3 Keşif (UDP 45100)

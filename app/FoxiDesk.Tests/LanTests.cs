@@ -358,6 +358,7 @@ public sealed class LanTests
     public async Task Lan_second_viewer_gets_busy()
     {
         await using var h = await LanHarness.StartAsync(FakeConsent.Accept(ViewOnly));
+        h.Agent.MaxSessions = 1; // S5-4: sınır doluyken (varsayılan 2) aynı davranış
         await using var v1 = await h.ConnectAsync(h.Agent.Id, "first");
         var rec1 = new ViewerRecorder(v1).Start();
         Assert.True((await rec1.Consent.Task.WaitAsync(TimeSpan.FromSeconds(10))).Accepted);

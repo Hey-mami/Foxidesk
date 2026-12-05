@@ -41,6 +41,9 @@ internal sealed partial class HostSession
     private int _maxInFlight, _framesSent;
     private string _peerName = "?";
     private Channel<string>? _clipboardOut;
+    /// <summary>Yalnızca yakalama iş parçacığı: ortak tampon okunurken gönderilecek mesajlar (S5-4).</summary>
+    private List<(MessageType Type, byte[] Payload)>? _outbox;
+    private volatile SessionInfo? _info;
     private readonly HostFileTransfer _files;
     /// <summary>S4-2: viewer HELLO'da <c>caps.unattended</c> dedi (okuma döngüsü başlamadan önce yazılır).</summary>
     private bool _viewerUnattended;
@@ -77,6 +80,18 @@ internal sealed partial class HostSession
     public ISecureAttention? Sas { get; init; }
 
     public Action<SessionInfo, string>? Ended { get; init; }
+
+    /// <summary>
+    /// S5-4: ajanın paylaşılan yakalayıcıları (aynı monitörü izleyen oturumlar tek yakalayıcıyı paylaşır). null: oturum
+    /// kendi yakalayıcısını açar (testler).
+    /// </summary>
+    internal ScreenFeeds? Screens { get; init; }
+
+    /// <summary>Oturum kimliği (relay sid veya "lan-…"); ajan içinde benzersiz.</summary>
+    public string SessionId => _sessionId;
+
+    /// <summary>Onaylanıp başladıysa oturum bilgisi; aksi hâlde null.</summary>
+    public SessionInfo? Info => _info;
 
     // Test/tanılama istatistikleri.
     internal int MaxInFlightObserved => Volatile.Read(ref _maxInFlight);
@@ -162,6 +177,7 @@ internal sealed partial class HostSession
             {
                 Unattended = _unattendedGranted,
             };
+            _info = info;
             Audit("accept", perms, detail: _unattendedGranted ? "unattended" : null);
             if (consent.AllowUnattended && !_unattendedGranted && Unattended is { } ua)
                 AllowUnattendedDevice(ua);
@@ -505,85 +521,92 @@ internal sealed partial class HostSession
     }
 
     // ── Yakalama ve gönderme (ayrı iş parçacığı) ─────────────────────────────
+    /// <summary>
+    /// S5-4: ekran ortak yakalayıcıdan (<see cref="ScreenFeed"/>) gelir; bu iş parçacığı yalnızca bu oturumun kodlamasını
+    /// ve gönderimini yapar. Kodlama okuma kilidi altında (ortak tampon sabit), gönderim kilit dışında (<see cref="_outbox"/>).
+    /// </summary>
     private void CaptureLoop(CancellationToken ct)
     {
-        using var capturer = _platform.CreateCapturer();
-        var differ = new TileDiffer();
-        var dirty = new DirtyTileMap(differ.TileSize);
-        var monitors = LoadMonitors(capturer);
-        SendScreenInfo(monitors, capturer.SelectedMonitor, ct);
-        CursorState? lastCursor = null;
-        int lastW = -1, lastH = -1;
-
-        while (!ct.IsCancellationRequested)
+        ScreenFeeds? own = Screens is null ? new ScreenFeeds(_platform, _t) : null;
+        var feeds = Screens ?? own!;
+        var sub = feeds.Subscribe(null, ct);
+        var outbox = new List<(MessageType Type, byte[] Payload)>();
+        try
         {
-            int sel = Interlocked.Exchange(ref _pendingMonitor, -1);
-            if (sel >= 0 && sel != capturer.SelectedMonitor && monitors.Any(m => m.Index == sel))
+            CursorState? lastCursor = null;
+            int seenMonitors = 0, seenSource = 0, seenCursor = 0, seenShape = 0;
+            var wait = TimeSpan.Zero;
+            while (!ct.IsCancellationRequested)
             {
-                capturer.SelectMonitor(sel);
-                monitors = LoadMonitors(capturer);
-                SendScreenInfo(monitors, capturer.SelectedMonitor, ct);
-                differ.Reset();
-                dirty.Clear();
-                lastCursor = null;
-                OnVideoSourceChanged();
-            }
-            if (Interlocked.Exchange(ref _refresh, 0) == 1 && differ.Buffer is not null)
-            {
-                dirty.EnsureSize(differ.Width, differ.Height);
-                dirty.AddAll();
-            }
-
-            var frame = capturer.Capture(NextCaptureTimeout(dirty));
-            if (frame is not null)
-            {
-                if (frame.Width is < 1 or > ushort.MaxValue || frame.Height is < 1 or > ushort.MaxValue)
-                    throw new InvalidOperationException("Desteklenmeyen ekran boyutu.");
-                // Çözünürlük/DPI/monitör düzeni değişmiş olabilir (yakalayıcı yeniden başlatıldı veya boyut değişti):
-                // monitör listesini yenile ki fare eşlemesi güncel monitörü kullansın; değiştiyse SCREEN_INFO'yu yeniden gönder.
-                if (frame.FullFrame || frame.Width != lastW || frame.Height != lastH)
+                int sel = Interlocked.Exchange(ref _pendingMonitor, -1);
+                if (sel >= 0)
                 {
-                    lastW = frame.Width;
-                    lastH = frame.Height;
-                    var before = _monitor;
-                    var reloaded = LoadMonitors(capturer);
-                    if (!reloaded.SequenceEqual(monitors) || _monitor != before)
+                    var next = feeds.Select(sub, sel, ct);
+                    if (!ReferenceEquals(next, sub))
                     {
-                        monitors = reloaded;
-                        SendScreenInfo(monitors, capturer.SelectedMonitor, ct);
+                        sub = next;
+                        seenMonitors = seenSource = seenCursor = seenShape = -1; // yeni yakalayıcı: her şey yeniden
                     }
                 }
-                var changed = differ.FindChanged(frame);
-                dirty.EnsureSize(frame.Width, frame.Height);
-                foreach (var r in changed)
-                    dirty.Add(r);
-                if (frame.Cursor is { } c && CursorChanged(c, lastCursor))
+                if (wait > TimeSpan.Zero)
+                    sub.Wait(wait, ct);
+                if (ct.IsCancellationRequested)
+                    break;
+                var feed = sub.Feed;
+                if (feed.Fault is { } fault)
+                    throw new InvalidOperationException("Ekran yakalama başarısız.", fault);
+
+                outbox.Clear();
+                _outbox = outbox;
+                using (feed.EnterRead())
                 {
-                    SendCursor(c, ct);
-                    lastCursor = c;
+                    var dirty = sub.Dirty;
+                    var differ = feed.Differ;
+                    if (feed.SourceVersion != seenSource)
+                    {
+                        seenSource = feed.SourceVersion;
+                        lastCursor = null;
+                        OnVideoSourceChanged();
+                    }
+                    if (feed.MonitorVersion != seenMonitors && feed.Current is { } current)
+                    {
+                        seenMonitors = feed.MonitorVersion;
+                        _monitor = current;
+                        SendScreenInfo([.. feed.Monitors], current.Index, ct);
+                    }
+                    if (Interlocked.Exchange(ref _refresh, 0) == 1 && differ.Buffer is not null)
+                    {
+                        dirty.EnsureSize(differ.Width, differ.Height);
+                        dirty.AddAll();
+                    }
+                    if (feed.CursorVersion != seenCursor && feed.Cursor is { } cursor)
+                    {
+                        seenCursor = feed.CursorVersion;
+                        var c = feed.ShapeVersion != seenShape && feed.Shape is { } shape ? cursor with { Shape = shape } : cursor;
+                        seenShape = feed.ShapeVersion;
+                        if (CursorChanged(c, lastCursor))
+                        {
+                            SendCursor(c, ct);
+                            lastCursor = c;
+                        }
+                    }
+
+                    if (VideoActive)
+                        PumpVideo(differ, dirty, ct);
+                    else if (!dirty.IsEmpty && differ.Buffer is not null && CanSendFrame())
+                        SendTiles(differ, dirty, _adaptive.JpegQuality, ProtocolLimits.MaxPayload, ct);
+                    wait = NextCaptureTimeout(dirty);
                 }
+                _outbox = null;
+                foreach (var (type, payload) in outbox)
+                    _conn.SendAsync(type, payload, ct).AsTask().GetAwaiter().GetResult();
             }
-
-            if (VideoActive)
-                PumpVideo(differ, dirty, ct);
-            else if (!dirty.IsEmpty && differ.Buffer is not null && CanSendFrame())
-                SendTiles(differ, dirty, _adaptive.JpegQuality, ProtocolLimits.MaxPayload, ct);
         }
-    }
-
-    private List<MonitorInfo> LoadMonitors(IScreenCapturer capturer)
-    {
-        var list = capturer.GetMonitors()
-            .Where(m => m.Width is >= 1 and <= ushort.MaxValue && m.Height is >= 1 and <= ushort.MaxValue && m.Index >= 0)
-            .DistinctBy(m => m.Index)
-            .Take(ProtocolLimits.MaxMonitors)
-            .ToList();
-        if (list.Count == 0)
-            throw new InvalidOperationException("Monitör bulunamadı.");
-        if (!list.Any(m => m.Index == capturer.SelectedMonitor))
-            capturer.SelectMonitor((list.FirstOrDefault(m => m.Primary) ?? list[0]).Index); // seçili monitör yok oldu → birincil
-        _monitor = list.FirstOrDefault(m => m.Index == capturer.SelectedMonitor) ?? list[0];
-        return list;
+        finally
+        {
+            _outbox = null;
+            sub.Dispose();
+        }
     }
 
     private void SendScreenInfo(List<MonitorInfo> monitors, int active, CancellationToken ct) =>
@@ -655,9 +678,19 @@ internal sealed partial class HostSession
         Interlocked.Increment(ref _framesSent);
     }
 
-    /// <summary>Yakalama iş parçacığından gönderim (SynchronizationContext yok: kilitlenme riski yok).</summary>
-    private void SendSync(MessageType type, byte[] payload, CancellationToken ct) =>
+    /// <summary>
+    /// Yakalama iş parçacığından gönderim. Ortak tampon kilidi tutulurken (<see cref="_outbox"/> dolu) mesaj sıraya alınır ve
+    /// kilit bırakılınca gönderilir; aksi hâlde hemen (SynchronizationContext yok: kilitlenme riski yok).
+    /// </summary>
+    private void SendSync(MessageType type, byte[] payload, CancellationToken ct)
+    {
+        if (_outbox is { } box)
+        {
+            box.Add((type, payload));
+            return;
+        }
         _conn.SendAsync(type, payload, ct).AsTask().GetAwaiter().GetResult();
+    }
 
     // ── Pano ─────────────────────────────────────────────────────────────────
     private void OnLocalClipboard(string text)
@@ -704,5 +737,8 @@ internal sealed partial class HostSession
     };
 
     private void Audit(string evt, Permissions? perms = null, TimeSpan? duration = null, string? detail = null) =>
-        _audit(new AuditEvent(DateTimeOffset.UtcNow, evt, _peerName, _channel.PeerFingerprintHex, perms, duration, detail));
+        _audit(new AuditEvent(DateTimeOffset.UtcNow, evt, _peerName, _channel.PeerFingerprintHex, perms, duration, detail)
+        {
+            SessionId = _sessionId,
+        });
 }

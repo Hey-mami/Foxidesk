@@ -28,6 +28,8 @@ public static class ScreenshotRunner
     private static StreamWriter? _layout;
     private static bool _writePngs = true;
     private static readonly Dictionary<string, int> LayoutTotals = [];
+    /// <summary>Senaryonun çizimden sonra geri alınacak durumu (ör. örnek viewer oturum listesi).</summary>
+    private static Action? _afterRender;
 
     public static int Run(string[] args)
     {
@@ -87,8 +89,17 @@ public static class ScreenshotRunner
                 Log($"START {name}");
                 try
                 {
-                    var w = make();
-                    Render(w, dir, $"{name}-{suffix}");
+                    try
+                    {
+                        var w = make();
+                        Render(w, dir, $"{name}-{suffix}");
+                    }
+                    finally
+                    {
+                        var cleanup = _afterRender;
+                        _afterRender = null;
+                        cleanup?.Invoke();
+                    }
                     Log($"OK    {name}");
                 }
                 catch (Exception e)
@@ -169,6 +180,14 @@ public static class ScreenshotRunner
         yield return ("15-main-host-session", () => Main(vm =>
         {
             vm.Session = new SessionViewModel(SampleSession(control: true));
+            vm.HostState = HostState.InSession;
+        }));
+        // S5-4: iki kişi bağlı — kartta "ve 1 kişi daha bağlı", düğme "Hepsini kes".
+        yield return ("15b-main-host-two-sessions", () => Main(vm =>
+        {
+            var all = TwoSessions();
+            vm.Session = all.First;
+            vm.MoreSessionsText = all.MoreText;
             vm.HostState = HostState.InSession;
         }));
         yield return ("16-main-host-cooldown", () => Main(vm =>
@@ -282,6 +301,14 @@ public static class ScreenshotRunner
             vm.AllowFiles = true;
             vm.ShowDetails = true;
         }));
+        // S5-4: biri zaten bağlıyken gelen ikinci istek — panel bunu açıkça söyler, onay ayrı verilir.
+        yield return ("63-consent-second-viewer", () =>
+        {
+            var opened = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+            var vm = new ConsentViewModel(SampleRequest("Mehmet Kaya"), opened) { AlreadyConnected = "Ali Yılmaz — X Bilişim bağlı" };
+            vm.Tick(opened.AddSeconds(3));
+            return new ConsentWindow(vm, live: false);
+        });
 
         var n = 80;
         foreach (var st in new[] { "connecting", "consent", "connected", "viewonly", "filedrop", "filexfer", "error", "fullscreen" })
@@ -315,12 +342,40 @@ public static class ScreenshotRunner
             w.Width = 640;
             return w;
         });
+        // S5-4: iki viewer oturumu açık — araç çubuğunda "Oturumlar" geçiş düğmesi (geniş ve en dar pencere).
+        foreach (var width in new[] { 1100, 640 })
+        {
+            var wd = width;
+            yield return ($"{n++}-viewer-sessions-{wd}", () =>
+            {
+                var a = Viewer.ViewerSessions.AddSample("Ayşe Demir — Muhasebe", "482 913 075 · bağlı");
+                var b = Viewer.ViewerSessions.AddSample("907 112 563", "907 112 563 · bağlı");
+                _afterRender = () =>
+                {
+                    Viewer.ViewerSessions.List.Remove(a);
+                    Viewer.ViewerSessions.List.Remove(b);
+                };
+                var w = Viewer.ViewerWindow.CreateSample("connected");
+                w.Width = wd;
+                return w;
+            });
+        }
 
-        yield return ("70-banner-control", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: true)), null, default, live: false));
-        yield return ("71-banner-view", () => new SessionBannerWindow(new SessionViewModel(SampleSession(control: false)), null, default, live: false));
+        yield return ("70-banner-control", () => new SessionBannerWindow(Sessions(SampleSession(control: true)), null, default, live: false));
+        yield return ("71-banner-view", () => new SessionBannerWindow(Sessions(SampleSession(control: false)), null, default, live: false));
         yield return ("72-banner-file", () =>
         {
-            var s = new SessionViewModel(SampleSession(control: true)) { IncomingFile = "Dosya alındı: rapor.xlsx" };
+            var s = Sessions(SampleSession(control: true));
+            s.IncomingFile = "Dosya alındı: rapor.xlsx";
+            return new SessionBannerWindow(s, null, default, live: false);
+        });
+        // S5-4: iki izleyici — her satırda ad + ID + izinler + kendi "Bağlantıyı kes"; sağda "Hepsini kes".
+        yield return ("73-banner-two-viewers", () => new SessionBannerWindow(TwoSessions(), null, default, live: false));
+        yield return ("74-banner-four-viewers", () =>
+        {
+            var s = TwoSessions();
+            s.Add(new SessionInfo("s3", "", Fp1.Replace('3', '7'), "111 222", new Permissions(true, false, false), DateTimeOffset.Now.AddMinutes(-1)));
+            s.Add(new SessionInfo("s4", "Destek Ekibi — Zeynep", Fp2.Replace('2', '8'), "333 444", new Permissions(true, true, true, true), DateTimeOffset.Now.AddSeconds(-20)));
             return new SessionBannerWindow(s, null, default, live: false);
         });
     }
@@ -370,6 +425,18 @@ public static class ScreenshotRunner
     }
 
     private static ConsentRequest SampleRequest(string name) => new(name, Fp1, "482 913", false, null);
+
+    private static HostSessionsViewModel Sessions(params SessionInfo[] infos)
+    {
+        var s = new HostSessionsViewModel(_ => { }, () => { });
+        foreach (var i in infos) s.Add(i);
+        return s;
+    }
+
+    private static HostSessionsViewModel TwoSessions() => Sessions(
+        SampleSession(control: true),
+        new SessionInfo("s2", "Mehmet Kaya", Fp2, "907 112", new Permissions(View: true, Control: false, Clipboard: true),
+            DateTimeOffset.Now.AddMinutes(-3).AddSeconds(-41)));
 
     private static SessionInfo SampleSession(bool control) =>
         new("s1", "Ali Yılmaz — X Bilişim", Fp1, "482 913",

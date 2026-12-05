@@ -10,7 +10,9 @@ namespace FoxiDesk.Desktop.Services;
 /// (WinForms ConsentPromptAdapter ile aynı kurallar):
 /// - Engellenen cihaz (SPKI listesi) → pencere açılmadan ret.
 /// - Art arda 3 ret → 10 dk boyunca yeni istekler otomatik reddedilir (YOL-HARITASI §4.3); kalan süre ana pencerede gösterilir.
-/// - Aynı anda tek onay penceresi; ikinci istek reddedilir.
+/// - Aynı anda tek onay penceresi (S5-4): eşzamanlı istekler sıraya alınır ve biri karara bağlanınca sıradaki açılır — iki
+///   pencere üst üste binip yanlış olana "Kabul" basılamaz; her pencere kendi 1,5 sn kilidiyle açılır. Sırada beklerken
+///   Core'un 30 sn süresi işler (süre dolarsa istek geri çekilir).
 /// - Dışarıdan iptal (bağlantı koptu) ret sayılmaz.
 /// </summary>
 public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : IConsentPrompt
@@ -19,6 +21,13 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
 
     private readonly ConsentRejectTracker _rejects = new();
     private ConsentWindow? _open; // yalnızca UI iş parçacığında
+    private readonly Queue<(ConsentRequest Request, TaskCompletionSource<ConsentResult> Tcs, CancellationToken Ct)> _queue = new(); // UI iş parçacığı
+
+    /// <summary>S5-4: zaten bağlı olanların özeti (null: kimse yok); onay panelinde gösterilir. UI iş parçacığında çağrılır.</summary>
+    public Func<string?>? ConnectedSummary { get; set; }
+
+    /// <summary>Sırada bekleyen (henüz pencere açılmamış) istek sayısı.</summary>
+    public int Queued => _queue.Count;
 
     /// <summary>Onay paneli açıldı/kapandı (UI iş parçacığında).</summary>
     public event Action<bool>? PendingChanged;
@@ -72,7 +81,12 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
         }
         if (_open != null)
         {
-            tcs.TrySetResult(Rejected);
+            _queue.Enqueue((request, tcs, ct)); // S5-4: önceki karara bağlanınca açılır
+            return;
+        }
+        if (_rejects.IsCoolingDown(DateTime.UtcNow))
+        {
+            tcs.TrySetResult(Rejected); // sırada beklerken art arda ret bekleme süresi başladı
             return;
         }
         if (settings.IsBlocked(request.PeerFingerprintHex))
@@ -85,7 +99,7 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
         ConsentWindow window;
         try
         {
-            window = new ConsentWindow(new ConsentViewModel(request, DateTime.UtcNow));
+            window = new ConsentWindow(new ConsentViewModel(request, DateTime.UtcNow) { AlreadyConnected = ConnectedSummary?.Invoke() });
         }
         catch (Exception ex)
         {
@@ -117,6 +131,7 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
         {
             _open = null;
             PendingChanged?.Invoke(false);
+            ShowNext();
         };
 
         try
@@ -138,6 +153,13 @@ public sealed class ConsentPromptAdapter(Dispatcher ui, AppSettings settings) : 
         {
             window.CancelExternal(); // karar verildiyse etkisiz
         }));
+    }
+
+    /// <summary>Sıradaki (iptal edilmemiş) isteğin penceresini açar.</summary>
+    private void ShowNext()
+    {
+        while (_open == null && _queue.TryDequeue(out var next))
+            Show(next.Request, next.Tcs, next.Ct);
     }
 
     private void Record(bool accepted)

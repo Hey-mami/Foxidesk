@@ -32,6 +32,8 @@ public partial class ViewerWindow : Window, IViewerView
     private ResizeMode _savedResize;
     private Rect _savedBounds;
     private TaskCompletionSource<bool>? _keySheet;
+    /// <summary>S5-4: "Oturumlar" listesindeki kaydı (örnek kipte yok).</summary>
+    private ViewerSessionEntry? _sessionEntry;
 
     public ViewerWindow(ViewerRequest request)
         : this(request ?? throw new ArgumentNullException(nameof(request)), sample: false)
@@ -79,6 +81,9 @@ public partial class ViewerWindow : Window, IViewerView
         MaxButton.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         CloseWindowButton.Click += (_, _) => Close();
         StateChanged += (_, _) => UpdateChromeForState();
+
+        if (!sample)
+            Loaded += (_, _) => _sessionEntry ??= ViewerSessions.List.Add(_vm, ActivateFromSwitcher);
 
         // Açılış boyutu: çalışma alanının %80'i (en az 800×600 DIP).
         var area = SystemParameters.WorkArea;
@@ -300,6 +305,33 @@ public partial class ViewerWindow : Window, IViewerView
         if (_vm.IsConnected && KeySheet.Visibility != Visibility.Visible) FocusRemote();
     }
 
+    // ───────────────────────────── Oturumlar (S5-4) ─────────────────────────────
+
+    private void ActivateFromSwitcher()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = _fullscreen ? WindowState.Maximized : WindowState.Normal;
+        Show();
+        Activate();
+        if (_vm.IsConnected && KeySheet.Visibility != Visibility.Visible) FocusRemote();
+    }
+
+    /// <summary>Açık oturumların menüsü: ad (yalnızca TextBlock — W-5) ve ID/durum; seçilen pencere öne gelir.</summary>
+    private void OnSessionsClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = SessionsButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var entry in ViewerSessions.List.Items.ToList())
+        {
+            var header = new StackPanel();
+            header.Children.Add(new TextBlock { Text = entry.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280 });
+            if (entry.Subtitle.Length > 0)
+                header.Children.Add(new TextBlock { Text = entry.Subtitle, FontSize = 12, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280 });
+            var item = new MenuItem { Header = header, IsCheckable = false, IsChecked = entry.Is(_vm) };
+            item.Click += (_, _) => entry.Activate();
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
     protected override void OnDeactivated(EventArgs e)
     {
         base.OnDeactivated(e);
@@ -322,6 +354,11 @@ public partial class ViewerWindow : Window, IViewerView
         base.OnClosing(e);
         if (e.Cancel) return;
         CloseKeySheet(false);
+        if (_sessionEntry is { } entry)
+        {
+            _sessionEntry = null;
+            ViewerSessions.List.Remove(entry);
+        }
         _vm.OnClosing();
         Surface.Detach();
         _pullDownHideTimer.Stop();

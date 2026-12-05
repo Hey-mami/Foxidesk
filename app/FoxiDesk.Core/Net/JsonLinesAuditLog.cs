@@ -36,6 +36,7 @@ public sealed class JsonLinesAuditLog : IAuditLog
                 : null,
             DurationMs = e.Duration is { } d ? (long)d.TotalMilliseconds : null,
             Detail = e.Detail,
+            Session = e.SessionId,
         };
         // Serileştirici satır sonlarını kaçışlar; tek satır garanti.
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(dto, CoreJsonContext.Default.AuditLineDto);

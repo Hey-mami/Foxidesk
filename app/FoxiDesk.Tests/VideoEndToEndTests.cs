@@ -101,6 +101,28 @@ public sealed class VideoEndToEndTests
     }
 
     [Fact]
+    public async Task Two_viewers_h264_and_jpeg_share_capture_with_own_encoders()
+    {
+        // S5-4: yakalama ortak, kodlama oturum başına: biri H.264 (kendi kodlayıcısı), diğeri JPEG karolar.
+        var video = new FakeVideoFactory();
+        await using var h = await StartHost(video);
+        await using var v1 = await h.ConnectAsync(H264);
+        using var otherId = FoxiDesk.Core.Identity.SoftwareDeviceIdentity.CreateEphemeral();
+        await using var v2 = await ViewerConnector.ConnectAsync(h.Relay.Endpoint, otherId, h.HostId, "Veli",
+            new MemoryKnownHosts(), TestTimings.Fast, CancellationToken.None);
+        var r1 = new VideoViewer(v1).Start();
+        var r2 = new VideoViewer(v2).Start();
+        await Wait.UntilAsync(() => r1.Frames.Count >= 5 && r2.Tiles.Count >= 5, "iki akış");
+        Assert.True(r1.Frames.First().Keyframe);
+        Assert.Equal(0, r1.DecodeErrors);
+        Assert.Empty(r2.Frames);
+        Assert.Single(video.Created); // yalnızca H.264 isteyen oturum kodlayıcı açtı
+        Assert.Equal(1, h.Platform.CapturersCreated);
+        Assert.Equal("h264", v1.Codec);
+        Assert.Equal("jpeg-tiles", v2.Codec);
+    }
+
+    [Fact]
     public async Task Host_without_encoder_falls_back_to_jpeg_tiles()
     {
         await using var h = await StartHost(null);
