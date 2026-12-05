@@ -1,0 +1,107 @@
+<!--
+  S5-1: sohbet paneli (viewer yan paneli + host sohbet penceresi). DataContext: ChatViewModel.
+  Karşı taraftan gelen metin YALNIZCA TextBlock.Text ile gösterilir: biçim, bağlantı veya erişim tuşu yorumlanmaz (W-5).
+-->
+<UserControl x:Class="FoxiDesk.Desktop.Views.Chat.ChatPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:FoxiDesk.Desktop.Views.Controls"
+             xmlns:chat="clr-namespace:FoxiDesk.Desktop.Views.Chat"
+             Foreground="{DynamicResource Brush.Text}" FontSize="13">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <!-- Pencere/uygulama kaynakları olmadan da (testler) yüklenebilsin. -->
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/FoxiDesk;component/Themes/Controls.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <DataTemplate x:Key="Chat.Item" DataType="{x:Type chat:ChatItem}">
+        <Grid Margin="0,3">
+          <!-- Bilgi satırı -->
+          <TextBlock Text="{Binding Text}" FontSize="12" Foreground="{DynamicResource Brush.Text3}" TextWrapping="Wrap"
+                     TextAlignment="Center" HorizontalAlignment="Center" Margin="8,4"
+                     Visibility="{Binding IsSystem, Converter={x:Static c:VisibleIf.Instance}}"/>
+          <!-- Balon -->
+          <Border x:Name="Bubble" CornerRadius="10" Padding="10,6,10,5" MaxWidth="236"
+                  Visibility="{Binding IsSystem, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
+            <Border.Style>
+              <Style TargetType="Border">
+                <Setter Property="HorizontalAlignment" Value="Left"/>
+                <Setter Property="Background" Value="{DynamicResource Brush.Surface2}"/>
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text}"/>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsMine}" Value="True">
+                    <Setter Property="HorizontalAlignment" Value="Right"/>
+                    <Setter Property="Background" Value="{DynamicResource Brush.AccentFill}"/>
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.OnAccent}"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
+            <Border.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Kopyala" Click="OnCopy"/>
+              </ContextMenu>
+            </Border.ContextMenu>
+            <StackPanel>
+              <TextBlock Text="{Binding Sender}" FontSize="11" FontWeight="SemiBold" Opacity="0.8" TextTrimming="CharacterEllipsis"
+                         Margin="0,0,0,2" Visibility="{Binding HasSender, Converter={x:Static c:VisibleIf.Instance}}"/>
+              <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="13"/>
+              <TextBlock Text="{Binding Time}" FontSize="11" Opacity="0.7" HorizontalAlignment="Right" Margin="0,2,0,0"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </DataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <DockPanel Background="{DynamicResource Brush.Surface}">
+    <!-- Başlık -->
+    <Border DockPanel.Dock="Top" Height="44" Padding="14,0,6,0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Brush.Border}">
+      <DockPanel>
+        <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{StaticResource Button.Icon}" Command="{Binding CloseCommand}"
+                ToolTip="Sohbeti kapat" AutomationProperties.Name="Sohbeti kapat" Width="28" Height="28">
+          <c:Icon Data="{StaticResource Icon.x}" Width="14" Height="14"/>
+        </Button>
+        <c:Icon DockPanel.Dock="Left" Data="{StaticResource Icon.chat}" Width="16" Height="16" Foreground="{DynamicResource Brush.Text2}"
+                Margin="0,0,8,0" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding Title}"/>
+      </DockPanel>
+    </Border>
+
+    <!-- Yazma alanı -->
+    <Border DockPanel.Dock="Bottom" Padding="10,8,10,10" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Brush.Border}">
+      <StackPanel>
+        <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" TextWrapping="Wrap" Margin="2,0,2,6"
+                   Visibility="{Binding HasStatus, Converter={x:Static c:VisibleIf.Instance}}"/>
+        <DockPanel>
+          <Button x:Name="SendButton" DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Command="{Binding SendCommand}"
+                  MinHeight="36" MinWidth="36" Padding="0" Margin="8,0,0,0" VerticalAlignment="Bottom"
+                  ToolTip="{x:Static chat:ChatTexts.SendTip}" AutomationProperties.Name="Gönder">
+            <c:Icon Data="{StaticResource Icon.send}" Width="16" Height="16" Foreground="{DynamicResource Brush.OnAccent}"/>
+          </Button>
+          <TextBox x:Name="Input" Style="{StaticResource TextBox.Default}" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}"
+                   AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="120" MaxLength="4000" Padding="8,7"
+                   VerticalContentAlignment="Top" IsEnabled="{Binding CanSend}"
+                   c:Field.Placeholder="{x:Static chat:ChatTexts.Placeholder}" AutomationProperties.Name="Mesaj"/>
+        </DockPanel>
+        <DockPanel Margin="2,6,2,0">
+          <TextBlock DockPanel.Dock="Right" Text="{Binding CounterText}" FontSize="11" Foreground="{DynamicResource Brush.Text3}"
+                     Visibility="{Binding ShowCounter, Converter={x:Static c:VisibleIf.Instance}}"/>
+          <TextBlock Text="{x:Static chat:ChatTexts.Privacy}" FontSize="11" Foreground="{DynamicResource Brush.Text3}" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Mesajlar -->
+    <Grid>
+      <TextBlock Text="{x:Static chat:ChatTexts.Empty}" FontSize="13" Foreground="{DynamicResource Brush.Text2}" TextWrapping="Wrap"
+                 TextAlignment="Center" VerticalAlignment="Center" Margin="24,0"
+                 Visibility="{Binding HasMessages, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}"/>
+      <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                    Padding="10,8">
+        <ItemsControl x:Name="List" ItemsSource="{Binding Messages}" ItemTemplate="{StaticResource Chat.Item}" Focusable="False"/>
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</UserControl>

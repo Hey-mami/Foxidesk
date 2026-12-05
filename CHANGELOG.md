@@ -15,6 +15,13 @@
   nedeni `ViewerSessions.cs`).
 - Sınırlama: servis modu ve eski WinForms uygulaması tek oturumlu kalır.
 
+### Eklendi (S5-1)
+- Oturum içi **sohbet** (CHAT 0x60, iki yönlü, düz metin, ≤4000 karakter, hız sınırlı, yalnızca bellekte; diske/loga yazılmaz):
+  viewer'da sağda açılır panel (okunmamış rozeti), host'ta bant düğmesi + odak çalmadan açılan sohbet penceresi. Gönderen adı
+  ve oturuma özel gönderim (çoklu viewer hazırlığı).
+- **Ekranda çizim** (ANNOTATE_STATE 0x61, ANNOTATE 0x62): kalem, ok, dikdörtgen, elips, solan lazer; geri al / temizle.
+  Host'ta yakalanan monitörün üstünde saydam, tıklama geçirgen kaplama (yalnızca yarı saydam çizgi, bandın altında);
+  host kullanıcısı banttan temizler veya izni (oturum başına) kapatır. Servis modunda kapalı.
 ### Güvenlik (S4-4)
 - Servis modunda en az yetki: SYSTEM'de çalışan WPF oturum ajanı (`FoxiDesk.exe --session-agent`) kaldırıldı ve ikiye
   ayrıldı — **yakalama ajanı** `FoxiDesk.Service.exe --session-capture` (SYSTEM, arayüzsüz, WPF'e başvurmaz; yalnızca

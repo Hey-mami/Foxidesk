@@ -429,6 +429,25 @@
                   Command="{Binding SasCommand}" AutomationProperties.Name="Ctrl+Alt+Del gönder">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Cad}"/>
           </Button>
+          <!-- S5-1: sohbet + ekranda çizim (ViewerWindow.Collab.cs) -->
+          <StackPanel x:Name="CollabTools" Orientation="Horizontal">
+            <ToggleButton x:Name="ChatButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding ChatTip}" AutomationProperties.Name="Sohbet"
+                          IsChecked="{Binding Chat.IsOpen, Mode=TwoWay}">
+              <StackPanel Orientation="Horizontal">
+                <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.chat}"/>
+                <Border x:Name="ChatBadge" Margin="5,0,0,0" MinWidth="18" Height="18" CornerRadius="9" Padding="5,0" VerticalAlignment="Center"
+                        Background="{DynamicResource Brush.Danger}"
+                        Visibility="{Binding Chat.HasUnread, Converter={StaticResource Viewer.BoolVis}}">
+                  <TextBlock Text="{Binding Chat.UnreadText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.OnDanger}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+              </StackPanel>
+            </ToggleButton>
+            <ToggleButton x:Name="AnnotateButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding AnnotateTip}" AutomationProperties.Name="Ekranda çiz"
+                          IsChecked="{Binding AnnotateMode, Mode=TwoWay}" IsEnabled="{Binding CanAnnotate}">
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.pen}"/>
+            </ToggleButton>
+          </StackPanel>
           <Button x:Name="OverflowButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="Diğer araçlar" AutomationProperties.Name="Diğer araçlar"
                   Visibility="Collapsed" Click="OnOverflowClick">
             <Path Style="{StaticResource Viewer.Ico}" Data="M5,12 H5.01 M12,12 H12.01 M19,12 H19.01" StrokeThickness="2.5"/>
@@ -447,6 +466,8 @@
                 <MenuItem x:Name="MenuClipboard" Header="Pano paylaş" IsCheckable="True" IsChecked="{Binding ClipboardShared, Mode=TwoWay}"
                           IsEnabled="{Binding CanShareClipboard}" Visibility="Collapsed"/>
                 <MenuItem x:Name="MenuFile" Header="Dosya gönder…" Command="{Binding ChooseFileCommand}" Visibility="Collapsed"/>
+                <MenuItem x:Name="MenuAnnotate" Header="Ekranda çiz" IsCheckable="True" IsChecked="{Binding AnnotateMode, Mode=TwoWay}"
+                          IsEnabled="{Binding CanAnnotate}" Visibility="Collapsed"/>
               </ContextMenu>
             </Button.ContextMenu>
           </Button>
@@ -458,6 +479,7 @@
     <!-- ═══════════ Tuval ═══════════ -->
     <Grid x:Name="CanvasHost" Grid.Row="1" Background="{DynamicResource Viewer.CanvasBrush}" AllowDrop="True" ClipToBounds="True">
       <v:RemoteSurface x:Name="Surface"/>
+      <v:AnnotationPalette x:Name="AnnotatePalette" Visibility="{Binding AnnotateMode, Converter={StaticResource Viewer.BoolVis}}"/>
 
       <!-- Görüntü bekleniyor -->
       <Border Style="{StaticResource Viewer.Card}" Padding="18,12" IsHitTestVisible="False"

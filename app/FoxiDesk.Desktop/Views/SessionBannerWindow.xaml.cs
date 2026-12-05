@@ -152,6 +152,19 @@ public partial class SessionBannerWindow : Window
         _regionSize = (widthPx, heightPx); // başarılıysa bölge sistemindir (silinmez)
     }
 
+    /// <summary>S5-1: satırdaki çizim düğmesi — o kişinin çizim menüsü (temizle / izin).</summary>
+    private void AnnotateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { ContextMenu: { } menu } button) return;
+        menu.DataContext = button.DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>S5-1: bandı hemen öne getirir (ör. çizim kaplaması gösterildikten sonra; kaplama bandı asla örtmez).</summary>
+    internal void BringToFront() => Reassert();
+
     /// <summary>Oturum bittiğinde bandı kapatmanın tek yolu.</summary>
     public void CloseBanner()
     {
@@ -217,6 +230,13 @@ public sealed class SessionBanners
     {
         _banners.Add(b);
         b.Show();
+    }
+
+    /// <summary>S5-1: tüm bantları öne getirir (çizim kaplamasının üstünde kalsın).</summary>
+    public void BringToFront()
+    {
+        if (_closed) return;
+        foreach (var b in _banners) b.BringToFront();
     }
 
     /// <summary>Oturum bittiğinde tüm bantları kapatmanın tek yolu.</summary>

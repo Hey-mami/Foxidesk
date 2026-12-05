@@ -355,6 +355,10 @@ public sealed partial class HostAgent : IAsyncDisposable
                 Unattended = busy ? null : Unattended,
                 Sas = Sas,
                 Screens = busy ? null : Screens,
+                ChatEnabled = ChatEnabled && !busy,       // S5-1
+                AnnotationSupported = AnnotationSupported && !busy,
+                ChatIn = busy ? null : OnChat,
+                AnnotationIn = busy ? null : OnAnnotation,
             };
             if (!slot.Attach(session))
             {
@@ -506,11 +510,6 @@ public sealed partial class HostAgent : IAsyncDisposable
     {
         public string SessionId { get; } = sessionId;
 
-        public HostSession? Session
-        {
-            get { lock (_lock) return _session; }
-        }
-
         private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(agentToken);
         private readonly Lock _lock = new();
         private HostSession? _session;
@@ -518,6 +517,12 @@ public sealed partial class HostAgent : IAsyncDisposable
 
         public Task? Task { get; set; }
         public CancellationToken Token => _cts.Token;
+
+        /// <summary>Kurulmuş oturum (henüz yoksa null). Kapatılırken de döner; slot listeden çıkınca kaybolur.</summary>
+        public HostSession? Session
+        {
+            get { lock (_lock) return _session; }
+        }
 
         public bool Attach(HostSession session)
         {

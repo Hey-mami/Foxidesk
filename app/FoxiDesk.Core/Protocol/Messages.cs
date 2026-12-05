@@ -20,6 +20,12 @@ internal sealed record HelloMessage(string Name, string Role, IReadOnlyList<stri
 
     /// <summary>S4-2 (viewer → host): HELLO'dan sonra UNATTENDED_AUTH gelecek (<c>caps.unattended</c>).</summary>
     public bool Unattended { get; init; }
+
+    /// <summary>S5-1: CHAT destekleniyor (<c>caps.chat</c>).</summary>
+    public bool Chat { get; init; }
+
+    /// <summary>S5-1: çizim destekleniyor (<c>caps.annotate</c>; host: kaplama var, viewer: çizebilir).</summary>
+    public bool Annotate { get; init; }
 }
 
 internal sealed record ConsentMessage(bool Accepted, Permissions Permissions, string? Reason);
@@ -48,6 +54,8 @@ internal static class Messages
             // Yalnızca true iken yazılır: eski sürümlerle bayt düzeyinde aynı HELLO.
             Sas = m.Sas ? true : null,
             Unattended = m.Unattended ? true : null,
+            Chat = m.Chat ? true : null,
+            Annotate = m.Annotate ? true : null,
         },
     }, CoreJsonContext.Default.HelloDto);
 
@@ -68,6 +76,8 @@ internal static class Messages
         {
             Sas = d.Caps?.Sas == true,
             Unattended = d.Caps?.Unattended == true,
+            Chat = d.Caps?.Chat == true,
+            Annotate = d.Caps?.Annotate == true,
         };
     }
 

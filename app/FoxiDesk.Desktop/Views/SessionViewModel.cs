@@ -9,7 +9,7 @@ namespace FoxiDesk.Desktop.Views;
 /// Süren bir host oturumu (bir izleyici): oturum bandındaki satır, kenar çubuğu oturum kartı ve "Bu bilgisayar" sayfası.
 /// Karşı tarafın adı yalnızca TextBlock ile gösterilir (W-5).
 /// </summary>
-public sealed class SessionViewModel : ObservableObject
+public sealed partial class SessionViewModel : ObservableObject
 {
     private string _elapsed = "00:00";
     private string? _incomingFile;

@@ -133,6 +133,32 @@ internal sealed class RemoteSurface : Border
         }
     }
 
+    private bool _mouseSuppressed;
+
+    /// <summary>
+    /// S5-1: çizim kipi — fare uzak bilgisayara gönderilmez (klavye etkilenmez). Açılınca basılı fare düğmeleri bırakılır.
+    /// </summary>
+    public bool MouseSuppressed
+    {
+        get => _mouseSuppressed;
+        set
+        {
+            if (_mouseSuppressed == value) return;
+            if (value)
+            {
+                _moveTimer.Stop();
+                _throttle.Clear();
+                ReleaseButtons();
+            }
+            _mouseSuppressed = value;
+        }
+    }
+
+    private bool MouseLive => _inputEnabled && !_mouseSuppressed;
+
+    /// <summary>S5-1: uzak görüntüyle aynı boyut/ölçekte, imlecin üstünde bir katman ekler (ör. çizim katmanı).</summary>
+    internal void AddContentLayer(UIElement layer) => _content.Children.Add(layer);
+
     public bool FitToWindow
     {
         get => _fit;
@@ -217,7 +243,7 @@ internal sealed class RemoteSurface : Border
     {
         switch (msg)
         {
-            case ViewerNative.WM_MOUSEHWHEEL when _inputEnabled && IsMouseOver && !_closed:
+            case ViewerNative.WM_MOUSEHWHEEL when MouseLive && IsMouseOver && !_closed:
             {
                 var delta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
                 var lp = lParam.ToInt64();
@@ -491,7 +517,7 @@ internal sealed class RemoteSurface : Border
     {
         base.OnMouseMove(e);
         _lastMouse = e.GetPosition(_content);
-        if (!_inputEnabled || !TryMap(_lastMouse, out var x, out var y)) return;
+        if (!MouseLive || !TryMap(_lastMouse, out var x, out var y)) return;
         var send = _throttle.Offer(new MouseInput(MouseKind.Move, CoreMouseButton.Left, x, y, 0), _clock.Elapsed, out var needsTimer);
         if (send is { } m)
         {
@@ -514,7 +540,7 @@ internal sealed class RemoteSurface : Border
     {
         if (!IsKeyboardFocused) Focus();
         base.OnMouseDown(e);
-        if (!_inputEnabled || MapButton(e.ChangedButton) is not { } b || !TryMap(e.GetPosition(_content), out var x, out var y)) return;
+        if (!MouseLive || MapButton(e.ChangedButton) is not { } b || !TryMap(e.GetPosition(_content), out var x, out var y)) return;
         FlushMove();
         _buttons.Add(b);
         if (!IsMouseCaptured) CaptureMouse(); // bırakma pencere dışında da gelsin
@@ -525,7 +551,7 @@ internal sealed class RemoteSurface : Border
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
-        if (!_inputEnabled || MapButton(e.ChangedButton) is not { } b || !TryMap(e.GetPosition(_content), out var x, out var y)) return;
+        if (!MouseLive || MapButton(e.ChangedButton) is not { } b || !TryMap(e.GetPosition(_content), out var x, out var y)) return;
         FlushMove();
         if (_buttons.Remove(b)) MouseInputEvent?.Invoke(new MouseInput(MouseKind.Up, b, x, y, 0));
         if (_buttons.Count == 0 && IsMouseCaptured) ReleaseMouseCapture();
@@ -535,7 +561,7 @@ internal sealed class RemoteSurface : Border
     protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
     {
         base.OnPreviewMouseWheel(e);
-        if (!_inputEnabled) return; // yalnızca izleme: 1:1 modda yerel kaydırma
+        if (!MouseLive) return; // yalnızca izleme: 1:1 modda yerel kaydırma
         e.Handled = true;
         if (!TryMap(e.GetPosition(_content), out var x, out var y)) return;
         FlushMove();

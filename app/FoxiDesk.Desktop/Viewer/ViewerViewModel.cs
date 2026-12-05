@@ -57,7 +57,7 @@ internal interface IViewerView
 /// dağıtıcı (Dispatcher) üzerinden. Giden girdi mesajları deneme başına tek bir kuyruktan sırayla gönderilir
 /// (UI iş parçacığı hiçbir zaman ağ için beklemez). "Yeniden bağlan" her seferinde yeni bir deneme (kuyruk + iptal) açar.
 /// </summary>
-public sealed class ViewerViewModel : ObservableObject
+public sealed partial class ViewerViewModel : ObservableObject
 {
     private readonly ViewerRequest? _request;
     private readonly Dispatcher _dispatcher;
@@ -115,6 +115,7 @@ public sealed class ViewerViewModel : ObservableObject
         TogglePinCommand = new RelayCommand(() => ToolbarPinned = !ToolbarPinned);
         // S4-2: Ctrl+Alt+Del yalnızca host destekliyorsa (servis modu + ilke) ve kontrol izni varken.
         SasCommand = new RelayCommand(() => { Enqueue(s => s.SendSasAsync()); _view?.FocusRemote(); }, () => CanSendSas);
+        InitCollab(); // S5-1
 
         ConnectingText = $"{ViewerText.FormatTarget(_targetId)} cihazına bağlanılıyor…";
         UpdateTitle();
@@ -641,6 +642,7 @@ public sealed class ViewerViewModel : ObservableObject
         s.CursorReceived += c => Post(a, () => { if (!a.Ended) _view?.SetRemoteCursor(c); });
         s.ClipboardReceived += OnRemoteClipboard;
         s.Closed += reason => Post(a, () => OnEnded(a, reason));
+        AttachCollab(a, s); // S5-1
 
         SecurityCode = s.SecurityCode;
         CardTitle = "Karşı tarafın onayı bekleniyor";
@@ -674,6 +676,7 @@ public sealed class ViewerViewModel : ObservableObject
         _waitingImage = !_hasImage;
         State = ViewerState.Connected;
         _view?.SetInputEnabled(r.Permissions.Control);
+        OnCollabConsent(a); // S5-1
         // Pano otomatik BAŞLAMAZ: host izin verse de teknisyen "Panoyu paylaş"ı açmalı (W-1).
         _qualityTimer.Start();
         UpdateQuality();
@@ -814,6 +817,7 @@ public sealed class ViewerViewModel : ObservableObject
         ReconnectSecondary = rejected;
         State = ViewerState.Ended;
         UpdateTitle();
+        EndCollab(); // S5-1
     }
 
     private void Cancel()
@@ -1214,6 +1218,7 @@ public sealed class ViewerViewModel : ObservableObject
         }
         UpdatePermissionTexts();
         UpdateSampleTitle();
+        ApplyCollabSample(state); // S5-1
     }
 
     private string? _sampleName;

@@ -38,6 +38,8 @@ public sealed class AppHost : IMainActions, IDisposable
     private SessionBanners? _banners;
     /// <summary>S5-4: bu bilgisayara bağlı tüm izleyiciler (bant, tepsi, ana pencere).</summary>
     private readonly HostSessionsViewModel _sessions;
+    /// <summary>S5-1: oturum başına sohbet + çizim (oturum kimliğine göre).</summary>
+    private readonly Dictionary<string, HostCollab> _collabs = [];
     private TrayIcon? _tray;
     private IKnownHosts? _knownHosts;
     private string? _discoveryError;
@@ -172,8 +174,8 @@ public sealed class AppHost : IMainActions, IDisposable
             platform.Downloads.FileSaved += (name, _) => _ui.BeginInvoke(() => OnFileSaved(name));
             var audit = new JsonLinesAuditLog(AppPaths.AuditFile());
             var agent = lan
-                ? new HostAgent(new LanHostOptions(), _identity, platform, audit)
-                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit);
+                ? new HostAgent(new LanHostOptions(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true } // S5-1
+                : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true };
             agent.MaxSessions = _settings.MaxViewers; // S5-4: her bağlantı yine ayrı onaylanır
             agent.IdAssigned += id => _ui.BeginInvoke(() =>
             {
@@ -475,6 +477,8 @@ public sealed class AppHost : IMainActions, IDisposable
             _banners = new SessionBanners(_sessions); // her monitörde bir bant (W-4)
             _banners.Show();
         }
+        if (_host?.Agent is { } agent && !_collabs.ContainsKey(info.SessionId))
+            _collabs[info.SessionId] = new HostCollab(agent, session, () => _banners?.BringToFront()); // S5-1: oturum başına
         var peer = session.PeerName;
         var who = session.HasPeerId ? $"{peer} ({session.PeerId})" : peer;
         _tray ??= new TrayIcon($"{UiText.Product}: {_sessions.Summary}", Disconnect, ShowMain);
@@ -489,6 +493,7 @@ public sealed class AppHost : IMainActions, IDisposable
     private void OnSessionEnded(SessionInfo info, string reason)
     {
         _sessions.Remove(info.SessionId);
+        if (_collabs.Remove(info.SessionId, out var collab)) collab.Dispose(); // S5-1: o kişinin sohbet/çizimi kapanır
         AppLog.Info($"Host oturumu bitti ({reason}); bağlı kalan: {_sessions.Count}.");
         if (_sessions.Count == 0) CloseSessionUi();
         else
@@ -507,6 +512,8 @@ public sealed class AppHost : IMainActions, IDisposable
 
     private void CloseSessionUi()
     {
+        foreach (var c in _collabs.Values) c.Dispose(); // S5-1: sohbet pencereleri + çizim kaplamaları kapanır, geçmiş silinir
+        _collabs.Clear();
         _banners?.CloseAll();
         _banners = null;
         _tray?.Dispose();

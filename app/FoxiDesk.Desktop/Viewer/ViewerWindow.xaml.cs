@@ -48,6 +48,7 @@ public partial class ViewerWindow : Window, IViewerView
         _vm.AttachView(this);
         DataContext = _vm;
         InitializeComponent();
+        InitCollab(); // S5-1
         Title = _vm.WindowTitle;
         Toolbar.SizeChanged += (_, _) => UpdateToolbarDensity();
         Tools.IsVisibleChanged += (_, _) => Dispatcher.BeginInvoke(UpdateToolbarDensity, DispatcherPriority.Loaded);
@@ -222,6 +223,7 @@ public partial class ViewerWindow : Window, IViewerView
         MenuShareSep.Visibility = Show(level >= 7);
         MenuClipboard.Visibility = Show(level >= 7);
         MenuFile.Visibility = Show(level >= 7);
+        ApplyCollabDensity(level); // S5-1
     }
 
     private double RequiredToolbarWidth()
@@ -560,12 +562,13 @@ public partial class ViewerWindow : Window, IViewerView
         };
         var s = state.Trim().ToLowerInvariant();
         w._vm.ApplySample(s == "fullscreen" ? "connected" : s);
-        if (s is "connected" or "viewonly" or "filedrop" or "filexfer" or "fullscreen")
+        if (s is "connected" or "viewonly" or "filedrop" or "filexfer" or "fullscreen" or "chat" or "annotate")
         {
             w.Surface.ShowStaticImage(SampleImages.CreateDesktop());
             w.Surface.InputEnabled = s != "viewonly";
             w.Surface.SetCursor(new CursorState(1012, 498, true, SampleImages.CreateArrowCursor()));
             w._vm.OnFrameApplied();
+            w.ApplyCollabSample(s); // S5-1
         }
         if (s == "fullscreen")
         {

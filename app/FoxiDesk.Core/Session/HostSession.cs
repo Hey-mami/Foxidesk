@@ -121,7 +121,7 @@ internal sealed partial class HostSession
         {
             await _conn.SendAsync(MessageType.Hello,
                 Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(_platform.LocalName), ProtocolLimits.RoleHost, _hostCodecs)
-                    with { Sas = SasAvailable() }), ct)
+                    with { Sas = SasAvailable(), Chat = ChatEnabled && !_busyReject, Annotate = AnnotationSupported && !_busyReject }), ct)
                 .ConfigureAwait(false);
             var first = await _conn.ReadWithTimeoutAsync(_t.HelloTimeout, ct).ConfigureAwait(false);
             if (first.Type != MessageType.Hello)
@@ -132,6 +132,7 @@ internal sealed partial class HostSession
             _peerName = hello.Name;
             _codec = VideoMessages.Negotiate(hello.Codecs, _hostCodecs) ?? ProtocolLimits.CodecJpegTiles;
             _viewerUnattended = hello.Unattended;
+            SetViewerCaps(hello); // S5-1
             Audit(_viewerUnattended ? "unattended_request" : "request");
 
             reader = ReadLoopAsync();
@@ -177,12 +178,13 @@ internal sealed partial class HostSession
             {
                 Unattended = _unattendedGranted,
             };
-            _info = info;
+            _info = info; // S5-1: CONSENT'ten hemen sonra gelen sohbet atılmasın
             Audit("accept", perms, detail: _unattendedGranted ? "unattended" : null);
             if (consent.AllowUnattended && !_unattendedGranted && Unattended is { } ua)
                 AllowUnattendedDevice(ua);
             Audit("start", perms);
             CoreLog.Raise(Started, info, nameof(Started));
+            await StartCollabAsync(info, ct).ConfigureAwait(false); // S5-1: ilk ANNOTATE_STATE
 
             var running = new List<Task> { reader, pinger, Task.Delay(Timeout.Infinite, ct) };
             if (perms.View)
@@ -427,6 +429,8 @@ internal sealed partial class HostSession
                 HandleUnattendedAuth(f.Payload);
             else if (f.Type is MessageType.FileOffer or MessageType.FileChunk or MessageType.FileDone or MessageType.FileCancel)
                 await _files.HandleAsync(f, _perms).ConfigureAwait(false); // izin denetimi içeride (no_permission)
+            else if (f.Type is MessageType.Chat or MessageType.Annotate or MessageType.AnnotateState)
+                HandleCollab(f); // S5-1: onay/izin denetimi içeride
             else
                 Dispatch(f);
         }

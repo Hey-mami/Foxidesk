@@ -7,6 +7,15 @@
 - Her push'ta indirilebilir `FoxiDesk-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
 - Güvenlik: `docs/threat-model.md`, `docs/security-checklist.md` (tek açık ❌: B-1, ürün sahibi kararıyla v0.1'de kabul).
 
+## Sohbet + ekranda çizim (S5-1, dal `faz/ci-s5-1`)
+- Protokol §4.4 (0x60–0x62; 0x63–0x6F ayrılmış), API `docs/core-api.md` sonu. Durum oturum başına (S5-4 çoklu viewer için hazır:
+  `SendChatAsync(sessionId, …)`, `SetAnnotationAllowed(sessionId, …)`, `ChatMessage.Sender`).
+- Güvenlik özeti: düz metin (bidi/denetim/görünmez karakter temizliği), sınırlar + kova hız sınırı iki uçta, onaydan önce yok
+  sayılır, içerik loglanmaz/diske yazılmaz, Windows bildirimine mesaj metni konmaz (bildirim merkezinde kalırdı); kaplama yalnızca
+  yarı saydam çizgi (dolgu yok → gizlilik perdesi olamaz), tıklama geçirgen, bandın altında; host izni her an kapatabilir.
+- Gerçek makinede bakılacaklar: kaplamanın DPI/çok monitörde doğru yere oturması, bandın kaplama üstünde kalması, sohbet
+  penceresinin odak çalmaması, görev çubuğu yanıp sönmesi.
+
 ## Yeni WPF arayüzü (S3-11, dal `faz/ci-s3-11`)
 - Ürün sahibinin ilk denemesi için birincil exe: Artifacts → **FoxiDesk-Desktop-win-x64** → `FoxiDesk.exe` (adımlar `docs/HIZLI-TEST.md`; WinForms `FoxiDesk-win-x64` yedek).
 - Görsel öz denetim: `FoxiDesk.exe --layout-report <klasör>`; CI günlüğünde "Düzen raporu ve PNG özeti". Son koşuda kırpma/taşma/karşıtlık bulgusu yok

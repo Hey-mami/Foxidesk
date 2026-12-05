@@ -33,6 +33,12 @@ internal enum MessageType : byte
     SasRequest = 0x50,
     /// <summary>S4-2: katılımsız erişim şifresi (V→H, JSON). Yalnızca viewer HELLO'da <c>caps.unattended=true</c> dediyse, bir kez.</summary>
     UnattendedAuth = 0x51,
+    /// <summary>S5-1: sohbet mesajı (↔, UTF-8 düz metin). Yalnızca onaydan sonra; karşı taraf <c>caps.chat</c> dediyse gönderilir.</summary>
+    Chat = 0x60,
+    /// <summary>S5-1: H→V JSON <c>{"enabled":bool}</c> — host ekranda çizime izin veriyor mu (onaydan sonra ve her değişimde).</summary>
+    AnnotateState = 0x61,
+    /// <summary>S5-1: V→H ikili çizim komutu (BEGIN/POINTS/END/CLEAR/UNDO); koordinatlar seçili monitöre göre 0..65535.</summary>
+    Annotate = 0x62,
     Pong = 0x7D,
     Ping = 0x7E,
     Close = 0x7F,
@@ -81,6 +87,12 @@ internal static class ProtocolLimits
     public const int MaxVideoFrameBytes = MaxPayload - VideoFrameHeaderBytes;
     /// <summary>VIDEO_CONFIG bit hızı üst sınırı (bilgi amaçlı alan; saçma değerler reddedilir).</summary>
     public const int MaxVideoBitrate = 1_000_000_000;
+    /// <summary>S5-1: sohbet mesajının üst sınırı (UTF-16 kod birimi).</summary>
+    public const int MaxChatChars = 4000;
+    /// <summary>S5-1: CHAT yükünün bayt sınırı (4000 karakter × en fazla 3 bayt).</summary>
+    public const int MaxChatBytes = 12_000;
+    /// <summary>S5-1: ANNOTATE POINTS komutunda en fazla nokta.</summary>
+    public const int MaxAnnotationPointsPerMessage = 128;
     public const string RoleViewer = "viewer";
     public const string RoleHost = "host";
 }

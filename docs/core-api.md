@@ -263,3 +263,71 @@ public sealed class LanDiscovery : IAsyncDisposable
     public void Refresh();                    // sorgu yayınla
 }
 ```
+
+## Sohbet ve ekranda çizim (S5-1, protokol §4.4)
+
+Durum **oturum başınadır** (çoklu viewer'a hazır): host tarafında her çağrı `SessionInfo.SessionId` ile bir oturuma gider.
+Core sohbet içeriğini saklamaz, loglamaz, denetim kaydına yazmaz. Olaylar arka plan iş parçacığından gelir.
+
+```csharp
+public sealed record ChatMessage(string Text, DateTimeOffset At)   // Text temizlenmiş düz metin
+{
+    public string? Sender { get; init; }   // host'ta: oturumun PeerName'i; viewer'da: host'un isteğe bağlı gönderdiği ad. Kimlik kanıtı değil
+}
+public enum ChatSendStatus { Sent, Empty, TooLong, RateLimited, Unavailable }
+public static class ChatText
+{
+    public const int MaxChars = 4000;
+    public static string Sanitize(string? text);                       // bkz. protokol §4.4 "Düz metin"
+    public static ChatSendStatus Check(string? text, out string clean); // Sent | Empty | TooLong
+    public static string? SenderName(string? name);                    // tek satır, ≤64 karakter; boşsa null
+}
+public enum AnnotationTool : byte { Pen, Arrow, Rectangle, Ellipse, Laser }
+public enum AnnotationOp : byte { Begin = 1, Points, End, Clear, Undo }
+public readonly record struct AnnotationPoint(ushort X, ushort Y);    // 0..65535 normalize (yakalanan monitör)
+public static class AnnotationLimits { MaxColor = 7; MinWidth = 1; MaxWidth = 32; MaxPointsPerMessage = 128;
+    MaxPointsPerStroke = 4096; MaxStrokes = 200; LaserFadeMs = 1500; LaserTrailPoints = 32; }
+public sealed record AnnotationCommand   // Op, StrokeId, Tool, Color, Width, Points
+{
+    public static AnnotationCommand Begin(uint strokeId, AnnotationTool tool, byte color, byte width, AnnotationPoint start);
+    public static AnnotationCommand AddPoints(uint strokeId, IReadOnlyList<AnnotationPoint> points);
+    public static AnnotationCommand End(uint strokeId);
+    public static readonly AnnotationCommand Clear, Undo;
+}
+public sealed record AnnotationEvent(AnnotationCommand Command, MonitorInfo? Monitor);  // Monitor: o an yakalanan
+// Çizim tahtası (host kaplaması, UI iş parçacığı): komutları uygular, sınırları uygular, lazer solmasını hesaplar.
+public sealed class AnnotationBoard
+{
+    public IReadOnlyList<AnnotationStroke> Strokes { get; }   // AnnotationStroke: Id, Tool, Color, Width, Ended, LastActivityMs, Points
+    public bool IsEmpty { get; }
+    public bool HasLaser { get; }
+    public bool Apply(AnnotationCommand c, long nowMs);       // görünüm değiştiyse true
+    public bool Clear();
+    public bool RemoveExpired(long nowMs);                    // sönmüş lazer izlerini siler
+    public static double Opacity(AnnotationStroke s, long nowMs);
+    public static bool IsShape(AnnotationTool tool);
+}
+
+public sealed partial class HostAgent
+{
+    public bool ChatEnabled { get; init; }            // HELLO caps.chat (varsayılan false; servis modu açmaz)
+    public bool AnnotationSupported { get; init; }    // HELLO caps.annotate (kaplama gösterebilen host)
+    public event Action<SessionInfo, ChatMessage>? ChatReceived;
+    public event Action<SessionInfo, AnnotationEvent>? AnnotationReceived;   // yalnızca onaylı oturum + izin varken
+    public ValueTask<ChatSendStatus> SendChatAsync(string text, string? senderName = null);            // süren oturum(lar)
+    public ValueTask<ChatSendStatus> SendChatAsync(string sessionId, string text, string? senderName); // tek oturum
+    public bool SetAnnotationAllowed(string sessionId, bool allowed);   // oturum başına; değişince ANNOTATE_STATE. Oturum yoksa false
+    public bool IsAnnotationAllowed(string sessionId);                  // her oturum izinli başlar
+}
+public sealed partial class ViewerSession
+{
+    public bool PeerSupportsChat { get; }
+    public bool PeerSupportsAnnotation { get; }
+    public bool AnnotationAllowed { get; }            // son ANNOTATE_STATE
+    public event Action<ChatMessage>? ChatReceived;
+    public event Action<bool>? AnnotationAllowedChanged;
+    public ValueTask<ChatSendStatus> SendChatAsync(string text);       // istisna fırlatmaz
+    public uint NextStrokeId();                                        // BEGIN için artan kimlik
+    public ValueTask<bool> SendAnnotationAsync(AnnotationCommand command);  // izin yok/geçersiz/hız sınırı → false
+}
+```
