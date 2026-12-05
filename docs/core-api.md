@@ -380,7 +380,7 @@ public static class RemotePathRules { TrySplit, IsValid, Combine, Parent, LastSe
 public static class LocalDownloads { ZoneIdentifier, IsSafeName, CreateUniqueFolder, EnsureSubfolder, Numbered }
 
 
-## S5-3: oturum araçları (protocol.md §4.4)
+## S5-3: oturum araçları (protocol.md §4.5)
 
 ```csharp
 // FoxiDesk.Core.Platform — host platformu uygular (Windows: FoxiDesk.Windows.Tools.WindowsSessionTools)
