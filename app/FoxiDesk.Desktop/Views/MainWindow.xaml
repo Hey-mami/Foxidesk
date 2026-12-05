@@ -55,6 +55,8 @@
                          IsChecked="{Binding Page, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Connect}"/>
             <RadioButton Style="{StaticResource RadioButton.Sidebar}" Content="Cihazlar" Tag="{StaticResource Icon.devices}" GroupName="nav"
                          IsChecked="{Binding Page, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Devices}"/>
+            <RadioButton Style="{StaticResource RadioButton.Sidebar}" Content="Oturum geçmişi" Tag="{StaticResource Icon.clock}" GroupName="nav"
+                         IsChecked="{Binding Page, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=History}"/>
           </StackPanel>
 
           <StackPanel DockPanel.Dock="Bottom">
@@ -157,6 +159,7 @@
         <v:HostPage Grid.Row="2" Visibility="{Binding Page, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Host}"/>
         <v:ConnectPage Grid.Row="2" Visibility="{Binding Page, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Connect}"/>
         <v:DevicesPage Grid.Row="2" Visibility="{Binding Page, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Devices}"/>
+        <v:HistoryPage Grid.Row="2" Visibility="{Binding Page, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=History}"/>
         <Grid Grid.Row="2" Visibility="{Binding Page, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Settings}">
           <v:SettingsPage DataContext="{Binding Settings}"/>
         </Grid>

@@ -50,6 +50,12 @@
                         Command="{Binding PlacementTarget.Tag.CopyRecentIdCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                 <MenuItem.Icon><c:Icon Data="{StaticResource Icon.copy}" Width="15" Height="15"/></MenuItem.Icon>
               </MenuItem>
+              <!-- S5-3: Wake-on-LAN; yalnızca host bir oturumda MAC bildirdiyse. -->
+              <MenuItem Header="Uyandır" CommandParameter="{Binding}" ToolTip="Kapalı/uykudaki bilgisayarı yerel ağ üzerinden açmayı dener"
+                        Visibility="{Binding CanWake, Converter={x:Static c:VisibleIf.Instance}}"
+                        Command="{Binding PlacementTarget.Tag.WakeRecentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <MenuItem.Icon><c:Icon Data="{StaticResource Icon.power}" Width="15" Height="15"/></MenuItem.Icon>
+              </MenuItem>
               <Separator/>
               <MenuItem Header="Listeden kaldır" CommandParameter="{Binding}"
                         Command="{Binding PlacementTarget.Tag.RemoveRecentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">

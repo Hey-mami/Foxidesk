@@ -75,12 +75,19 @@ internal enum AgentMessage : byte
     ConsentAnswer = 0x41,
     /// <summary>S→A bildirim: u32 (iptal edilen ConsentAsk'in sırası).</summary>
     ConsentCancel = 0x42,
+    /// <summary>S5-3 S→A istek: UTF-8 karşı taraf adı → <see cref="RestartAnswer"/> (u8: 1 = evet).</summary>
+    RestartAsk = 0x43,
+    RestartAnswer = 0x44,
+    /// <summary>S5-3 S→A bildirim: u32 (iptal edilen RestartAsk'in sırası).</summary>
+    RestartCancel = 0x45,
     /// <summary>S→A bildirim: JSON oturum bilgisi → ajan her zaman üstte bandı gösterir.</summary>
     SessionStarted = 0x50,
     /// <summary>S→A bildirim: JSON {reason} → bant kapanır.</summary>
     SessionEnded = 0x51,
     /// <summary>A→S bildirim (boş): kullanıcı banttaki "Bağlantıyı kes"e bastı.</summary>
     DisconnectRequest = 0x52,
+    /// <summary>S5-3 S→A bildirim (boş): bilgisayarı kilitle (LockWorkStation kullanıcının oturumunda çağrılmalı).</summary>
+    LockWorkstation = 0x53,
     Ok = 0x7E,
     /// <summary>Yanıt: JSON {code}.</summary>
     Error = 0x7F,
@@ -198,7 +205,7 @@ internal sealed class AgentChannel : IAsyncDisposable
 
     private static bool IsResponse(AgentMessage t) =>
         t is AgentMessage.Monitors or AgentMessage.Frame or AgentMessage.NoFrame or AgentMessage.ConsentAnswer
-            or AgentMessage.Ok or AgentMessage.Error;
+            or AgentMessage.RestartAnswer or AgentMessage.Ok or AgentMessage.Error;
 
     /// <summary>Bildirim gönderir (sıra 0). Kanal kapalıysa veya kuyruk doluysa false (mesaj düşer).</summary>
     public bool Notify(AgentMessage type, byte[] payload) => Notify(type, 0, payload);
@@ -407,7 +414,8 @@ internal static class AgentCodec
             or AgentMessage.CaptureClose or AgentMessage.CaptureNext or AgentMessage.Key or AgentMessage.Mouse
             or AgentMessage.Text or AgentMessage.ReleaseAll,
         AgentRole.Ui => type is AgentMessage.ClipboardSet or AgentMessage.ClipboardWatch or AgentMessage.ConsentAsk
-            or AgentMessage.ConsentCancel or AgentMessage.SessionStarted or AgentMessage.SessionEnded,
+            or AgentMessage.ConsentCancel or AgentMessage.SessionStarted or AgentMessage.SessionEnded
+            or AgentMessage.RestartAsk or AgentMessage.RestartCancel or AgentMessage.LockWorkstation,
         _ => false,
     };
 
@@ -423,7 +431,7 @@ internal static class AgentCodec
     {
         AgentRole.Capture => type is AgentMessage.Monitors or AgentMessage.Frame or AgentMessage.NoFrame
             or AgentMessage.Ok or AgentMessage.Error,
-        AgentRole.Ui => type is AgentMessage.ConsentAnswer or AgentMessage.Error,
+        AgentRole.Ui => type is AgentMessage.ConsentAnswer or AgentMessage.RestartAnswer or AgentMessage.Error,
         _ => false,
     };
 

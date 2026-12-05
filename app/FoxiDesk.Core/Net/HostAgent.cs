@@ -83,6 +83,12 @@ public sealed partial class HostAgent : IAsyncDisposable
     /// <summary>S4-2: Ctrl+Alt+Del (yalnızca servis modu). null: HELLO'da <c>caps.sas</c> bildirilmez.</summary>
     public ISecureAttention? Sas { get; init; }
 
+    /// <summary>
+    /// S5-3: oturum araçları (sistem bilgisi, yeniden başlatma, kilitleme, MAC). null: araç mesajları yok sayılır.
+    /// RunAsync'ten önce ayarlanır.
+    /// </summary>
+    public IHostSessionTools? Tools { get; set; }
+
     /// <summary>Test kancası: her oturum nesnesi oluşturulduğunda çağrılır.</summary>
     internal Action<HostSession>? SessionCreated { get; set; }
 
@@ -361,6 +367,7 @@ public sealed partial class HostAgent : IAsyncDisposable
                 AnnotationIn = busy ? null : OnAnnotation,
                 FileActivity = busy ? null : a => OnFileActivity(sid, a),              // S5-2 (+ S5-4 oturum kimliği)
                 PermissionsChanged = busy ? null : p => OnPermissionsChanged(sid, p),  // S5-2
+                Tools = busy ? null : Tools,
             };
             if (!slot.Attach(session))
             {

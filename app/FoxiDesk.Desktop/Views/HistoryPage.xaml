@@ -1,0 +1,60 @@
+<UserControl x:Class="FoxiDesk.Desktop.Views.HistoryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:FoxiDesk.Desktop.Views.Controls"
+             xmlns:v="clr-namespace:FoxiDesk.Desktop.Views">
+  <!-- S5-3: "Oturum geçmişi" — yalnızca bu bilgisayarda tutulan meta veri (başlangıç/bitiş, süre, kişi, yön, kullanılan özellikler).
+       İçerik (ekran, yazılanlar, pano, dosya adı) kaydedilmez. Adlar karşı tarafın bildirdiğidir (TextBlock; W-5). -->
+  <DockPanel Margin="{StaticResource Pad.Page}">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" LastChildFill="False">
+      <TextBlock DockPanel.Dock="Left" Style="{StaticResource Text.Hint}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="320"
+                 Text="Yalnızca bu bilgisayarda tutulur. Ekran ve yazılanlar kaydedilmez."/>
+      <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Temizle" MinHeight="30" Padding="12,0" Margin="8,0,0,0"
+              Command="{Binding ClearHistoryCommand}"/>
+      <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="CSV olarak kaydet…" MinHeight="30" Padding="12,0"
+              Command="{Binding ExportHistoryCommand}"/>
+    </DockPanel>
+    <Grid>
+      <Border Style="{StaticResource Group}" VerticalAlignment="Top" Visibility="{Binding HasHistory, Converter={x:Static c:VisibleIf.Instance}}">
+        <ListBox Style="{StaticResource ListBox.Plain}" ItemsSource="{Binding History}" AutomationProperties.Name="Oturum geçmişi"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="{x:Type v:SessionHistoryItem}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Avatar}" Margin="0,0,12,0" VerticalAlignment="Top">
+                  <Grid>
+                    <c:Icon Data="{StaticResource Icon.laptop}" Width="17" Height="17" Foreground="{DynamicResource Brush.AccentSubtleText}"
+                            Visibility="{Binding Incoming, Converter={x:Static c:VisibleIf.Instance}}"/>
+                    <c:Icon Data="{StaticResource Icon.connect}" Width="17" Height="17" Foreground="{DynamicResource Brush.AccentSubtleText}"
+                            Visibility="{Binding Incoming, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}"/>
+                  </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap">
+                    <Run Text="Kullanılanlar: "/><Run Text="{Binding FeaturesText, Mode=OneWay}"/>
+                  </TextBlock>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+      <Border Style="{StaticResource Card}" VerticalAlignment="Top" Padding="20,26"
+              Visibility="{Binding HasHistory, Converter={x:Static c:VisibleIf.Instance}, ConverterParameter=!}">
+        <StackPanel HorizontalAlignment="Center" MaxWidth="360">
+          <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource Brush.Surface2}" HorizontalAlignment="Center">
+            <c:Icon Data="{StaticResource Icon.clock}" Width="22" Height="22" Foreground="{DynamicResource Brush.Text2}"/>
+          </Border>
+          <TextBlock Style="{StaticResource Text.Callout}" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" Margin="0,12,0,0"
+                     TextWrapping="Wrap" Text="Henüz oturum yok. Yapılan bağlantılar burada tarih ve süreleriyle listelenir."/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

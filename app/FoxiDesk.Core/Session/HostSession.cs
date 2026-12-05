@@ -185,6 +185,7 @@ internal sealed partial class HostSession
             Audit("start", perms);
             CoreLog.Raise(Started, info, nameof(Started));
             await StartCollabAsync(info, ct).ConfigureAwait(false); // S5-1: ilk ANNOTATE_STATE
+            await SendToolsInfoAsync(perms, ct).ConfigureAwait(false); // S5-3
 
             var running = new List<Task> { reader, pinger, Task.Delay(Timeout.Infinite, ct) };
             if (perms.View)
@@ -434,6 +435,8 @@ internal sealed partial class HostSession
                 HandleCollab(f); // S5-1: onay/izin denetimi içeride
             else if (HostFileServer.IsFsType(f.Type))
                 await FileServer.HandleAsync(f).ConfigureAwait(false); // S5-2: izin denetimi içeride (no_permission)
+            else if (ToolMessages.IsToolMessage(f.Type))
+                HandleToolMessage(f); // S5-3 (HostSession.Tools.cs)
             else
                 Dispatch(f);
         }
@@ -579,6 +582,7 @@ internal sealed partial class HostSession
                     {
                         seenMonitors = feed.MonitorVersion;
                         _monitor = current;
+                        _toolsMonitors = [.. feed.Monitors]; // S5-3: sistem bilgisindeki ekranlar
                         SendScreenInfo([.. feed.Monitors], current.Index, ct);
                     }
                     if (Interlocked.Exchange(ref _refresh, 0) == 1 && differ.Buffer is not null)

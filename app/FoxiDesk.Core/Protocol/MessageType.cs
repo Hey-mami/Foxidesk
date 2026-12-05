@@ -58,6 +58,15 @@ internal enum MessageType : byte
     AnnotateState = 0x61,
     /// <summary>S5-1: V→H ikili çizim komutu (BEGIN/POINTS/END/CLEAR/UNDO); koordinatlar seçili monitöre göre 0..65535.</summary>
     Annotate = 0x62,
+    // S5-3: oturum araçları (0x70–0x7C, docs/protocol.md §4.5; mantık: Session/HostSession.Tools.cs, Net/ViewerSession.Tools.cs)
+    ToolsInfo = 0x70,
+    SysInfoRequest = 0x71,
+    SysInfo = 0x72,
+    QualityPref = 0x73,
+    QualityState = 0x74,
+    RestartRequest = 0x75,
+    RestartResult = 0x76,
+    LockRequest = 0x77,
     Pong = 0x7D,
     Ping = 0x7E,
     Close = 0x7F,

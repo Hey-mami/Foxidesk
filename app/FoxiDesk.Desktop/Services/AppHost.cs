@@ -21,7 +21,7 @@ namespace FoxiDesk.Desktop.Services;
 /// açılışta <see cref="HostAgent"/> (yerel ağ veya relay) + <see cref="LanDiscovery"/>, durum metinleri, oturum bantları ve
 /// bildirim alanı, viewer açma (<see cref="ViewerRequest"/>), ayarlar, güncelleme bildirimi, kapatma.
 /// </summary>
-public sealed class AppHost : IMainActions, IDisposable
+public sealed partial class AppHost : IMainActions, IDisposable
 {
     private sealed record HostRuntime(HostAgent Agent, WindowsHostPlatform Platform, CancellationTokenSource Cts, Task Run, LanDiscovery? Discovery);
 
@@ -31,6 +31,7 @@ public sealed class AppHost : IMainActions, IDisposable
     private readonly Dispatcher _ui;
     private readonly MainViewModel _vm = new();
     private readonly ConsentPromptAdapter _consent;
+    private readonly HostToolsUi _toolsUi;
     private readonly UpdateNotifier _updates;
     private readonly DispatcherTimer _timer;
     private MainWindow? _window;
@@ -69,6 +70,7 @@ public sealed class AppHost : IMainActions, IDisposable
         _sessions = new HostSessionsViewModel(DisconnectSession, Disconnect);
         // S5-4: başka biri zaten bağlıyken gelen istekte onay paneli bunu açıkça söyler (onay devralınmaz).
         _consent.ConnectedSummary = () => _sessions.Count == 0 ? null : _sessions.Summary;
+        _toolsUi = new HostToolsUi(_ui);
         _consent.PendingChanged += _ => UpdateHostState();
         _consent.CooldownStarted += UpdateHostState;
         _consent.Withdrawn += () => ShowNotice("Bağlantı isteği geri çekildi.");
@@ -77,6 +79,7 @@ public sealed class AppHost : IMainActions, IDisposable
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => OnSecond();
         _vm.Actions = this;
+        InitTools(); // S5-3
         _vm.LeavingDirtySettings = OnLeavingDirtySettings;
         _vm.PropertyChanged += (_, e) =>
         {
@@ -193,6 +196,8 @@ public sealed class AppHost : IMainActions, IDisposable
                     if (_host?.Agent == agent) UpdateHostState();
                 });
             };
+            // S5-3: oturum araçları. Kullanıcı uygulamasında katılımsız erişim yok: yeniden başlatma her seferinde sorulur.
+            agent.Tools = new FoxiDesk.Windows.Tools.WindowsSessionTools(() => _toolsUi, () => false, serviceMode: false);
             agent.SessionStarted += info => _ui.BeginInvoke(() => OnSessionStarted(info));
             agent.SessionEnded += (info, reason) => _ui.BeginInvoke(() => OnSessionEnded(info, reason));
             // S5-2: bant aktarım göstergesi ve "Dosya alabilir" izninin güncel durumu (yalnızca ad/boyut; yol yok).
@@ -481,6 +486,7 @@ public sealed class AppHost : IMainActions, IDisposable
     private void OnSessionStarted(SessionInfo info)
     {
         if (_host == null) return; // durdurulurken gelen geç olay
+        _hostHistory.Started(info); // S5-3 (oturum başına kayıt)
         var session = _sessions.Add(info);
         WireSessionFiles(session); // S5-2
         if (_banners == null)
@@ -523,6 +529,7 @@ public sealed class AppHost : IMainActions, IDisposable
         _sessions.Remove(info.SessionId);
         if (_collabs.Remove(info.SessionId, out var collab)) collab.Dispose(); // S5-1: o kişinin sohbet/çizimi kapanır
         AppLog.Info($"Host oturumu bitti ({reason}); bağlı kalan: {_sessions.Count}.");
+        _hostHistory.Ended(info.SessionId, reason); // S5-3
         if (_sessions.Count == 0) CloseSessionUi();
         else
         {
@@ -542,6 +549,7 @@ public sealed class AppHost : IMainActions, IDisposable
     {
         foreach (var c in _collabs.Values) c.Dispose(); // S5-1: sohbet pencereleri + çizim kaplamaları kapanır, geçmiş silinir
         _collabs.Clear();
+        _hostHistory.Ended(null, "closed"); // S5-3: açık kalan kayıt varsa kapanır
         _banners?.CloseAll();
         _banners = null;
         _tray?.Dispose();
@@ -847,7 +855,9 @@ public sealed class AppHost : IMainActions, IDisposable
                 IsLan = lan,
                 KeyboardMode = _settings.KeyboardMode == KeyboardMode.Text ? ViewerKeyboardMode.Text : ViewerKeyboardMode.Physical,
                 Icon = AppIcons.Window,
+                History = SessionHistoryStores.Default, // S5-3
             };
+            w.HostMacReceived += (peerId, mac) => OnHostMac(peerId, lan, mac); // S5-3: Wake-on-LAN
             // Onay alınınca cihaz "Cihazlar" listesine yazılır (WinForms ViewerForm.Connected ile aynı an).
             w.Connected += (peerId, peerName) =>
             {

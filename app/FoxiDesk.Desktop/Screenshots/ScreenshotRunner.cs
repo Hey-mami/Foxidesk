@@ -251,6 +251,16 @@ public static class ScreenshotRunner
             vm.SetRecent(SampleRecent());
         }));
         yield return ("31-main-devices-empty", () => Main(vm => vm.Page = MainPage.Devices));
+        // S5-3: oturum geçmişi (dolu / boş), sistem bilgisi, yeniden başlatma onayı (host).
+        yield return ("33-main-history", () => Main(vm =>
+        {
+            vm.Page = MainPage.History;
+            vm.SetHistory(SampleHistory());
+        }));
+        yield return ("34-main-history-empty", () => Main(vm => vm.Page = MainPage.History));
+        yield return ("63-sysinfo", () => new SystemInfoWindow(Viewer.Logic.SystemInfoText.Sample(), "Ayşe Demir — Muhasebe"));
+        yield return ("64-restart-confirm", () =>
+            new RestartConfirmWindow(new RestartConfirmViewModel("Ali Yılmaz — X Bilişim", DateTime.UtcNow), live: false));
         yield return ("32-main-devices-rename", () => Main(vm =>
         {
             vm.Page = MainPage.Devices;
@@ -375,6 +385,7 @@ public static class ScreenshotRunner
             w.Width = 800;
             return w;
         });
+        yield return ($"{n++}-viewer-tools-menu", Viewer.ViewerWindow.CreateToolsSample); // S5-3
 
         yield return ("70-banner-control", () => new SessionBannerWindow(Sessions(SampleSession(control: true)), null, default, live: false));
         yield return ("71-banner-view", () => new SessionBannerWindow(Sessions(SampleSession(control: false)), null, default, live: false));
@@ -504,6 +515,20 @@ public static class ScreenshotRunner
         new("221498307", new IPEndPoint(IPAddress.Parse("192.168.1.57"), 45001), "4 sn önce", false),
         new("613052884", new IPEndPoint(IPAddress.Parse("192.168.1.62"), 45000), "18 sn önce", true),
     ];
+
+    private static IEnumerable<FoxiDesk.Core.Diagnostics.SessionRecord> SampleHistory()
+    {
+        var now = DateTimeOffset.Now;
+        return
+        [
+            new(now.AddHours(-2), now.AddHours(-2).AddMinutes(18), FoxiDesk.Core.Diagnostics.SessionDirection.Outgoing, "482913075",
+                "Ayşe Demir — Muhasebe", ["view", "control", "clipboard", "shortcuts", "sysinfo"], "closed"),
+            new(now.AddDays(-1), now.AddDays(-1).AddMinutes(4), FoxiDesk.Core.Diagnostics.SessionDirection.Incoming, "3f9a0c11d2e4b6a8",
+                "Ali Yılmaz — X Bilişim", ["view"], "closed"),
+            new(now.AddDays(-3), now.AddDays(-3).AddMinutes(52), FoxiDesk.Core.Diagnostics.SessionDirection.Outgoing, "907112563",
+                "", ["view", "control", "file", "restart"], "restart"),
+        ];
+    }
 
     private static IEnumerable<RecentItem> SampleRecent()
     {

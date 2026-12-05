@@ -312,7 +312,12 @@
                   </Grid.ColumnDefinitions>
                   <Grid.RowDefinitions>
                     <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                    <RowDefinition/><RowDefinition/>
                   </Grid.RowDefinitions>
+                  <TextBlock Grid.Row="6" Text="Veri hızı" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="6" Grid.Column="2" Text="{Binding BitrateText}" Margin="0,2"/>
+                  <TextBlock Grid.Row="7" Text="Kalite ayarı" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
+                  <TextBlock Grid.Row="7" Grid.Column="2" Text="{Binding PresetText}" Margin="0,2"/>
                   <TextBlock Grid.Row="0" Text="Gecikme" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
                   <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding LatencyText}" Margin="0,2"/>
                   <TextBlock Grid.Row="1" Text="Kare hızı" Foreground="{DynamicResource Brush.Text2}" Margin="0,2"/>
@@ -449,6 +454,10 @@
               <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.pen}"/>
             </ToggleButton>
           </StackPanel>
+          <Button x:Name="SessionToolsButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="Oturum araçları: kısayollar, ekran görüntüsü, kalite, sistem bilgisi"
+                  AutomationProperties.Name="Oturum araçları" IsEnabled="{Binding IsConnected}" ToolTipService.ShowOnDisabled="True">
+            <Path Style="{StaticResource Viewer.Ico}" Data="M4,8 H20 V19 H4 Z M9,8 V5 H15 V8 M4,13 H20"/>
+          </Button>
           <Button x:Name="OverflowButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="Diğer araçlar" AutomationProperties.Name="Diğer araçlar"
                   Visibility="Collapsed" Click="OnOverflowClick">
             <Path Style="{StaticResource Viewer.Ico}" Data="M5,12 H5.01 M12,12 H12.01 M19,12 H19.01" StrokeThickness="2.5"/>
@@ -641,6 +650,10 @@
           </ToggleButton>
           <Button x:Name="FileButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding FileTip}" Command="{Binding ChooseFileCommand}">
             <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Folder}"/>
+          </Button>
+          <Button x:Name="PullToolsButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="Oturum araçları" AutomationProperties.Name="Oturum araçları"
+                  IsEnabled="{Binding IsConnected}">
+            <Path Style="{StaticResource Viewer.Ico}" Data="M4,8 H20 V19 H4 Z M9,8 V5 H15 V8 M4,13 H20"/>
           </Button>
           <Button Style="{StaticResource Viewer.Button.Icon}" ToolTip="Tam ekrandan çık (F11)" Command="{Binding FullscreenCommand}">
             <StackPanel Orientation="Horizontal">

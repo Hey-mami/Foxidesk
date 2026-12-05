@@ -27,6 +27,9 @@
         <Border Style="{StaticResource Card}">
           <StackPanel>
             <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding Enabled}" Content="Katılımsız erişimi aç"/>
+            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding AllowRestart}" Margin="0,8,0,0"
+                      Content="Katılımsız bağlantıda uzaktan yeniden başlatmaya izin ver"
+                      ToolTip="Kapalıyken yeniden başlatma yalnızca bilgisayar başındaki kişi onaylarsa yapılır."/>
             <TextBlock Text="{Binding LockText}" Style="{StaticResource Text.Hint}" Margin="0,6,0,0" TextWrapping="Wrap"
                        Visibility="{Binding LockText, Converter={x:Static c:VisibleIf.Instance}}"/>
             <Button Style="{StaticResource Button.Secondary}" Content="Kilidi sıfırla" HorizontalAlignment="Left" Margin="0,6,0,0"

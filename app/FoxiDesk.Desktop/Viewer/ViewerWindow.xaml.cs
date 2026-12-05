@@ -83,6 +83,7 @@ public partial class ViewerWindow : Window, IViewerView
         MaxButton.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         CloseWindowButton.Click += (_, _) => Close();
         StateChanged += (_, _) => UpdateChromeForState();
+        InitTools(); // S5-3
 
         if (!sample)
             Loaded += (_, _) => _sessionEntry ??= ViewerSessions.List.Add(_vm, ActivateFromSwitcher);
@@ -363,6 +364,7 @@ public partial class ViewerWindow : Window, IViewerView
             ViewerSessions.List.Remove(entry);
         }
         CloseFileManagerWindow(); // S5-2
+        CloseTools(); // S5-3
         _vm.OnClosing();
         Surface.Detach();
         _pullDownHideTimer.Stop();

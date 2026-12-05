@@ -4,6 +4,7 @@ using FoxiDesk.Core.Service;
 using FoxiDesk.Windows.Identity;
 using FoxiDesk.Windows.Imaging;
 using FoxiDesk.Windows.Service;
+using FoxiDesk.Windows.Tools;
 using Microsoft.Extensions.Hosting;
 
 namespace FoxiDesk.Service;
@@ -87,6 +88,8 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
                 await using var agent = config.IsLanMode
                     ? new HostAgent(new LanHostOptions(), identity, platform, audit) { Unattended = unattended, Sas = sas, MaxSessions = 1 }
                     : new HostAgent(config.ToEndpoint(), identity, platform, audit) { Unattended = unattended, Sas = sas, MaxSessions = 1 };
+                // S5-3: oturum araçları; onay/kilit arayüz ajanında, katılımsız yeniden başlatma yalnızca servis ayarıyla.
+                agent.Tools = new WindowsSessionTools(() => AgentToolsUi.For(hub), () => UnattendedRestartAllowed(store), serviceMode: true);
                 hub.Bind(agent);
                 agent.StatusChanged += _ => status.Poke();
                 LanDiscovery? discovery = null;
@@ -125,6 +128,13 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
             agents.Dispose();
             ServiceLog.Write("service stopped");
         }
+    }
+
+    /// <summary>S5-3: katılımsız oturumda uzaktan yeniden başlatma (varsayılan kapalı; yönetici penceresinden açılır).</summary>
+    private static bool UnattendedRestartAllowed(ServiceConfigStore store)
+    {
+        try { return store.Read().Unattended.AllowRestart; }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static FoxiDesk.Core.Platform.IVideoEncoderFactory? VideoFactory()

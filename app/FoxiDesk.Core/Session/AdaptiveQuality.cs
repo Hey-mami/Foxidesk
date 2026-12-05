@@ -1,3 +1,5 @@
+using FoxiDesk.Core.Platform;
+
 namespace FoxiDesk.Core.Session;
 
 /// <summary>Uyarlanabilir kalite sınırları (YOL-HARITASI §7.2).</summary>
@@ -53,11 +55,19 @@ internal sealed class AdaptiveQuality
     private long _throughputWindowStart, _throughputBytes;
     private double _throughputBps;
     private int _decreases, _increases;
+    // S5-3: hız/kalite tercihinin uyguladığı etkin sınırlar (varsayılan: _l).
+    private int _minBitrate, _maxBitrate, _maxFps, _minJpeg, _maxJpeg;
+    private QualityPreset _preset = QualityPreset.Balanced;
 
     public AdaptiveQuality(AdaptiveLimits? limits = null, Func<long>? clockMs = null)
     {
         _l = limits ?? AdaptiveLimits.Default;
         _clock = clockMs ?? (() => Environment.TickCount64);
+        _minBitrate = _l.MinBitrate;
+        _maxBitrate = _l.MaxBitrate;
+        _maxFps = _l.MaxFps;
+        _minJpeg = _l.MinJpegQuality;
+        _maxJpeg = _l.MaxJpegQuality;
         _bitrate = Math.Clamp(_l.StartBitrate, _l.MinBitrate, _l.MaxBitrate);
         _fps = _l.MaxFps;
         _jpeg = Math.Clamp(_l.StartJpegQuality, _l.MinJpegQuality, _l.MaxJpegQuality);
@@ -77,6 +87,49 @@ internal sealed class AdaptiveQuality
     public double ThroughputBps { get { lock (_lock) return _throughputBps; } }
     internal int Decreases { get { lock (_lock) return _decreases; } }
     internal int Increases { get { lock (_lock) return _increases; } }
+
+    /// <summary>S5-3: viewer'ın seçtiği hız/kalite tercihi.</summary>
+    public QualityPreset Preset { get { lock (_lock) return _preset; } }
+
+    /// <summary>
+    /// S5-3: hız/kalite tercihini uygular. AIMD çalışmayı sürdürür; yalnızca sınırları daraltır ve o anki değerleri yeni
+    /// sınırlara çeker. En iyi kalite: JPEG ≥ 70 ve bit hızı tabanı ≥ ¼ tavan; En hızlı: JPEG ≤ 55, bit hızı ≤ 4 Mbit/sn,
+    /// fps ≤ 20 (az veri, düşük gecikme). Dengeli: varsayılan sınırlar.
+    /// </summary>
+    public void SetPreset(QualityPreset preset)
+    {
+        lock (_lock)
+        {
+            _preset = preset;
+            switch (preset)
+            {
+                case QualityPreset.BestQuality:
+                    _minJpeg = Math.Min(_l.MaxJpegQuality, Math.Max(_l.MinJpegQuality, 70));
+                    _maxJpeg = Math.Max(_minJpeg, Math.Max(_l.MaxJpegQuality, 90));
+                    _minBitrate = Math.Min(_l.MaxBitrate, Math.Max(_l.MinBitrate, _l.MaxBitrate / 4));
+                    _maxBitrate = _l.MaxBitrate;
+                    _maxFps = _l.MaxFps;
+                    break;
+                case QualityPreset.Fastest:
+                    _minJpeg = Math.Min(_l.MinJpegQuality, 30);
+                    _maxJpeg = Math.Max(_minJpeg, Math.Min(_l.MaxJpegQuality, 55));
+                    _minBitrate = Math.Min(_l.MinBitrate, 500_000);
+                    _maxBitrate = Math.Max(_minBitrate, Math.Min(_l.MaxBitrate, 4_000_000));
+                    _maxFps = Math.Max(_l.MinFps, Math.Min(_l.MaxFps, 20));
+                    break;
+                default:
+                    _minJpeg = _l.MinJpegQuality;
+                    _maxJpeg = _l.MaxJpegQuality;
+                    _minBitrate = _l.MinBitrate;
+                    _maxBitrate = _l.MaxBitrate;
+                    _maxFps = _l.MaxFps;
+                    break;
+            }
+            _bitrate = Math.Clamp(_bitrate, _minBitrate, _maxBitrate);
+            _fps = Math.Clamp(_fps, _l.MinFps, _maxFps);
+            _jpeg = Math.Clamp(_jpeg, _minJpeg, _maxJpeg);
+        }
+    }
 
     /// <summary>Kare gönderildi (VIDEO_FRAME veya TILES).</summary>
     public void OnSent(uint frameNo, int bytes)
@@ -176,9 +229,9 @@ internal sealed class AdaptiveQuality
             return;
         _lastDecrease = now;
         _decreases++;
-        _bitrate = Math.Max(_l.MinBitrate, _bitrate / 2);
+        _bitrate = Math.Max(_minBitrate, _bitrate / 2);
         _fps = Math.Max(_l.MinFps, _fps * 2 / 3);
-        _jpeg = Math.Max(_l.MinJpegQuality, _jpeg - 2 * _l.JpegStep);
+        _jpeg = Math.Max(_minJpeg, _jpeg - 2 * _l.JpegStep);
     }
 
     private void MaybeIncrease(long now)
@@ -188,11 +241,11 @@ internal sealed class AdaptiveQuality
         if (now - _lastIncrease < (long)_l.IncreaseInterval.TotalMilliseconds)
             return;
         _lastIncrease = now;
-        if (_bitrate >= _l.MaxBitrate && _fps >= _l.MaxFps && _jpeg >= _l.MaxJpegQuality)
+        if (_bitrate >= _maxBitrate && _fps >= _maxFps && _jpeg >= _maxJpeg)
             return;
         _increases++;
-        _bitrate = Math.Min(_l.MaxBitrate, _bitrate + _l.BitrateStep);
-        _fps = Math.Min(_l.MaxFps, _fps + _l.FpsStep);
-        _jpeg = Math.Min(_l.MaxJpegQuality, _jpeg + _l.JpegStep);
+        _bitrate = Math.Min(_maxBitrate, _bitrate + _l.BitrateStep);
+        _fps = Math.Min(_maxFps, _fps + _l.FpsStep);
+        _jpeg = Math.Min(_maxJpeg, _jpeg + _l.JpegStep);
     }
 }

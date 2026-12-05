@@ -169,18 +169,52 @@ public sealed class AgentLink : IAsyncDisposable
     internal async Task<ConsentResult> AskConsentAsync(ConsentRequest request, CancellationToken ct)
     {
         uint seq = 0;
-        using var reg = ct.Register(() =>
+        AgentFrame r;
+        try
         {
+            // Onay paneli kendi 30 sn zaman aşımını uygular; burada yalnızca güvenlik payı.
+            r = await _channel.RequestAsync(AgentMessage.ConsentAsk, AgentCodec.EncodeConsentAsk(request),
+                TimeSpan.FromSeconds(120), ct, s => seq = s).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            // S5-3: ct.Register yerine burada — WaitAsync iptali kaydı geri çağrı çalışmadan serbest bırakabiliyordu
+            // (panel ajanda açık kalıyordu).
             if (seq != 0)
                 _channel.Notify(AgentMessage.ConsentCancel, AgentCodec.EncodeU32(seq));
-        });
-        // Onay paneli kendi 30 sn zaman aşımını uygular; burada yalnızca güvenlik payı.
-        var r = await _channel.RequestAsync(AgentMessage.ConsentAsk, AgentCodec.EncodeConsentAsk(request),
-            TimeSpan.FromSeconds(120), ct, s => seq = s).ConfigureAwait(false);
+            throw;
+        }
         if (r.Type != AgentMessage.ConsentAnswer)
             throw new AgentProtocolException("Onay yanıtı bekleniyordu.");
         return AgentCodec.DecodeConsentAnswer(r.Payload);
     }
+
+    /// <summary>S5-3: yeniden başlatma onayını ajanın oturumunda sorar (varsayılan Hayır). İptal → ajana RestartCancel.</summary>
+    internal async Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct)
+    {
+        uint seq = 0;
+        AgentFrame r;
+        try
+        {
+            r = await _channel.RequestAsync(AgentMessage.RestartAsk,
+                Messages.EncodeText(TextSanitizer.DisplayName(peerName), ProtocolLimits.MaxInputTextBytes),
+                TimeSpan.FromSeconds(120), ct, s => seq = s).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            // İptal bildirimi burada (ct.Register değil): WaitAsync iptali eşzamanlı tamamlayıp kaydı serbest
+            // bırakabildiği için kayıt geri çağrısı hiç çalışmayabilir.
+            if (seq != 0)
+                _channel.Notify(AgentMessage.RestartCancel, AgentCodec.EncodeU32(seq));
+            throw;
+        }
+        if (r.Type != AgentMessage.RestartAnswer || r.Payload.Length != 1 || r.Payload[0] > 1)
+            throw new AgentProtocolException("Yeniden başlatma yanıtı bekleniyordu.");
+        return r.Payload[0] == 1;
+    }
+
+    /// <summary>S5-3: kullanıcının oturumunu kilitler.</summary>
+    internal void LockWorkstation() => _channel.Notify(AgentMessage.LockWorkstation, []);
 
     /// <summary>Oturum başladı: ajan her monitörde her zaman üstte bandı gösterir (PLAN.md §5 kural 1).</summary>
     public void SessionStarted(SessionInfo info) => _channel.Notify(AgentMessage.SessionStarted, AgentCodec.EncodeSessionStarted(info));
