@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media.Imaging;
 using FoxiDesk.Core.Platform;
 using FoxiDesk.Desktop.Viewer.Logic;
@@ -196,10 +197,31 @@ public partial class ViewerWindow : IViewerToolsView
         }
         var menu = BuildToolsMenu();
         RefreshToolsMenu();
-        menu.HorizontalAlignment = HorizontalAlignment.Right;
-        menu.VerticalAlignment = VerticalAlignment.Top;
-        menu.Margin = new Thickness(0, 4, 120, 0);
-        CanvasHost.Children.Add(menu);
+        // ContextMenu bir panele eklenemez (WPF yalnızca popup kökü olarak kabul eder): öğeleri aynı görünümlü
+        // bir kutuya taşı.
+        var items = menu.Items.Cast<object>().ToList();
+        menu.Items.Clear();
+        var list = new StackPanel { DataContext = _vm };
+        foreach (var item in items)
+        {
+            if (item is UIElement el) list.Children.Add(el);
+        }
+        var box = new Border
+        {
+            Child = list,
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(0, 4, 0, 4),
+            MinWidth = 190,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 4, 120, 0),
+        };
+        box.SetResourceReference(Border.BackgroundProperty, "Brush.Surface");
+        box.SetResourceReference(Border.BorderBrushProperty, "Brush.Separator");
+        TextElement.SetFontSize(box, 13);
+        box.SetResourceReference(TextElement.ForegroundProperty, "Brush.Text");
+        CanvasHost.Children.Add(box);
     }
 
     /// <summary>Ekran görüntüsü senaryosu için örnek viewer (araç menüsü açık).</summary>
