@@ -135,6 +135,9 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x4F | FS_PERMS | H→V | JSON `{"fileRead":bool}` — host "Dosya alabilir"ı oturum sırasında açtı/kapattı |
 | 0x50 | SAS_REQ | V→H | boş — Ctrl+Alt+Del (S4-2). Yalnızca host HELLO'da `caps.sas=true` dediyse ve `perms.control=true` ise; aksi hâlde host **yok sayar**. Host saniyede en fazla bir SAS işler |
 | 0x51 | UNATTENDED_AUTH | V→H | JSON `{"password":"..."}` (1–256 karakter) — katılımsız erişim (S4-2). Yalnızca viewer HELLO'da `caps.unattended=true` dediyse, HELLO'dan sonra **bir kez**; aksi protokol ihlali |
+| 0x52 | DOMAIN_AUTH_INFO | H→V | JSON `{"spn":"HOST/pc03.corp.example","pkg":"Kerberos"}` — S6-3, §4.1.2. `spn` `HOST/` + DNS adı (≤ 258 karakter), `pkg` `Kerberos` (ilke NTLM'e izin verirse `Negotiate`). En fazla 1 KiB; HELLO'dan sonra **bir kez**, yalnızca viewer `caps.domainAuth=true` dediyse |
+| 0x53 | DOMAIN_AUTH_TOKEN | ↔ | ikili: SSPI/GSS belirteci (1..64 KiB) — S6-3, §4.1.2. Viewer en fazla **6** belirteç gönderir; INFO'dan önce veya CONSENT'ten sonra gelirse protokol ihlali |
+| 0x54–0x5F | (ayrılmış) | — | S6 için ayrılmış |
 | 0x60 | CHAT | ↔ | ikili: `u8 n, n bayt gönderen adı (UTF-8, 0..192; 0 = ad yok), metin (UTF-8, 1..12000 bayt, ≤ 4000 karakter)` — oturum içi sohbet (S5-1, §4.4) |
 | 0x61 | ANNOTATE_STATE | H→V | JSON `{"enabled":true}` — host ekranda çizime izin veriyor mu (S5-1, §4.4) |
 | 0x62 | ANNOTATE | V→H | ikili çizim komutu (S5-1, §4.4) |
@@ -154,6 +157,8 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x7F | CLOSE | ↔ | JSON `{"reason":"user"}` |
 
 **HELLO yetenekleri (S4-2):** `caps.sas` (host → viewer, bool): uzaktan Ctrl+Alt+Del destekleniyor (servis modu + `SoftwareSASGeneration` ilkesi). `caps.unattended` (viewer → host, bool): viewer HELLO'dan hemen sonra UNATTENDED_AUTH gönderecek. İkisi de yalnızca `true` iken yazılır; eksik = `false` (eski sürümlerle uyumlu).
+
+**HELLO yetenekleri (S6-3):** `caps.domainAuth` (viewer → host, bool): `caps.unattended` ile birlikte gelir; viewer şifre yerine Windows domain kimliğiyle (§4.1.2) doğrulanacak. Bu durumda UNATTENDED_AUTH gönderilirse protokol ihlali.
 
 **HELLO yetenekleri (S5-1):** `caps.chat` (↔, bool): sohbet destekleniyor. `caps.annotate` (↔, bool): host'ta çizim kaplaması var (host) / viewer çizim gönderebilir ve ANNOTATE_STATE'i anlar (viewer). Yalnızca `true` iken yazılır.
 
@@ -194,6 +199,43 @@ V: UNATTENDED_AUTH {password} →
 - UNATTENDED_AUTH 10 sn (HELLO zaman aşımı) içinde gelmezse `timeout`.
 - Onay verilse bile oturum boyunca bant gösterilir (PLAN.md §5 kural 1); denetim kaydı: `unattended_request`, `unattended_ok`/`unattended_fail` (ayrıntı kodu; şifre asla).
 - Şifre yalnızca iç TLS içinde gider; relay görmez. Viewer şifreyi saklamaz.
+
+### 4.1.2 Domain kimliğiyle katılımsız erişim (S6-3, ADR-009)
+
+```
+V: HELLO {caps.unattended:true, caps.domainAuth:true} →     ← H: HELLO
+                      (kapalı / domain üyesi değil / hız sınırı → doğrudan CONSENT accepted=false reason="unattended_denied"; INFO yok)
+                      ← H: DOMAIN_AUTH_INFO {"spn":"HOST/pc03.corp.example","pkg":"Kerberos"}
+V: DOMAIN_AUTH_TOKEN (Kerberos AP-REQ, kanal bağlı) →
+                      ← H: DOMAIN_AUTH_TOKEN (AP-REP: karşılıklı doğrulama)   [gerekirse birkaç tur]
+                      ← H: CONSENT accepted=true, perms {view, control, clipboard}   (file=false)
+                   ya ← H: CONSENT accepted=false, reason="unattended_denied"
+```
+- Mekanizma: Windows Negotiate (SSPI) — .NET `NegotiateAuthentication`; kendi kriptomuz yok. Belirteçler yalnızca iç
+  TLS içinde gider; relay görmez.
+- **Yalnızca Kerberos.** Viewer NTLM'e düşmez. Host'ta ve viewer'da ayrı ayrı `DomainAuthAllowNtlm=1` Grup İlkesi varsa
+  host `pkg:"Negotiate"` ister ve NTLM kabul edilebilir (varsayılan kapalı). Viewer, kendi ilkesi izin vermiyorsa
+  `Negotiate`/`NTLM` isteyen host'a belirteç üretmez (oturum kapanır).
+- **Kanal bağı zorunlu:** iki taraf da iç TLS'in `tls-server-end-point` değerini (RFC 5929; host sertifikasının özeti)
+  SSPI'ye verir. Belirteç başka bir TLS bağlantısına aktarılırsa (MITM/relay saldırısı) SSPI reddeder.
+- **SPN:** `HOST/<bilgisayar>.<dns soneki>` (bilgisayar hesabının kendiliğinden kayıtlı adı; servis SYSTEM olarak çalışır).
+  Viewer bileti bu SPN için ister; host'ta SPN ilkesi (ExtendedProtectionPolicy) de denetlenir.
+- **Karşılıklı doğrulama zorunlu:** viewer, kabul eden CONSENT geldiğinde kendi bağlamı Kerberos ile *tamamlanmış ve
+  karşılıklı doğrulanmış* değilse oturumu kapatır (protokol). Taklit düzeyi yalnızca **Identification**: host belirteçle
+  teknisyen adına hiçbir kaynağa erişemez.
+- **Yetki:** doğrulanan hesabın jetonunda (iç içe gruplar dahil) yöneticinin izin verdiği grup SID'lerinden biri olmalı
+  (`CheckTokenMembership`). Geniş gruplar (Domain Users -513, Domain Computers -515, Everyone, Authenticated Users …)
+  izinli grup olarak kabul edilmez. Anonim/konuk/SYSTEM reddedilir. İsteğe bağlı `DomainAuthRequireKnownDevice=1`: viewer
+  SPKI'si de katılımsız izin listesinde olmalı.
+- **Hız sınırı (şifre yolundan ayrı):** cihaz (viewer SPKI) başına 3 ücretsiz deneme, sonra 1, 2, 4 … sn bekleme,
+  10 başarısızlıkta 1 saat kilit (bellekte, en fazla 1024 cihaz); ayrıca tüm cihazlar için dakikada 30 deneme.
+- **Sınırlar:** INFO ≤ 1 KiB; belirteç 1..64 KiB; viewer'dan en fazla 6 belirteç; her adım HELLO zaman aşımı (10 sn),
+  tüm değişim 30 sn.
+- Tüm retler aynı yanıt: `unattended_denied` (neden söylenmez). Denetim kaydı ayrıntı kodu (`domain_not_member`,
+  `domain_locked`, `domain_badbinding` …) ve doğrulanan `ALAN\kullanıcı` + SID yazar; belirteç asla.
+- Varsayılan **kapalı**: Grup İlkesi (`DomainAuthEnabled`, `DomainAuthGroups`) veya servis ayarı açar; ilke ayarı ezer.
+  Bant oturum boyunca görünür ve doğrulanan kullanıcıyı gösterir (PLAN.md §5 kural 1).
+- SPN (bilgisayarın tam adı) yalnızca özellik açıkken ve viewer istediğinde gönderilir.
 
 ### 4.3 Video (Faz 7, H.264)
 
@@ -353,11 +395,20 @@ UTF-8 JSON, en fazla **512 bayt**, tek düzey nesne; bilinmeyen/yinelenen alan, 
 
 | Paket | Biçim |
 |---|---|
-| Duyuru | `{"p":"foxidesk-lan","v":1,"id":"482913075","port":45000}` — `port` 1024–65535 |
+| Duyuru | `{"p":"foxidesk-lan","v":1,"id":"482913075","port":45000}` — `port` 1024–65535; S6-4: isteğe bağlı `"name":"MUHASEBE-PC03"` |
 | Sorgu | `{"p":"foxidesk-lan","v":1,"q":1}` |
 
 - Host 2 sn'de bir duyuru yayınlar: `255.255.255.255:45100` ve her arayüzün yönlendirilmiş yayın adresi.
-  **Ad veya kullanıcı adı yoktur (W-6).**
+  **Kullanıcı adı yoktur (W-6).** S6-4: bilgisayar adı (`name`) **yalnızca** Grup İlkesi `LanAnnounceComputerName=1` ise
+  eklenir (varsayılan yok). `name` tek etiketli NetBIOS/DNS adı olmalı (1–63, harf/rakam/tire, baş/son tire yok, yalnızca
+  rakam değil); geçersizse **tüm paket** yok sayılır. Sorguda `name` olamaz. Ad yoksa paket v1 ile bayt bayt aynıdır.
+- **Ad kimlik değildir:** herkes her adı duyurabilir. Viewer adı her zaman doğrulanan ID'nin yanında gösterir; aynı ad
+  birden fazla cihazda görünürse uyarır ve yazılan ad belirsizse ID ile seçilmesini ister. Listeden seçilen cihaza
+  bağlanırken duyurulan ID TLS'te doğrulanır (§5.1).
+- **DNS adı/IP ile bağlanma (S6-4):** viewer yazılan adı DNS ile çözer (yalnızca IPv4, en fazla 4 adres), her adreste
+  45000–45009'u sırayla dener (deneme başına ~1,5 sn) ve iç TLS'e geçer. ID biliniyorsa doğrulanır; bilinmiyorsa TOFU +
+  güvenlik kodu korur ve türetilen ID gösterilir. Hatalar: `bad_request` (geçersiz ad), `lan_name_not_found` (çözülemedi),
+  `unreachable`.
 - Viewer 45100'ü paylaşımlı (`SO_REUSEADDR`) dinler, başlangıçta ve "Yenile"de sorgu yayınlar. Duyuru yapan host,
   sorgunun kaynağına unicast duyuru ile yanıt verir (saniyede en fazla 20 yanıt). 45100 alınamazsa rastgele port
   kullanılır ve her 2 sn'de sorgu gönderilir (yalnızca yanıtlar alınır).

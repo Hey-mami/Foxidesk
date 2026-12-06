@@ -65,6 +65,48 @@ Görev Yöneticisi → **Ayrıntılar** sekmesi → sütunlara "Kullanıcı adı
 | 4.12 | `%ProgramData%\FoxiDesk\Service\audit.log` | Her denemede `unattended_request` + `unattended_ok/fail`; şifre **yok** |
 | 4.13 | Standart kullanıcıyla `%ProgramData%\FoxiDesk\Service` açmayı deneyin | Erişim reddedilir |
 
+## 6. Windows hesabıyla katılımsız erişim (S6-3) — gerçek domain gerekir
+Gerekenler: bir etki alanı (DC), domain'e katılmış **B** (servis kurulu), domain'e katılmış **A** (teknisyen; domain
+hesabıyla oturum açık, DC'ye ulaşıyor), AD'de bir grup (ör. `IT-Destek`) ve içinde teknisyen hesabı. Ayrıntılar:
+`docs/kurumsal-dagitim.md`.
+
+B'de **yönetici** PowerShell'de grubu SID ile açın (`CORP\IT-Destek` yerine kendi grubunuz):
+```powershell
+$sid = (New-Object System.Security.Principal.NTAccount('CORP\IT-Destek')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+New-Item -Path 'HKLM:\Software\Policies\FoxiDesk' -Force | Out-Null
+Set-ItemProperty 'HKLM:\Software\Policies\FoxiDesk' DomainAuthEnabled 1 -Type DWord
+Set-ItemProperty 'HKLM:\Software\Policies\FoxiDesk' DomainAuthGroups @($sid) -Type MultiString
+```
+
+| # | Adım | Beklenen |
+|---|---|---|
+| 6.1 | İlke yokken A: "Katılımsız bağlan" → "Windows hesabımla bağlan" | "Windows hesabıyla erişim reddedildi"; B'de onay paneli **çıkmaz** |
+| 6.2 | İlkeyi yazın (yukarıdaki komutlar; servis yeniden başlatılmaz). A tekrar dener | Onay paneli yok; B'de bant **`CORP\teknisyen`** adını gösterir, balon "Windows hesabıyla"; audit.log'da `unattended_ok`, `user`, `userSid` |
+| 6.3 | A'da `klist` | `HOST/<b-bilgisayarı>.<domain>` için bilet görünür (Kerberos kullanıldı) |
+| 6.4 | Teknisyeni `IT-Destek` içindeki **iç içe** bir gruba taşıyın (ör. `IT-Destek` ⊃ `Saha-Ekibi` ⊃ kullanıcı); A'da oturumu kapatıp açın veya `klist purge` | Bağlantı yine kabul edilir (iç içe grup) |
+| 6.5 | Grubu olmayan bir domain kullanıcısıyla A'da oturum açıp deneyin | Reddedilir; audit.log `unattended_fail` `domain_not_member` |
+| 6.6 | Teknisyen hesabını AD'de **devre dışı** bırakın, A'da `klist purge`, tekrar deneyin | Reddedilir (bilet alınamaz: viewer "kimlik doğrulanamadı") |
+| 6.7 | A'yı domain ağından ayırın (VPN kapalı / DC'ye ulaşamıyor), `klist purge`, deneyin | "Windows hesabınızla kimlik doğrulanamadı (Kerberos)"; NTLM'e **düşmez** |
+| 6.8 | Domain'e katılmamış bir bilgisayardan deneyin | Reddedilir |
+| 6.9 | Aynı A'dan 10 kez reddedilen deneme (ör. 6.5'teki hesapla) | 4. denemeden sonra bekleme, 10'dan sonra 1 saat kilit (`domain_backoff`/`domain_locked`); şifre yolu etkilenmez |
+| 6.10 | Olay Görüntüleyicisi → Windows Günlükleri → Uygulama, kaynak **FoxiDesk** | 1110/1111 (bilgi), reddedilenlerde 1112 (uyarı); iletide `user=`, `userSid=`; belirteç/şifre **yok** |
+| 6.11 | `Set-ItemProperty 'HKLM:\Software\Policies\FoxiDesk' DomainAuthEnabled 0 -Type DWord` | Hemen (yeniden başlatmasız) reddedilir |
+| 6.12 | (İsteğe bağlı) `DomainAuthRequireKnownDevice=1` | Yalnızca izin listesindeki cihazlardan (4.5) kabul |
+
+Bilinçli olarak test edilmeyen: MITM/aktarım saldırısı elle kurulamaz; CI'da kanal bağı uyuşmazlığı testi var.
+
+## 7. Olay Günlüğü ve bilgisayar adıyla bağlanma (S6-4)
+| # | Adım | Beklenen |
+|---|---|---|
+| 7.1 | Servisi başlatın/durdurun, Olay Görüntüleyicisi → Uygulama | Kaynak **FoxiDesk**, olay 1000 (başladı) / 1001 (durdu) |
+| 7.2 | Onaylı bir oturum açıp kapatın | 1100 istek, 1101 kabul, 1103 başladı, 1104 bitti; yalnızca meta veri |
+| 7.3 | `Set-ItemProperty 'HKLM:\Software\Policies\FoxiDesk' EventLogEnabled 0 -Type DWord` | Yeni olay yazılmaz (audit.log sürer) |
+| 7.4 | Yerel ağ modunda A'nın listesi | B yalnızca ID ile görünür (ad yok) |
+| 7.5 | B'de `Set-ItemProperty 'HKLM:\Software\Policies\FoxiDesk' LanAnnounceComputerName 1 -Type DWord` | ~2 sn içinde A'nın listesinde `B-ADI · 123 456 789` |
+| 7.6 | A'da ID alanına B'nin adını yazıp Bağlan | B'ye bağlanır; pencere başlığında ad + ID |
+| 7.7 | İkinci bir bilgisayarın adını aynı yapın (veya aynı adı duyuran ikinci kopya) | Listede iki satırda "Bu ad başka bir cihazda da var"; adı yazınca "ID'sine bakarak seçin" |
+| 7.8 | A'da DNS adı yazın (ör. `b-adi.corp.example`) veya listede olmayan bir ad | DNS ile çözülür, bağlanır ve ID gösterilir; olmayan ad: "Ad bulunamadı" |
+
 ## 5. Kaldırma
 1. Yönetici komut istemi: `"C:\Program Files\FoxiDesk\FoxiDesk.exe" --uninstall-service --purge` çalıştırmayın (kendi dizinini silemez);
    bunun yerine indirdiğiniz klasörden: `FoxiDesk.exe --uninstall-service --purge`.
