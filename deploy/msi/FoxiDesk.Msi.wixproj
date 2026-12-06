@@ -16,8 +16,11 @@
     <InstallerPlatform>x64</InstallerPlatform>
     <Platform>x64</Platform>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- ICE61: AllowSameVersionUpgrades (aynı sürümlü CI derlemeleri birbirini yükseltsin) bilinçli seçim; başka ICE bastırılmaz. -->
-    <SuppressIces>ICE61</SuppressIces>
+    <!-- Bilinçli bastırılan ICE'ler (başkası bastırılmaz):
+         ICE61: AllowSameVersionUpgrades (aynı sürümlü CI derlemeleri birbirini yükseltsin).
+         ICE43/ICE57: Başlat menüsü kısayolu; Scope=perMachine olduğundan ProgramMenuFolder tüm kullanıcılarındır
+         (doğrulayıcı ALLUSERS'ı kurulum anında bilmediği için kullanıcı başına sanır). CI duman testi kısayolu denetler. -->
+    <SuppressIces>ICE61;ICE43;ICE57</SuppressIces>
     <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\out\msi-payload\</PayloadDir>
     <PayloadDir>$([MSBuild]::EnsureTrailingSlash('$(PayloadDir)'))</PayloadDir>
 
