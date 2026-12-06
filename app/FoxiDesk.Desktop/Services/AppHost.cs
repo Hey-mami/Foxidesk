@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Threading;
 using FoxiDesk.Core.Identity;
 using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Policy;
 using FoxiDesk.Core.Update;
 using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Viewer;
@@ -13,6 +14,7 @@ using FoxiDesk.Desktop.Views.Logic;
 using FoxiDesk.Windows;
 using FoxiDesk.Windows.Clipboard;
 using FoxiDesk.Windows.Identity;
+using FoxiDesk.Windows.Policy;
 
 namespace FoxiDesk.Desktop.Services;
 
@@ -58,6 +60,9 @@ public sealed partial class AppHost : IMainActions, IDisposable
     private FoxiDesk.Core.Service.ServiceStatus? _service;
     /// <summary>Servis modunda yalnızca ağdaki cihazları bulmak için keşif (duyuru yapmaz; duyuruyu servis yapar).</summary>
     private LanDiscovery? _serviceDiscovery;
+    /// <summary>S6-2: son okunan Grup İlkesi (5 sn'de bir yenilenir; asıl yaptırım HostAgent'ta her bağlantıda yeniden okunur).</summary>
+    private HostPolicy _policy = HostPolicyReader.Current();
+    private int _policyTick;
     private int _serviceTick;
 
     public AppHost(Application app, AppSettings settings, CngDeviceIdentity identity)
@@ -179,7 +184,8 @@ public sealed partial class AppHost : IMainActions, IDisposable
             var agent = lan
                 ? new HostAgent(new LanHostOptions(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true } // S5-1
                 : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true };
-            agent.MaxSessions = _settings.MaxViewers; // S5-4: her bağlantı yine ayrı onaylanır
+            agent.MaxSessions = _policy.EffectiveMaxViewers(_settings.MaxViewers); // S5-4: her bağlantı yine ayrı onaylanır; S6-2: ilke önce gelir
+            agent.Policy = HostPolicyReader.Current; // S6-2: her gelen bağlantıda yeniden okunur (yaptırım Core'da)
             agent.IdAssigned += id => _ui.BeginInvoke(() =>
             {
                 if (_host?.Agent == agent) _vm.MyId = id;
@@ -280,7 +286,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
         _service = svc;
         _vm.MyId = svc.Id;
         _vm.HostError = null;
-        _vm.HostState = svc.State switch
+        _vm.HostState = !_policy.IncomingAllowed && svc.State != "in_session" ? HostState.Managed : svc.State switch
         {
             "online" or "in_session" when svc.Id != null => HostState.Ready,
             "reconnecting" => HostState.Reconnecting,
@@ -417,6 +423,14 @@ public sealed partial class AppHost : IMainActions, IDisposable
         }
         var lan = agent.IsLanMode;
         var s = agent.Status;
+        if (!_policy.IncomingAllowed && s != HostAgentStatus.InSession && !_vm.InSession)
+        {
+            // S6-2: kurum gelen bağlantıları kapatmış. Ajan gelen isteği zaten reddeder; ID duyurulmaz, durum açıkça söylenir.
+            if (lan) _host?.Discovery?.SetAnnounce(null);
+            _vm.HostError = null;
+            _vm.HostState = HostState.Managed;
+            return;
+        }
         if (s is HostAgentStatus.Connecting or HostAgentStatus.Reconnecting && agent.LastError is { } error)
         {
             // Bağlanamıyorsa "bağlanıyor…" yerine nedeni göster; ajan arka planda denemeyi sürdürür.
@@ -473,8 +487,23 @@ public sealed partial class AppHost : IMainActions, IDisposable
     {
         _sessions.Tick(DateTimeOffset.Now);
         PollService();
+        PollPolicy();
         if (_settings.IsLanMode) RefreshDevices(); // "x sn önce"
         if (_vm.HostState == HostState.Cooldown || _consent.CooldownUntilUtc > DateTime.UtcNow) UpdateHostState();
+    }
+
+    /// <summary>S6-2: Grup İlkesi değiştiyse (gpupdate) durum, sınır ve açık Ayarlar sayfası güncellenir.</summary>
+    private void PollPolicy()
+    {
+        if (++_policyTick % 5 != 0) return;
+        var p = HostPolicyReader.Current();
+        if (p == _policy) return;
+        AppLog.Info("Kurum ilkesi değişti.");
+        _policy = p;
+        if (_host != null) _host.Agent.MaxSessions = _policy.EffectiveMaxViewers(_settings.MaxViewers);
+        if (_service is { } svc) EnterServiceMode(svc);
+        else UpdateHostState();
+        if (_vm.Page == MainPage.Settings && _vm.Settings is not { IsDirty: true }) _vm.Settings = NewSettingsVm();
     }
 
     // ───────────────────────────── Oturum (host) ─────────────────────────────
@@ -926,8 +955,8 @@ public sealed partial class AppHost : IMainActions, IDisposable
 
     private SettingsViewModel NewSettingsVm()
     {
-        var vm = new SettingsViewModel(_settings, _settings.IsLanMode ? UiText.LocalIPv4() : null) { Actions = this };
-        vm.Unattended = UnattendedSettingsSummary.Build(ServiceStatusReader.ReadFresh(), ServiceStatusReader.IsInstalled());
+        var vm = new SettingsViewModel(_settings, _settings.IsLanMode ? UiText.LocalIPv4() : null, _policy) { Actions = this };
+        vm.Unattended = UnattendedSettingsSummary.Build(ServiceStatusReader.ReadFresh(), ServiceStatusReader.IsInstalled(), _policy);
         vm.ManageUnattended = () => ServiceCommands.LaunchElevated("--unattended-admin");
         vm.InstallService = () => ServiceCommands.LaunchElevated("--install-service");
         return vm;
@@ -947,7 +976,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
         if (updateBefore != (_settings.UpdateBaseUrl, _settings.UpdateChannel)) _updates.Start(_settings);
         var after = (_settings.RelayHost, _settings.RelayPort, _settings.RelayPin, _settings.DisplayName, _settings.Mode);
         _vm.Settings = NewSettingsVm();
-        if (_host != null) _host.Agent.MaxSessions = _settings.MaxViewers; // S5-4: süren oturumlar kesilmez
+        if (_host != null) _host.Agent.MaxSessions = _policy.EffectiveMaxViewers(_settings.MaxViewers); // S5-4: süren oturumlar kesilmez
         if (before != after || _host == null) _ = RestartHostAsync();
         else ApplyModeUi();
         return true;

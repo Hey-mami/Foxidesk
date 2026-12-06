@@ -3,6 +3,7 @@ using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Service;
 using FoxiDesk.Windows.Identity;
 using FoxiDesk.Windows.Imaging;
+using FoxiDesk.Windows.Policy;
 using FoxiDesk.Windows.Service;
 using FoxiDesk.Windows.Tools;
 using Microsoft.Extensions.Hosting;
@@ -90,6 +91,7 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
                     : new HostAgent(config.ToEndpoint(), identity, platform, audit) { Unattended = unattended, Sas = sas, MaxSessions = 1 };
                 // S5-3: oturum araçları; onay/kilit arayüz ajanında, katılımsız yeniden başlatma yalnızca servis ayarıyla.
                 agent.Tools = new WindowsSessionTools(() => AgentToolsUi.For(hub), () => UnattendedRestartAllowed(store), serviceMode: true);
+                agent.Policy = HostPolicyReader.Current; // S6-2: Grup İlkesi her bağlantıda yeniden okunur
                 hub.Bind(agent);
                 agent.StatusChanged += _ => status.Poke();
                 LanDiscovery? discovery = null;
@@ -106,7 +108,9 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
                 {
                     await WaitConfigChangeAsync(store, key, status, () =>
                     {
-                        discovery?.SetAnnounce(agent.Status is HostAgentStatus.Online or HostAgentStatus.InSession ? agent.LanPort : null);
+                        // S6-2: ilke gelen bağlantıları kapattıysa ID duyurulmaz (bağlanmaya çalışan reddedilirdi zaten).
+                        bool announce = (agent.Status is HostAgentStatus.Online or HostAgentStatus.InSession) && HostPolicyReader.Current().IncomingAllowed;
+                        discovery?.SetAnnounce(announce ? agent.LanPort : null);
                         return agent;
                     }, stop).ConfigureAwait(false);
                 }

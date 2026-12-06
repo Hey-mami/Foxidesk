@@ -9,7 +9,8 @@ namespace FoxiDesk.Desktop.Views;
 public enum MainPage { Host, Connect, Devices, Settings, History }
 
 /// <summary>"Bu bilgisayar" kartının durumu (§5.2 Sayfa A).</summary>
-public enum HostState { Starting, Ready, Reconnecting, Error, ConsentPending, InSession, Cooldown, NeedsSetup, NoNetwork }
+/// <remarks>S6-2: <see cref="Managed"/> = kurum (Grup İlkesi) bu bilgisayara gelen bağlantıları kapattı.</remarks>
+public enum HostState { Starting, Ready, Reconnecting, Error, ConsentPending, InSession, Cooldown, NeedsSetup, NoNetwork, Managed }
 
 /// <summary>Ana pencerenin eylemleri (bileşim kökü uygular; ekran görüntüsü modunda yoktur).</summary>
 public interface IMainActions
@@ -320,7 +321,8 @@ public sealed partial class MainViewModel : ObservableObject
     public string DisconnectLabel => MoreSessionsText != null ? "Hepsini kes" : "Bağlantıyı kes";
 
     /// <summary>ID soluk mu (bağlanılıyor / yeniden bağlanılıyor / hata).</summary>
-    public bool IdDim => HostState is HostState.Starting or HostState.Reconnecting or HostState.Error or HostState.NeedsSetup or HostState.NoNetwork;
+    public bool IdDim => HostState is HostState.Starting or HostState.Reconnecting or HostState.Error or HostState.NeedsSetup or HostState.NoNetwork
+        or HostState.Managed;
 
     public PillKind PillKind => HostState switch
     {
@@ -344,6 +346,7 @@ public sealed partial class MainViewModel : ObservableObject
         HostState.Cooldown => "Yeni istekler durduruldu",
         HostState.NeedsSetup => "Kurulum gerekli",
         HostState.NoNetwork => "Ağ bağlantısı yok",
+        HostState.Managed => "Gelen bağlantılar kapalı",
         _ => "",
     };
 
@@ -356,6 +359,7 @@ public sealed partial class MainViewModel : ObservableObject
         HostState.ConsentPending => "Ekranınızda bir onay penceresi açıldı. Karar verene kadar kimse bağlanamaz.",
         HostState.NeedsSetup => "Sunucu bilgileri girilmemiş. Ayarlar > Bağlantı'dan sunucuyu ayarlayın.",
         HostState.NoNetwork => "Bir Wi-Fi veya kablolu ağa bağlanın. Bağlanınca otomatik devam eder.",
+        HostState.Managed => "Kurumunuz bu bilgisayara gelen bağlantıları kapattı. Başka bir bilgisayara yine bağlanabilirsiniz.",
         _ => "Destek almak için bu numarayı destek veren kişiye söyleyin.",
     };
 

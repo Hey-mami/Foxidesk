@@ -349,7 +349,7 @@ public sealed partial class HostAgent : IAsyncDisposable
         {
             if (agentToken.IsCancellationRequested)
                 return false;
-            if (_slots.Count < policy.EffectiveMaxViewers(_maxSessions))
+            if (_slots.Count < policy.CapSessions(_maxSessions))
             {
                 var slot = new SessionSlot(sid, agentToken);
                 _slots.Add(slot);

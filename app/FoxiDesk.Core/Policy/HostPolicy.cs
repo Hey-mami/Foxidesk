@@ -109,6 +109,12 @@ public sealed record HostPolicy
     public int EffectiveMaxViewers(int userChoice) =>
         MaxViewers ?? Math.Clamp(userChoice, 1, Net.HostAgent.MaxSessionsLimit);
 
+    /// <summary>
+    /// Host ajanında yaptırım: ilke bir TAVANDIR (ajanın kendi sınırı daha düşükse — ör. servis modu tek oturum — o kalır).
+    /// Uygulama kullanıcı ayarı yerine <see cref="EffectiveMaxViewers"/>'ı ajana verir; burada ilke yine üst sınırdır.
+    /// </summary>
+    public int CapSessions(int agentMax) => MaxViewers is int m ? Math.Min(agentMax, m) : agentMax;
+
     /// <summary>Onaydaki (veya katılımsız erişimdeki) izinleri ilkeyle kısıtlar. İlke hiçbir izni GENİŞLETMEZ.</summary>
     public Permissions Restrict(Permissions p)
     {

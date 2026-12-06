@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Reflection;
+using FoxiDesk.Core.Policy;
 using FoxiDesk.Core.Update;
 using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Services;
@@ -42,9 +43,10 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _showAdvanced;
     private readonly List<string> _blocked;
 
-    public SettingsViewModel(AppSettings s, string? localAddress)
+    public SettingsViewModel(AppSettings s, string? localAddress, HostPolicy? policy = null)
     {
         _source = s;
+        Policy = policy ?? HostPolicy.None;
         _theme = s.Theme;
         _accent = s.EffectiveAccent;
         _displayName = s.DisplayName;
@@ -139,15 +141,36 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>S5-4: aynı anda bağlanabilecek en fazla kişi (1–4). Her bağlantı ayrı onaylanır.</summary>
+    /// <summary>
+    /// S5-4: aynı anda bağlanabilecek en fazla kişi (1–4). Her bağlantı ayrı onaylanır. S6-2: ilke tanımlıysa ilkenin değeri
+    /// gösterilir ve değiştirilemez; kullanıcının kendi seçimi dosyada korunur (ilke kalkınca geri gelir).
+    /// </summary>
     public int MaxViewers
     {
-        get => _maxViewers;
+        get => Policy.MaxViewers ?? _maxViewers;
         set
         {
+            if (MaxViewersLocked) return;
             if (Set(ref _maxViewers, Math.Clamp(value, 1, FoxiDesk.Core.Net.HostAgent.MaxSessionsLimit))) Changed();
         }
     }
+
+    // ── S6-2: kurum ilkeleri (Grup İlkesi)
+    /// <summary>Bu bilgisayar için okunan merkezi ilke (yoksa <see cref="HostPolicy.None"/>).</summary>
+    public HostPolicy Policy { get; }
+
+    public bool IsManaged => Policy.IsManaged;
+    public bool MaxViewersLocked => Policy.MaxViewers is not null;
+    public bool MaxViewersEditable => !MaxViewersLocked;
+
+    /// <summary>Kilitli ayarın altındaki not.</summary>
+    public string ManagedNote => "Bu ayar kurumunuz tarafından yönetiliyor.";
+
+    /// <summary>Güvenlik › Kurum ilkeleri kartı: tanımlı ilkeler ("Dosya alabilir: kapalı").</summary>
+    public IReadOnlyList<string> PolicyLines => Policy.Describe();
+
+    public string PolicyIntro =>
+        "Bu bilgisayardaki bazı ayarlar kurumunuz (BT yöneticiniz) tarafından yönetiliyor ve burada değiştirilemez:";
 
     // ── Bağlantı
     public ConnectionMode Mode
@@ -332,7 +355,7 @@ public sealed class SettingsViewModel : ObservableObject
         || Accent != _source.EffectiveAccent
         || !string.Equals(DisplayName, _source.DisplayName, StringComparison.Ordinal)
         || KeyboardMode != _source.KeyboardMode
-        || MaxViewers != _source.MaxViewers
+        || _maxViewers != _source.MaxViewers
         || Mode != _source.Mode
         || !string.Equals(RelayHost, _source.RelayHost, StringComparison.Ordinal)
         || !string.Equals(RelayPort, _source.RelayPort.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
@@ -402,7 +425,7 @@ public sealed class SettingsViewModel : ObservableObject
         }
         target.DisplayName = DisplayName.Trim(); // boş olabilir (W-6)
         target.KeyboardMode = KeyboardMode;
-        target.MaxViewers = MaxViewers;
+        target.MaxViewers = _maxViewers; // S6-2: ilke değeri kullanıcı ayarına yazılmaz
         foreach (var f in target.BlockedFingerprints.ToList())
             if (!_blocked.Contains(f, StringComparer.OrdinalIgnoreCase)) target.Unblock(f);
         target.UpdateBaseUrl = url;

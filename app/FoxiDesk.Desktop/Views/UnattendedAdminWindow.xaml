@@ -26,8 +26,12 @@
 
         <Border Style="{StaticResource Card}">
           <StackPanel>
-            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding Enabled}" Content="Katılımsız erişimi aç"/>
-            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding AllowRestart}" Margin="0,8,0,0"
+            <!-- S6-2: Grup İlkesi yasaklıyorsa kilitli + not (host da reddeder) -->
+            <TextBlock Text="{Binding PolicyNote}" Style="{StaticResource Text.Hint}" Margin="0,0,0,8" TextWrapping="Wrap"
+                       Visibility="{Binding EnableLocked, Converter={x:Static c:VisibleIf.Instance}}"/>
+            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding Enabled}" Content="Katılımsız erişimi aç"
+                      IsEnabled="{Binding EnableEditable}"/>
+            <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding AllowRestart}" Margin="0,8,0,0" IsEnabled="{Binding RestartEditable}"
                       Content="Katılımsız bağlantıda uzaktan yeniden başlatmaya izin ver"
                       ToolTip="Kapalıyken yeniden başlatma yalnızca bilgisayar başındaki kişi onaylarsa yapılır."/>
             <TextBlock Text="{Binding LockText}" Style="{StaticResource Text.Hint}" Margin="0,6,0,0" TextWrapping="Wrap"

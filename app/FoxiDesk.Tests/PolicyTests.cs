@@ -84,6 +84,17 @@ public sealed class PolicyTests
         Assert.Equal(expected, HostPolicy.Read(new MemoryPolicySource().Set(PolicyNames.MaxViewers, raw)).MaxViewers);
 
     [Fact]
+    public void Max_viewers_policy_overrides_user_choice_but_is_a_ceiling_on_the_agent()
+    {
+        var p4 = HostPolicy.Read(new MemoryPolicySource().Set(PolicyNames.MaxViewers, 4));
+        Assert.Equal(4, p4.EffectiveMaxViewers(2)); // arayüz: kullanıcının 2'sinin yerine 4
+        Assert.Equal(1, p4.CapSessions(1));         // servis modu tek oturum: ilke onu genişletmez
+        var p1 = HostPolicy.Read(new MemoryPolicySource().Set(PolicyNames.MaxViewers, 1));
+        Assert.Equal(1, p1.CapSessions(4));
+        Assert.Equal(3, HostPolicy.None.CapSessions(3));
+    }
+
+    [Fact]
     public void Any_nonzero_dword_is_true_and_tools_off_disables_restart()
     {
         var p = HostPolicy.Read(new MemoryPolicySource().Set(PolicyNames.AllowRemoteRestart, 7).Set(PolicyNames.AllowSessionTools, 0));

@@ -31,9 +31,10 @@ public sealed class UnattendedAdminViewModel : ObservableObject
     private string? _info;
     private string _lockText = "";
 
-    public UnattendedAdminViewModel(ServiceConfigStore store)
+    public UnattendedAdminViewModel(ServiceConfigStore store, FoxiDesk.Core.Policy.HostPolicy? policy = null)
     {
         _store = store;
+        Policy = policy ?? FoxiDesk.Core.Policy.HostPolicy.None;
         RemoveCommand = new RelayCommand(p =>
         {
             if (p is AdminDeviceItem d) Devices.Remove(d);
@@ -44,6 +45,17 @@ public sealed class UnattendedAdminViewModel : ObservableObject
     }
 
     public ObservableCollection<AdminDeviceItem> Devices { get; } = [];
+
+    /// <summary>S6-2: merkezi ilke. Katılımsız erişim yasaksa "aç" kutusu kilitli ve kaydetme reddedilir (host da reddeder).</summary>
+    public FoxiDesk.Core.Policy.HostPolicy Policy { get; }
+
+    public bool EnableLocked => !Policy.UnattendedAllowed;
+    public bool EnableEditable => !EnableLocked;
+    public string PolicyNote => "Katılımsız erişim kurumunuz tarafından kapatıldı (Grup İlkesi). Bu ayar kurumunuz tarafından yönetiliyor.";
+
+    /// <summary>S6-2: ilke uzaktan yeniden başlatmayı kapattıysa bu seçenek etkisizdir (kilitli gösterilir).</summary>
+    public bool RestartLocked => !Policy.RemoteRestartAllowed;
+    public bool RestartEditable => !RestartLocked;
 
     public bool Enabled
     {
@@ -168,6 +180,8 @@ public sealed class UnattendedAdminViewModel : ObservableObject
                 return Error = rule;
             hash = UnattendedAccess.HashPassword(newPassword);
         }
+        if (Enabled && EnableLocked)
+            return Error = PolicyNote;
         if (Enabled && !PasswordSet && hash == null)
             return Error = "Katılımsız erişimi açmak için bir şifre belirleyin.";
         if (Enabled && Devices.Count == 0)
