@@ -30,7 +30,7 @@ internal sealed class HostFileServer
     private readonly Lock _lock = new();
     private Outgoing? _dl;
     private Task? _dlTask, _listTask;
-    private bool _listing; // _lock altında: listeleme sürüyor (yanıt gönderilmeden ÖNCE temizlenir)
+    private bool _listing; // _lock altında: listeleme yanıtı henüz hazırlanıyor
     private uint _lastGetId;
     private bool _anyGet;
     private int _browsed;
@@ -144,15 +144,10 @@ internal sealed class HostFileServer
         {
             lock (_lock)
             {
-                if (_listing)
-                {
+                if (_listing && _listTask is { IsCompleted: false })
                     reject = RemoteFileReasons.Busy;
-                }
                 else
-                {
-                    _listing = true;
-                    _listTask = Task.Run(() => ListAsync(r.Req, r.Path), CancellationToken.None);
-                }
+                    (_listing, _listTask) = (true, Task.Run(() => ListAsync(r.Req, r.Path), CancellationToken.None));
             }
         }
         if (reject is not null)
@@ -165,26 +160,19 @@ internal sealed class HostFileServer
         FsListMessage msg;
         try
         {
-            try
-            {
-                msg = List(req, path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-            {
-                msg = new FsListMessage(req, false, path, [], false, RemoteFileReasons.Io);
-            }
-            if (msg.Ok && Interlocked.Exchange(ref _browsed, 1) == 0)
-                _audit("file_browse", "");
-            // Uzun bir listeleme bittiğinde izin kapanmış olabilir: sonucu gönderme.
-            if (!_allowed())
-                msg = new FsListMessage(req, false, path, [], false, RemoteFileReasons.NoPermission);
+            msg = List(req, path);
         }
-        finally
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            // Yanıttan ÖNCE: viewer yanıtı alır almaz sonraki isteği gönderebilir; görev henüz "bitmedi" diye
-            // "busy" dönülmesin (yarış: CI'da dengesiz FileBrowseTests).
-            lock (_lock) _listing = false;
+            msg = new FsListMessage(req, false, path, [], false, RemoteFileReasons.Io);
         }
+        if (msg.Ok && Interlocked.Exchange(ref _browsed, 1) == 0)
+            _audit("file_browse", "");
+        // Uzun bir listeleme bittiğinde izin kapanmış olabilir: sonucu gönderme.
+        if (!_allowed())
+            msg = new FsListMessage(req, false, path, [], false, RemoteFileReasons.NoPermission);
+        // Yanıttan ÖNCE: viewer yanıtı alır almaz sonraki isteği gönderebilir; görev henüz bitmedi diye "busy" dönülmesin.
+        lock (_lock) _listing = false;
         await SendSafeAsync(MessageType.FsList, FsMessages.EncodeList(msg)).ConfigureAwait(false);
     }
 
