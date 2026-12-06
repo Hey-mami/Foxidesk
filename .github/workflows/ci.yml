@@ -198,7 +198,13 @@ jobs:
             foreach ($accent in 'indigo', 'blue', 'orange') {
               $out = "ui-screenshots/stdout-$theme-$accent.txt"
               $p = Start-Process -FilePath $exe -ArgumentList '--screenshots', 'ui-screenshots', '--theme', $theme, '--accent', $accent `
-                -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+                -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+              # Takılan bir senaryo tüm işi zaman aşımına sokmasın (loglar kaybolur): 4 dk sonra öldür, logu yine göster.
+              if (-not $p.WaitForExit(240000)) {
+                Write-Host "::error::Ekran görüntüsü $theme/$accent 4 dakikada bitmedi (takıldı); süreç sonlandırılıyor"
+                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                $p.WaitForExit()
+              }
               Write-Host "::group::$theme/$accent -> çıkış kodu $($p.ExitCode)"
               if (Test-Path "ui-screenshots/screenshots-$theme-$accent.log") { Get-Content "ui-screenshots/screenshots-$theme-$accent.log" -Tail 20 }
               if (Test-Path $out) { Get-Content $out -Tail 20 }
