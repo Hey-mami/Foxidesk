@@ -90,7 +90,7 @@ try {
 '@
 Set-Content (Join-Path $probeDir 'probe.ps1') $probe
 $pp = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $probeDir 'probe.ps1') `
-    -Credential $cred -LoadUserProfile -WorkingDirectory $probeDir -PassThru -Wait
+    -Credential $cred -LoadUserProfile -UseNewEnvironment -WorkingDirectory $probeDir -PassThru -Wait
 Write-Host "probe çıkış kodu: $($pp.ExitCode)"
 if (Test-Path (Join-Path $probeDir 'probe.txt')) { Get-Content (Join-Path $probeDir 'probe.txt') | ForEach-Object { Write-Host "probe: $_" } }
 
@@ -98,7 +98,7 @@ $hostP = $null; $viewP = $null
 try {
     # 3) Host: koşucu kullanıcısı. Viewer: fxduman. İkisi de --lan (ilk kurulum sihirbazı açılmaz).
     $hostP = Start-Process $exe -ArgumentList '--lan', '--name', 'DumanHost' -WorkingDirectory $dst -PassThru
-    $viewP = Start-Process $exe -ArgumentList '--lan', '--name', 'DumanViewer' -WorkingDirectory $dst -Credential $cred -LoadUserProfile -PassThru
+    $viewP = Start-Process $exe -ArgumentList '--lan', '--name', 'DumanViewer' -WorkingDirectory $dst -Credential $cred -LoadUserProfile -UseNewEnvironment -PassThru
     Write-Host "host pid=$($hostP.Id) viewer pid=$($viewP.Id)"
 
     $hostId = WaitFor {

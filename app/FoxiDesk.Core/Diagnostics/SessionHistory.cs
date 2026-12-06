@@ -119,7 +119,7 @@ public sealed class SessionHistoryStore
 
     /// <summary>%LOCALAPPDATA%\&lt;Ürün&gt;\session-history.jsonl</summary>
     public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), Brand.ProductName, "session-history.jsonl");
+        FoxiDesk.Core.Diagnostics.UserFolders.Get(Environment.SpecialFolder.LocalApplicationData), Brand.ProductName, "session-history.jsonl");
 
     public string FilePath => _path;
 
