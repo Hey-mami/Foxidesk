@@ -9,11 +9,16 @@ namespace FoxiDesk.Desktop.Services;
 /// </summary>
 public static class AppPaths
 {
+    /// <remarks>
+    /// <see cref="Environment.SpecialFolderOption.Create"/>: yeni oluşturulmuş bir kullanıcı profilinde AppData henüz yoksa
+    /// GetFolderPath boş döner ve yol çalışma klasörüne göre (göreli) olurdu — cihaz kimliği "oluşturulamadı" hatası
+    /// (CI duman testi bunu ikinci Windows kullanıcısında buldu).
+    /// </remarks>
     public static string DataDir
     {
         get
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Brand.ProductName);
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), Brand.ProductName);
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -28,7 +33,7 @@ public static class AppPaths
     /// <summary>Denetim logu: %LocalAppData%\Ürün\audit.log (kullanıcıya özel; %ProgramData% değil — W-7).</summary>
     public static string AuditFile()
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Brand.ProductName);
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), Brand.ProductName);
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, "audit.log");
     }

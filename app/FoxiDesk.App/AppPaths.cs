@@ -9,7 +9,7 @@ internal static class AppPaths
     {
         get
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Brand.ProductName);
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), Brand.ProductName);
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -27,7 +27,7 @@ internal static class AppPaths
     /// </summary>
     public static string AuditFile()
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Brand.ProductName);
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), Brand.ProductName);
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, "audit.log");
     }
