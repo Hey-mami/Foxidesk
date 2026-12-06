@@ -59,13 +59,20 @@ public interface IVideoEncoderFactory
     IVideoEncoder Create(string codec, VideoEncoderSettings settings);
 }
 
-/// <summary>Çözülmüş kare: BGRA32 (alfa önemsiz), boyut VIDEO_CONFIG'teki ekran boyutudur.</summary>
+/// <summary>
+/// Çözülmüş kare: BGRA32 (alfa önemsiz), boyut VIDEO_CONFIG'teki ekran boyutudur. S7 (P6): <c>Bgra</c> tamponu
+/// çözücüye aittir ve yeniden kullanılabilir — yalnızca bir sonraki <see cref="IVideoDecoder.Decode"/> (veya Dispose)
+/// çağrısına kadar geçerlidir; saklamak isteyen kopyalar.
+/// </summary>
 public sealed record DecodedVideo(int Width, int Height, int Stride, byte[] Bgra);
 
-/// <summary>Viewer tarafı çözücü. Çağrılar okuma iş parçacığından, sırayla yapılır (UI iş parçacığı değil).</summary>
+/// <summary>Viewer tarafı çözücü. Çağrılar tek bir (çözme) iş parçacığından, sırayla yapılır (UI iş parçacığı değil).</summary>
 public interface IVideoDecoder : IDisposable
 {
-    /// <summary>Annex-B kareyi çözer; çıktı henüz yoksa null. Bozuk veri/çözücü hatasında <see cref="VideoCodecException"/>.</summary>
+    /// <summary>
+    /// Annex-B kareyi çözer; çıktı henüz yoksa null. Bozuk veri/çözücü hatasında <see cref="VideoCodecException"/>.
+    /// Dönen tampon bir sonraki çağrıya kadar geçerlidir (bkz. <see cref="DecodedVideo"/>).
+    /// </summary>
     DecodedVideo? Decode(ReadOnlySpan<byte> annexB, bool keyframe);
     /// <summary>Donanım çözücü mü (yalnızca gösterim için).</summary>
     bool IsHardware { get; }

@@ -1,6 +1,15 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Değişti (S7 P6: viewer boru hattı + bellek havuzu)
+- Viewer'da ağ okuma, çözme ve çizim ayrıldı: ağ iş parçacığı VIDEO_FRAME'i küçük bir sıraya (3 kare) koyar, UI'ı ve
+  çözücüyü beklemez (yalnızca çözücü kalıcı olarak yavaşsa sıra dolunca bekler — bellek/gecikme birikmez). Ayrı çözme
+  iş parçacığı tüm kareleri sırayla çözer (H.264 referans zinciri bozulmaz); UI yalnızca en son kareyi, atlanan karelerin
+  değişen bölgeleriyle birlikte çizer (`LatestFrameBuffer`). VIDEO_CONFIG ve TILES aynı sıradan geçer (sıra korunur).
+- Bellek: çözücü her karede yeni 8 MB BGRA dizisi ve MF çıktı örneği ayırmıyor; tamponlar çözücü/viewer boyunca yeniden
+  kullanılır (paylaşılan havuz değil, oturuma özel; boyut değişince sıfırlanmış yeni tampon). WriteableBitmap yalnızca
+  boyut değişince yeniden oluşturulur. Yeni ölçüm: `PERF viewer` (1080p kaydırma, 1800 kare, Gen2 GC ≤ 2).
+- `DecodedVideo.Bgra` artık yalnızca bir sonraki `Decode` çağrısına kadar geçerli (saklamak için kopyalanmalı).
 ### Eklendi (oturum açma bilgisi yazma)
 - Viewer → Oturum araçları → **Kullanıcı adı ve şifre yaz…**: uzak bilgisayarın oturum açma / etki alanı (domain) ekranına
   kullanıcı adı + Tab + şifre (+ isteğe bağlı Enter) klavyeden yazılmış gibi gönderilir (INPUT_TEXT, iç TLS). Aynı pencerede

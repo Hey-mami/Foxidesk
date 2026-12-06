@@ -10,8 +10,8 @@ namespace FoxiDesk.Desktop.Viewer.Logic;
 internal readonly record struct VideoResult(DecodedVideo? Frame, IReadOnlyList<PixelRect> Rects, bool NeedKeyframe);
 
 /// <summary>
-/// Viewer'ın video hattı (Faz 7): VIDEO_CONFIG'te çözücüyü (yeniden) oluşturur, VIDEO_FRAME'leri ağ iş parçacığında
-/// çözer ve hibrit netlik için kompozisyonu hesaplar:
+/// Viewer'ın video hattı (Faz 7): VIDEO_CONFIG'te çözücüyü (yeniden) oluşturur, VIDEO_FRAME'leri çözme iş parçacığında
+/// (S7 P6: <see cref="VideoPipeline"/>) çözer ve hibrit netlik için kompozisyonu hesaplar:
 /// <list type="bullet">
 /// <item>Host durgun ekranda video üzerine yüksek kaliteli JPEG karolar gönderir (<see cref="MarkSharp"/>): bu karolar
 ///   "net" işaretlenir.</item>
@@ -75,7 +75,10 @@ internal sealed class VideoPresenter(IVideoDecoderFactory? factory, int tileSize
         }
     }
 
-    /// <summary>VIDEO_FRAME (ağ iş parçacığı): çözer ve kopyalanacak bölgeleri hesaplar.</summary>
+    /// <summary>
+    /// VIDEO_FRAME (çözme iş parçacığı): çözer ve kopyalanacak bölgeleri hesaplar. Dönen <see cref="VideoResult.Frame"/>
+    /// tamponu çözücüye aittir ve yalnızca bir sonraki <see cref="Decode"/> çağrısına kadar geçerlidir.
+    /// </summary>
     public VideoResult Decode(VideoFrameUpdate frame)
     {
         lock (_lock)
@@ -105,7 +108,6 @@ internal sealed class VideoPresenter(IVideoDecoderFactory? factory, int tileSize
                 || d.Bgra.Length < (long)d.Stride * (d.Height - 1) + d.Width * 4)
                 return new VideoResult(null, [], false); // çözücü sözleşmeyi bozdu: çizme
             var rects = ChangedRects(d);
-            _prev = d.Bgra;
             return new VideoResult(d, rects, false);
         }
     }
@@ -142,37 +144,65 @@ internal sealed class VideoPresenter(IVideoDecoderFactory? factory, int tileSize
         }
     }
 
+    /// <summary>
+    /// Değişen karoları bulur ve önceki kare kopyasını (<see cref="_prev"/>) günceller. S7 (P6): çözücü çıktı tamponunu
+    /// yeniden kullanır (yalnızca bir sonraki Decode'a kadar geçerli), bu yüzden önceki kare kendi tamponumuzda tutulur;
+    /// her karede yalnızca değişen karolar kopyalanır (kare başına 8 MB ayırma yok). Tampon bu nesneye aittir, boyut
+    /// değişince (VIDEO_CONFIG) sıfırdan ayrılır.
+    /// </summary>
     private List<PixelRect> ChangedRects(DecodedVideo d)
     {
         var rects = new List<PixelRect>();
+        int frameBytes = d.Stride * d.Height;
+        if (_prev == null || _prev.Length != frameBytes)
+        {
+            _prev = new byte[frameBytes];
+            d.Bgra.AsSpan(0, Math.Min(frameBytes, d.Bgra.Length)).CopyTo(_prev);
+            Array.Clear(_sharp);
+            for (int ty = 0; ty < _tilesY; ty++)
+                for (int tx = 0; tx < _tilesX; tx++)
+                    rects.Add(TileRect(d, tx, ty));
+            return rects;
+        }
         var prev = _prev;
         for (int ty = 0; ty < _tilesY; ty++)
         {
             for (int tx = 0; tx < _tilesX; tx++)
             {
-                int x = tx * tileSize, y = ty * tileSize;
-                var r = new PixelRect(x, y, Math.Min(tileSize, d.Width - x), Math.Min(tileSize, d.Height - y));
+                var r = TileRect(d, tx, ty);
+                if (!Differs(prev, d, r, 0))
+                    continue; // aynı: ne çizilir ne kopyalanır
                 ref bool sharp = ref _sharp[ty * _tilesX + tx];
-                if (prev == null)
-                {
-                    sharp = false;
-                    rects.Add(r);
-                    continue;
-                }
                 if (sharp)
                 {
-                    if (!Differs(prev, d, r, SignificantDiff))
-                        continue; // net karo korunur
-                    sharp = false;
-                    rects.Add(r);
+                    if (Differs(prev, d, r, SignificantDiff))
+                    {
+                        sharp = false;
+                        rects.Add(r);
+                    }
+                    // eşik altı: net karo korunur (önceki kare yine de güncellenir: kıyas hep son video karesiyle)
                 }
-                else if (Differs(prev, d, r, 0))
+                else
                 {
                     rects.Add(r);
                 }
+                CopyTile(d, prev, r);
             }
         }
         return rects;
+    }
+
+    private PixelRect TileRect(DecodedVideo d, int tx, int ty)
+    {
+        int x = tx * tileSize, y = ty * tileSize;
+        return new PixelRect(x, y, Math.Min(tileSize, d.Width - x), Math.Min(tileSize, d.Height - y));
+    }
+
+    private static void CopyTile(DecodedVideo d, byte[] prev, PixelRect r)
+    {
+        int stride = d.Stride, rowBytes = r.Width * 4;
+        for (int y = r.Y; y < r.Bottom; y++)
+            d.Bgra.AsSpan(y * stride + r.X * 4, rowBytes).CopyTo(prev.AsSpan(y * stride + r.X * 4, rowBytes));
     }
 
     /// <summary>Herhangi bir pikselde B+G+R mutlak farkı <paramref name="threshold"/>'u aşıyor mu?</summary>
