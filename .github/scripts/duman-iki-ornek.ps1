@@ -111,6 +111,20 @@ try {
     Write-Host 'DUMAN TESTİ GEÇTİ: iki kopya bağlandı, onay verildi, oturum başladı.'
 }
 finally {
+    # Tanılama (CI günlüğünde görünsün): süreç durumları, tüm üst düzey pencereler, günlük kuyrukları.
+    foreach ($p in @($hostP, $viewP)) {
+        if ($p) { $p.Refresh(); Write-Host ("süreç {0}: çıktı={1} {2}" -f $p.Id, $p.HasExited, $(if ($p.HasExited) { "kod=$($p.ExitCode)" } else { '' })) }
+    }
+    try {
+        foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+            Write-Host ("pencere pid={0} ad='{1}' sınıf={2}" -f $w.Current.ProcessId, $w.Current.Name, $w.Current.ClassName)
+        }
+    } catch { Write-Host "pencere listesi alınamadı: $_" }
+    foreach ($f in @((Join-Path $env:APPDATA 'FoxiDesk\app.log'), 'C:\Users\fxduman\AppData\Roaming\FoxiDesk\app.log')) {
+        if (Test-Path $f) { Write-Host "--- $f"; Get-Content $f -Tail 25 | ForEach-Object { Write-Host "  $_" } } else { Write-Host "--- yok: $f" }
+    }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-10) } -MaxEvents 5 -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "olay: $($_.ProviderName) $($_.Message.Split([char]10)[0..6] -join ' | ')" }
     foreach ($p in @($viewP, $hostP)) {
         if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force } catch { } }
     }
