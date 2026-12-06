@@ -112,6 +112,8 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x16 | VIDEO_CONFIG | H→V | JSON `{"codec":"h264","width":1920,"height":1080,"profile":"main","bitrate":4000000,"hw":true}` — video akışı (yeniden) başlıyor. `codec` viewer'ın ilan ettiği bir video kodeği, `width`/`height` 1..16384 (ekran boyutu; çözülen kare buna kırpılır), `profile` `baseline`\|`main`\|`high`, `bitrate` 1..10⁹ (bilgi), `hw` isteğe bağlı (yalnızca gösterim). Aksi → protokol ihlali |
 | 0x17 | VIDEO_FRAME | H→V | ikili: `u32 frameNo, u8 flags (bit0 = anahtar kare; diğer bitler 0), u32 len, len bayt Annex-B NAL` — `len` ≥ 1 ve yükün kalanına **eşit** (en fazla 8 MiB − 9). VIDEO_CONFIG'ten önce gelirse protokol ihlali. `frameNo` TILES ile ortak sayaçtır; ACK (0x13) ile onaylanır |
 | 0x18 | KEYFRAME_REQ | V→H | boş — çözücü hatası/yenileme: host bir sonraki video karesini anahtar kare kodlar (en fazla ~500 ms'de bir karşılanır). Video yoksa yok sayılır |
+| 0x19 | VIDEO_STATS | H→V | ikili (S7, §4.3): saniyede bir kodlama/gönderim ölçümleri — **yalnızca sayılar**. Yalnızca viewer HELLO'da `caps.stats=true` dediyse gönderilir. Viewer'dan gelirse protokol ihlali |
+| 0x1A–0x1F | — | — | video için ayrılmış (kullanılmıyor; gelirse yok sayılır) |
 | 0x20 | INPUT_KEY | V→H | `u16 scancode, u8 flags` (bit0 = bırakma, bit1 = extended) |
 | 0x21 | INPUT_MOUSE | V→H | `u8 kind (0 hareket,1 bas,2 bırak,3 tekerlek,4 yatay tekerlek), u8 button (0 sol,1 sağ,2 orta,3 X1,4 X2), u16 x, u16 y, i16 delta` — x,y seçili monitöre göre 0..65535 normalize |
 | 0x22 | INPUT_TEXT | V→H | UTF-8 metin (en fazla 4 KiB) |
@@ -156,6 +158,8 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 **HELLO yetenekleri (S4-2):** `caps.sas` (host → viewer, bool): uzaktan Ctrl+Alt+Del destekleniyor (servis modu + `SoftwareSASGeneration` ilkesi). `caps.unattended` (viewer → host, bool): viewer HELLO'dan hemen sonra UNATTENDED_AUTH gönderecek. İkisi de yalnızca `true` iken yazılır; eksik = `false` (eski sürümlerle uyumlu).
 
 **HELLO yetenekleri (S5-1):** `caps.chat` (↔, bool): sohbet destekleniyor. `caps.annotate` (↔, bool): host'ta çizim kaplaması var (host) / viewer çizim gönderebilir ve ANNOTATE_STATE'i anlar (viewer). Yalnızca `true` iken yazılır.
+
+**HELLO yetenekleri (S7):** `caps.stats` (viewer → host, bool): viewer VIDEO_STATS (0x19) ölçümlerini gösterebilir. Yalnızca `true` iken yazılır.
 
 ### 4.1 Akış
 
@@ -212,6 +216,25 @@ V: KEYFRAME_REQ →     ← H: VIDEO_FRAME(m, anahtar kare)
 - **Uyarlanabilir kalite (host, AIMD):** ACK gecikmesi − taban gecikme − karenin kendi aktarım süresi > 150 ms veya 1 sn ACK yoksa: bit hızı ÷2 (≥ 1 Mbit/sn), fps ×⅔ (≥ 5), JPEG kalitesi −10 (≥ 40). Aksi hâlde kareler akarken saniyede +1 Mbit/sn (≤ 20), +5 fps (≤ 30), +5 kalite (≤ 85). Taban: son 10 sn'deki en küçük ACK gecikmesi / PING RTT.
 - **RTT:** PING yükü gönderenin zaman damgasıdır; PONG gelince süre gönderenin tekdüze saatiyle ölçülür. Viewer RTT ölçümü için ~2 sn'de bir PING gönderir (sessizlik kuralı değişmez).
 - **Güvenlik:** VIDEO_FRAME baytları çözücüye gitmeden önce boyut/biçim denetlenir; çözücü hatası oturumu düşürmez, viewer KEYFRAME_REQ gönderir. Relay video içeriğini görmez (iç TLS).
+- **VIDEO_STATS (0x19, H→V, S7):** viewer HELLO'da `caps.stats=true` derse host saniyede bir gönderir (eski viewer bu bayrağı göndermez → hiç gönderilmez; eski host hiç göndermez → viewer panelinde yalnızca kendi ölçümleri). Yük, büyük endian, **34 bayt** (sürüm 1):
+
+  | Bayt | Alan | Açıklama |
+  |---|---|---|
+  | 0 | `u8 version` | 1. Başka bir değer: mesaj **yok sayılır** (ileri uyumluluk) |
+  | 1 | `u8 flags` | bit0 = donanım kodlayıcı, bit1 = H.264 etkin (0: JPEG karolar). Diğer bitler 0; değilse ihlal |
+  | 2 | `u16 fps` | son ~1 sn'de gönderilen görüntü karesi (VIDEO_FRAME + TILES) / sn |
+  | 4 | `u32 encodeAvgUs` | kare başına ortalama kodlama süresi (µs; renk dönüşümü + kodlayıcı) |
+  | 8 | `u32 encodeMaxUs` | aralıktaki en uzun kodlama süresi (µs) |
+  | 12 | `u32 sentBps` | gönderilen görüntü verisi (bit/sn) |
+  | 16 | `u32 targetBps` | uyarlanabilir kalitenin hedef bit hızı |
+  | 20 | `u16 skipped` | pencere dolu olduğu için kaçırılan kare fırsatı (kare aralığı başına en fazla 1) |
+  | 22 | `u16 keyframes` | aralıktaki anahtar kare sayısı |
+  | 24 | `u16 window` | uçuştaki kare penceresi (o anki sınır) |
+  | 26 | `u16 inFlightMax` | aralıkta gözlenen en çok onaysız kare |
+  | 28 | `u16 rttMs` | host'un taban gecikmesi (ms); `0xFFFF` = bilinmiyor |
+  | 30 | `u32 avgFrameBytes` | ortalama kare boyutu (bayt) |
+
+  34 bayttan kısa yük ihlaldir; fazlası (gelecek alanlar) yok sayılır (üst sınır 64 KiB). İçerik, ad, ID, dosya veya pano bilgisi **taşımaz**; iç TLS içindedir, relay görmez ve loglamaz. Viewer bu sayıları Ctrl+Shift+D ölçüm panelinde gösterir ve kullanıcı isterse yerel bir CSV'ye (yalnızca sayılar) yazar.
 
 ### 4.2 Dosya aktarımı (v1: yalnızca viewer → host)
 

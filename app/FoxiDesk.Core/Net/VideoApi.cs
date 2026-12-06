@@ -15,6 +15,27 @@ public sealed record VideoStreamConfig(string Codec, int Width, int Height, stri
 /// <summary>Faz 7: VIDEO_FRAME. <see cref="Data"/> Annex-B NAL baytlarıdır (en fazla ~8 MiB).</summary>
 public sealed record VideoFrameUpdate(uint FrameNo, bool Keyframe, byte[] Data);
 
+/// <summary>
+/// S7: VIDEO_STATS (0x19, H→V) — host'un son ~1 sn'lik kodlama/gönderim ölçümleri. Yalnızca sayılar (ekran içeriği yok);
+/// iç TLS içinde gider, relay görmez. Ctrl+Shift+D ölçüm panelinde gösterilir.
+/// </summary>
+/// <param name="HardwareEncoder">Host donanım kodlayıcı kullanıyor.</param>
+/// <param name="Video">H.264 akışı etkin (false: JPEG karolar).</param>
+/// <param name="Fps">Gönderilen kare/sn (video + karo kareleri).</param>
+/// <param name="EncodeAvgUs">Kare başına ortalama kodlama süresi (µs; renk dönüşümü + kodlayıcı).</param>
+/// <param name="EncodeMaxUs">Aralıktaki en uzun kodlama süresi (µs).</param>
+/// <param name="SentBitrateBps">Gönderilen görüntü verisi (bit/sn).</param>
+/// <param name="TargetBitrateBps">Uyarlanabilir kalitenin hedef bit hızı (bit/sn).</param>
+/// <param name="Skipped">Geri basınç yüzünden gönderilemeyen kare fırsatları (pencere dolu).</param>
+/// <param name="Keyframes">Aralıktaki anahtar kare sayısı.</param>
+/// <param name="Window">Uçuştaki kare penceresi (o anki sınır).</param>
+/// <param name="InFlightMax">Aralıkta gözlenen en çok onaysız kare.</param>
+/// <param name="RttMs">Host'un ölçtüğü taban gecikme (ms); bilinmiyorsa -1.</param>
+/// <param name="AvgFrameBytes">Ortalama kare boyutu (bayt).</param>
+public sealed record VideoStats(
+    bool HardwareEncoder, bool Video, int Fps, int EncodeAvgUs, int EncodeMaxUs, int SentBitrateBps, int TargetBitrateBps,
+    int Skipped, int Keyframes, int Window, int InFlightMax, int RttMs, int AvgFrameBytes);
+
 /// <summary>Viewer bağlantı seçenekleri (Faz 7). Varsayılan: yalnızca JPEG karolar (eski davranış).</summary>
 public sealed record ViewerOptions
 {

@@ -78,6 +78,63 @@ internal static class VideoMessages
         throw new ProtocolException(error);
     }
 
+    // ── VIDEO_STATS (S7) ─────────────────────────────────────────────────────
+    private const byte StatsVersion = 1;
+
+    /// <summary>
+    /// <c>u8 sürüm(1), u8 bayrak (bit0 donanım, bit1 video), u16 fps, u32 kodlamaOrt µs, u32 kodlamaEnÇok µs,
+    /// u32 gönderilen bit/sn, u32 hedef bit/sn, u16 atlanan, u16 anahtar, u16 pencere, u16 uçuştaEnÇok, u16 rtt ms
+    /// (0xFFFF = bilinmiyor), u32 ortalama kare bayt</c> — 34 bayt, büyük endian. Değerler alan sınırına kırpılır.
+    /// </summary>
+    public static byte[] EncodeStats(VideoStats v)
+    {
+        var buf = new byte[ProtocolLimits.VideoStatsBytes];
+        var s = buf.AsSpan();
+        s[0] = StatsVersion;
+        s[1] = (byte)((v.HardwareEncoder ? 1 : 0) | (v.Video ? 2 : 0));
+        BinaryPrimitives.WriteUInt16BigEndian(s[2..], U16(v.Fps));
+        BinaryPrimitives.WriteUInt32BigEndian(s[4..], U32(v.EncodeAvgUs));
+        BinaryPrimitives.WriteUInt32BigEndian(s[8..], U32(v.EncodeMaxUs));
+        BinaryPrimitives.WriteUInt32BigEndian(s[12..], U32(v.SentBitrateBps));
+        BinaryPrimitives.WriteUInt32BigEndian(s[16..], U32(v.TargetBitrateBps));
+        BinaryPrimitives.WriteUInt16BigEndian(s[20..], U16(v.Skipped));
+        BinaryPrimitives.WriteUInt16BigEndian(s[22..], U16(v.Keyframes));
+        BinaryPrimitives.WriteUInt16BigEndian(s[24..], U16(v.Window));
+        BinaryPrimitives.WriteUInt16BigEndian(s[26..], U16(v.InFlightMax));
+        BinaryPrimitives.WriteUInt16BigEndian(s[28..], v.RttMs < 0 ? ushort.MaxValue : (ushort)Math.Min(v.RttMs, ushort.MaxValue - 1));
+        BinaryPrimitives.WriteUInt32BigEndian(s[30..], U32(v.AvgFrameBytes));
+        return buf;
+    }
+
+    /// <summary>Bilinmeyen sürüm: null (yok sayılır). Kısa yük veya tanımsız bayrak: ihlal. Fazla baytlar yok sayılır.</summary>
+    public static VideoStats? DecodeStats(ReadOnlySpan<byte> p)
+    {
+        if (p.Length < ProtocolLimits.VideoStatsBytes || p.Length > ProtocolLimits.MaxJsonBytes)
+            throw new ProtocolException("VIDEO_STATS uzunluğu geçersiz.");
+        if (p[0] != StatsVersion)
+            return null;
+        if ((p[1] & ~0x03) != 0)
+            throw new ProtocolException("VIDEO_STATS bayrakları geçersiz.");
+        ushort rtt = BinaryPrimitives.ReadUInt16BigEndian(p[28..]);
+        return new VideoStats(
+            (p[1] & 1) != 0, (p[1] & 2) != 0,
+            BinaryPrimitives.ReadUInt16BigEndian(p[2..]),
+            I32(BinaryPrimitives.ReadUInt32BigEndian(p[4..])),
+            I32(BinaryPrimitives.ReadUInt32BigEndian(p[8..])),
+            I32(BinaryPrimitives.ReadUInt32BigEndian(p[12..])),
+            I32(BinaryPrimitives.ReadUInt32BigEndian(p[16..])),
+            BinaryPrimitives.ReadUInt16BigEndian(p[20..]),
+            BinaryPrimitives.ReadUInt16BigEndian(p[22..]),
+            BinaryPrimitives.ReadUInt16BigEndian(p[24..]),
+            BinaryPrimitives.ReadUInt16BigEndian(p[26..]),
+            rtt == ushort.MaxValue ? -1 : rtt,
+            I32(BinaryPrimitives.ReadUInt32BigEndian(p[30..])));
+    }
+
+    private static ushort U16(int v) => (ushort)Math.Clamp(v, 0, ushort.MaxValue);
+    private static uint U32(int v) => (uint)Math.Max(0, v);
+    private static int I32(uint v) => (int)Math.Min(v, int.MaxValue);
+
     // ── VIDEO_FRAME ──────────────────────────────────────────────────────────
     public static byte[] EncodeFrame(uint frameNo, bool keyframe, ReadOnlySpan<byte> annexB)
     {

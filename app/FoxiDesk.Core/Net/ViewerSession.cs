@@ -90,6 +90,8 @@ public sealed partial class ViewerSession : IAsyncDisposable
     /// geri basınç). Çözücü hata verirse <see cref="RequestKeyframeAsync"/> çağrılmalı.
     /// </summary>
     public event Action<VideoFrameUpdate>? VideoFrameReceived;
+    /// <summary>S7: host'un saniyelik kodlama ölçümleri (VIDEO_STATS; yalnızca sayılar). Okuma iş parçacığından.</summary>
+    public event Action<VideoStats>? VideoStatsReceived;
     /// <summary>Oturum bitti; parametre neden ("user", "rejected", "busy", "timeout", "connection_lost", "protocol", …). Bir kez tetiklenir.</summary>
     public event Action<string>? Closed;
 
@@ -208,6 +210,11 @@ public sealed partial class ViewerSession : IAsyncDisposable
                     var vf = VideoMessages.DecodeFrame(p);
                     CoreLog.Raise(VideoFrameReceived, vf, nameof(VideoFrameReceived));
                     await _conn.SendAsync(MessageType.Ack, Messages.EncodeU32(vf.FrameNo)).ConfigureAwait(false);
+                    break;
+                case MessageType.VideoStats: // S7: yalnızca sayılar (Ctrl+Shift+D paneli)
+                    RequireAccepted();
+                    if (VideoMessages.DecodeStats(p) is { } stats)
+                        CoreLog.Raise(VideoStatsReceived, stats, nameof(VideoStatsReceived));
                     break;
                 case MessageType.Cursor:
                     RequireAccepted();

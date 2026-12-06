@@ -41,6 +41,9 @@ internal sealed partial class HostSession
     private long _blockedSince = -1;
     private DirtyTileMap? _blurry;
     private int _videoFrames, _keyframes, _hybridRefreshes, _videoConfigs;
+    // S7 (P1): VIDEO_STATS — viewer HELLO'da caps.stats dediyse saniyede bir (yalnızca sayılar).
+    private bool _viewerStats;
+    private readonly VideoStatsMeter _meter = new();
 
     // Test/tanılama.
     internal string NegotiatedCodec => _codec;
@@ -139,6 +142,7 @@ internal sealed partial class HostSession
         {
             if (_blockedSince < 0)
                 _blockedSince = now;
+            _meter.OnBlocked(1000 / Math.Max(1, _adaptive.Fps));
             return; // ara kareler atlanır: ACK gelince en yeni ekran kodlanır
         }
         if (now - _lastEncodeAt < 1000 / Math.Max(1, _adaptive.Fps))
@@ -160,9 +164,11 @@ internal sealed partial class HostSession
         }
 
         EncodedVideo? encoded;
+        long encodeStart = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             encoded = encoder.Encode(buffer, differ.Stride, force);
+            _meter.OnEncoded((long)System.Diagnostics.Stopwatch.GetElapsedTime(encodeStart).TotalMicroseconds);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -203,15 +209,17 @@ internal sealed partial class HostSession
         }
 
         uint frameNo;
+        int inFlightNow;
         lock (_ackLock)
         {
             frameNo = ++_lastSent;
-            int inFlight = (int)(_lastSent - _lastAcked);
-            if (inFlight > _maxInFlight)
-                _maxInFlight = inFlight;
+            inFlightNow = (int)(_lastSent - _lastAcked);
+            if (inFlightNow > _maxInFlight)
+                _maxInFlight = inFlightNow;
         }
         var payload = VideoMessages.EncodeFrame(frameNo, encoded.Keyframe, encoded.AnnexB);
         _adaptive.OnSent(frameNo, payload.Length);
+        _meter.OnSent(payload.Length, encoded.Keyframe, inFlightNow);
         SendSync(MessageType.VideoFrame, payload, ct);
         Interlocked.Increment(ref _framesSent);
         Interlocked.Increment(ref _videoFrames);
@@ -256,6 +264,23 @@ internal sealed partial class HostSession
         _blockedSince = -1;
         return true;
     }
+
+    /// <summary>S7 (P1): ölçüm penceresi dolduysa VIDEO_STATS gönderir (yalnızca viewer <c>caps.stats</c> dediyse).</summary>
+    private void MaybeSendStats(CancellationToken ct)
+    {
+        if (!_viewerStats)
+            return;
+        long? baseDelay = _adaptive.BaseDelayMs;
+        var stats = _meter.Take(VideoActive && _encoder?.IsHardware == true, VideoActive, _adaptive.BitrateBps,
+            CurrentWindow(), baseDelay is long b ? (int)Math.Min(b, int.MaxValue) : -1);
+        if (stats is not null)
+            SendSync(MessageType.VideoStats, VideoMessages.EncodeStats(stats), ct);
+    }
+
+    /// <summary>Uçuştaki kare penceresi (en fazla bu kadar onaysız kare).</summary>
+    private int CurrentWindow() => _t.MaxUnackedFrames;
+
+    private void NoteTilesSent(int bytes, int inFlight) => _meter.OnSent(bytes, keyframe: false, inFlight);
 
     private void FallBackToJpeg(DirtyTileMap dirty, int w, int h)
     {

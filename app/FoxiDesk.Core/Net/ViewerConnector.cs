@@ -198,7 +198,7 @@ public static class ViewerConnector
             var codecs = VideoMessages.AdvertisedCodecs(options.Codecs);
             await conn.SendAsync(MessageType.Hello,
                 Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(localName), ProtocolLimits.RoleViewer, codecs)
-                    with { Unattended = options.UnattendedPassword is not null, Chat = true, Annotate = true }), ct)
+                    with { Unattended = options.UnattendedPassword is not null, Chat = true, Annotate = true, Stats = true }), ct)
                 .ConfigureAwait(false);
             var f = await conn.ReadWithTimeoutAsync(timings.HelloTimeout, ct).ConfigureAwait(false);
             if (f.Type != MessageType.Hello)

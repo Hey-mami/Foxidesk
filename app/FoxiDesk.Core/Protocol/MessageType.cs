@@ -17,6 +17,8 @@ internal enum MessageType : byte
     VideoFrame = 0x17,
     /// <summary>Faz 7: V→H boş — çözücü hatası/yenileme: host bir sonraki kareyi anahtar kare kodlar.</summary>
     KeyframeReq = 0x18,
+    /// <summary>S7: H→V ikili — saniyede bir kodlama/gönderim ölçümleri (yalnızca sayılar; docs/protocol.md §4.3).</summary>
+    VideoStats = 0x19,
     InputKey = 0x20,
     InputMouse = 0x21,
     InputText = 0x22,
@@ -120,6 +122,8 @@ internal static class ProtocolLimits
     public const int MaxVideoDimension = 16384;
     /// <summary>VIDEO_FRAME başlığı: u32 frameNo + u8 flags + u32 len.</summary>
     public const int VideoFrameHeaderBytes = 9;
+    /// <summary>S7: VIDEO_STATS (sürüm 1) en küçük yük uzunluğu; fazlası (ileri sürüm alanları) yok sayılır.</summary>
+    public const int VideoStatsBytes = 34;
     /// <summary>VIDEO_FRAME NAL verisinin üst sınırı (8 MiB çerçeve sınırı içinde).</summary>
     public const int MaxVideoFrameBytes = MaxPayload - VideoFrameHeaderBytes;
     /// <summary>VIDEO_CONFIG bit hızı üst sınırı (bilgi amaçlı alan; saçma değerler reddedilir).</summary>

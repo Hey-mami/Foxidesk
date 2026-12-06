@@ -60,6 +60,8 @@ internal sealed class RemoteSurface : Border
     public event Action<MouseInput>? MouseInputEvent;
     public event Action? ReleaseAllRequested;
     public event Action? FullscreenToggleRequested;
+    /// <summary>S7: Ctrl+Shift+D (kontrol modunda uzağa gitmez).</summary>
+    public event Action? StatsToggleRequested;
     /// <summary>UI iş parçacığında, bir TILES güncellemesi uygulanınca.</summary>
     public event Action? FrameApplied;
     /// <summary>UI iş parçacığında, ilk görüntü geldiğinde veya ekran boyutu değiştiğinde.</summary>
@@ -105,6 +107,7 @@ internal sealed class RemoteSurface : Border
         _keys.Key += (scan, up, ext) => KeyInput?.Invoke(scan, up, ext);
         _keys.Text += t => RemoteTextInput?.Invoke(t);
         _keys.FullscreenToggle += () => FullscreenToggleRequested?.Invoke();
+        _keys.StatsToggle += () => StatsToggleRequested?.Invoke();
     }
 
     /// <summary>Görüntü var mı (ilk karo geldi mi)?</summary>

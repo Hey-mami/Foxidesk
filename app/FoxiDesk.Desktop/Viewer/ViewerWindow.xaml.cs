@@ -65,6 +65,7 @@ public partial class ViewerWindow : Window, IViewerView
         Surface.MouseInputEvent += _vm.SendMouse;
         Surface.ReleaseAllRequested += _vm.SendReleaseAll;
         Surface.FullscreenToggleRequested += ToggleFullscreen;
+        Surface.StatsToggleRequested += _vm.ToggleMetrics; // S7
         Surface.FrameApplied += _vm.OnFrameApplied;
         Surface.Mode = _vm.KeyboardMode;
 
@@ -351,6 +352,12 @@ public partial class ViewerWindow : Window, IViewerView
             ToggleFullscreen();
             e.Handled = true;
         }
+        // S7: Ctrl+Shift+D ölçüm paneli (kontrol modunda uzak yüzeyin filtresi yakalar ve uzağa göndermez).
+        if (e.Key == Key.D && !e.Handled && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && _vm.IsConnected)
+        {
+            _vm.ToggleMetrics();
+            e.Handled = true;
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -566,7 +573,8 @@ public partial class ViewerWindow : Window, IViewerView
         };
         var s = state.Trim().ToLowerInvariant();
         w._vm.ApplySample(s == "fullscreen" ? "connected" : s);
-        if (s is "connected" or "viewonly" or "filedrop" or "filexfer" or "fullscreen" or "chat" or "annotate")
+        if (s == "metrics") w._vm.ApplyMetricsSample(); // S7
+        if (s is "connected" or "viewonly" or "filedrop" or "filexfer" or "fullscreen" or "chat" or "annotate" or "metrics")
         {
             w.Surface.ShowStaticImage(SampleImages.CreateDesktop());
             w.Surface.InputEnabled = s != "viewonly";

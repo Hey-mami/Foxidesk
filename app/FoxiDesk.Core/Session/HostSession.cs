@@ -133,6 +133,7 @@ internal sealed partial class HostSession
             _codec = VideoMessages.Negotiate(hello.Codecs, _hostCodecs) ?? ProtocolLimits.CodecJpegTiles;
             _viewerUnattended = hello.Unattended;
             SetViewerCaps(hello); // S5-1
+            _viewerStats = hello.Stats; // S7: VIDEO_STATS
             Audit(_viewerUnattended ? "unattended_request" : "request");
 
             reader = ReadLoopAsync();
@@ -502,6 +503,7 @@ internal sealed partial class HostSession
             case MessageType.Cursor:
             case MessageType.VideoConfig:
             case MessageType.VideoFrame:
+            case MessageType.VideoStats:
             case MessageType.FileAccept:
             case MessageType.FileResult:
             case MessageType.FileAck:
@@ -607,6 +609,7 @@ internal sealed partial class HostSession
                     else if (!dirty.IsEmpty && differ.Buffer is not null && CanSendFrame())
                         SendTiles(differ, dirty, _adaptive.JpegQuality, ProtocolLimits.MaxPayload, ct);
                     wait = NextCaptureTimeout(dirty);
+                    MaybeSendStats(ct); // S7 (HostSession.Video.cs)
                 }
                 _outbox = null;
                 foreach (var (type, payload) in outbox)
@@ -641,7 +644,7 @@ internal sealed partial class HostSession
     private bool CanSendFrame()
     {
         lock (_ackLock)
-            return _lastSent - _lastAcked < (uint)_t.MaxUnackedFrames;
+            return _lastSent - _lastAcked < (uint)CurrentWindow();
     }
 
     /// <param name="quality">JPEG kalitesi (uyarlanabilir; hibrit yenilemede yüksek).</param>
@@ -676,15 +679,17 @@ internal sealed partial class HostSession
             return;
 
         uint frameNo;
+        int inFlight;
         lock (_ackLock)
         {
             frameNo = ++_lastSent;
-            int inFlight = (int)(_lastSent - _lastAcked);
+            inFlight = (int)(_lastSent - _lastAcked);
             if (inFlight > _maxInFlight)
                 _maxInFlight = inFlight;
         }
         var payload = Messages.EncodeTiles(frameNo, differ.Width, differ.Height, tiles);
         _adaptive.OnSent(frameNo, payload.Length);
+        NoteTilesSent(payload.Length, inFlight); // S7 ölçüm
         SendSync(MessageType.Tiles, payload, ct);
         Interlocked.Increment(ref _framesSent);
     }

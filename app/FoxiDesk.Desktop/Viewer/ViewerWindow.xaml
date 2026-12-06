@@ -491,6 +491,46 @@
       <v:RemoteSurface x:Name="Surface"/>
       <v:AnnotationPalette x:Name="AnnotatePalette" Visibility="{Binding AnnotateMode, Converter={StaticResource Viewer.BoolVis}}"/>
 
+      <!-- S7: ölçüm paneli (Ctrl+Shift+D). Yalnızca sayılar. -->
+      <Border x:Name="MetricsPanel" Visibility="{Binding ShowMetrics, Converter={StaticResource Viewer.BoolVis}}"
+              Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+              CornerRadius="10" Padding="14,8,8,12" Margin="12" Width="380"
+              HorizontalAlignment="Left" VerticalAlignment="Top" Grid.IsSharedSizeScope="True">
+        <StackPanel>
+          <DockPanel Margin="0,0,0,6">
+            <Button x:Name="MetricsCloseButton" DockPanel.Dock="Right" Style="{StaticResource Viewer.Button.Icon}"
+                    ToolTip="{x:Static v:ViewerViewModel.MetricsTip}" Command="{Binding ToggleMetricsCommand}"
+                    AutomationProperties.Name="Ölçüm panelini kapat">
+              <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.Close}" Width="12" Height="12"/>
+            </Button>
+            <TextBlock x:Name="MetricsTitle" Text="Ölçümler" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </DockPanel>
+          <ItemsControl x:Name="MetricsList" ItemsSource="{Binding MetricRows}" Focusable="False" Margin="0,0,6,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid Margin="0,2">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="MetricLabel"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource Brush.Text2}"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <DockPanel Margin="0,10,6,0">
+            <Button x:Name="MetricsCsvButton" DockPanel.Dock="Right" Style="{StaticResource Viewer.Button.Secondary}" Margin="8,0,0,0"
+                    Content="{Binding MetricsCsvButton}" Command="{Binding ToggleCsvCommand}"/>
+            <TextBlock Text="{Binding MetricsCsvText}" FontSize="12" Foreground="{DynamicResource Brush.Text2}" TextWrapping="Wrap"
+                       VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="Yalnızca sayılar kaydedilir; ekran içeriği kaydedilmez." FontSize="12" Foreground="{DynamicResource Brush.Text2}"
+                     Margin="0,6,6,0" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+
       <!-- Görüntü bekleniyor -->
       <Border Style="{StaticResource Viewer.Card}" Padding="18,12" IsHitTestVisible="False"
               Visibility="{Binding ShowWaitingImage, Converter={StaticResource Viewer.BoolVis}}">

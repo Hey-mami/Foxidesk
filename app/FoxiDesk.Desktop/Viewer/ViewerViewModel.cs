@@ -622,7 +622,10 @@ public sealed partial class ViewerViewModel : ObservableObject
             // Ağ iş parçacığı: çöz + UI'da uygula (beklenir). Eski deneme/biten oturum karoları atılır.
             if (a == _current && !a.Ended)
             {
+                long t0 = Stopwatch.GetTimestamp();
+                Metrics.OnArrived(u.Tiles.Sum(t => t.Jpeg.Length));
                 _view?.ApplyTiles(u);
+                Metrics.OnRendered(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
                 video.MarkSharp(u); // hibrit: video üzerindeki net karolar
             }
         };
@@ -636,9 +639,17 @@ public sealed partial class ViewerViewModel : ObservableObject
         {
             // Ağ iş parçacığı: çöz (UI değil) + değişen bölgeleri UI'da uygula (beklenir: ACK = geri basınç).
             if (a != _current || a.Ended) return;
+            Metrics.OnArrived(f.Data.Length);
+            long t0 = Stopwatch.GetTimestamp();
             var r = video.Decode(f);
             if (r.NeedKeyframe) a.Outbox.Writer.TryWrite(x => x.RequestKeyframeAsync());
-            if (r.Frame is { } frame) _view?.ApplyVideo(frame, r.Rects);
+            if (r.Frame is { } frame)
+            {
+                Metrics.OnDecoded(0, Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+                long t1 = Stopwatch.GetTimestamp();
+                _view?.ApplyVideo(frame, r.Rects);
+                Metrics.OnRendered(Stopwatch.GetElapsedTime(t1).TotalMilliseconds);
+            }
         };
         s.CursorReceived += c => Post(a, () => { if (!a.Ended) _view?.SetRemoteCursor(c); });
         s.ClipboardReceived += OnRemoteClipboard;
@@ -646,6 +657,7 @@ public sealed partial class ViewerViewModel : ObservableObject
         AttachCollab(a, s); // S5-1
         AttachFiles(a, s); // S5-2
         AttachTools(a, s); // S5-3
+        AttachMetrics(s); // S7
 
         SecurityCode = s.SecurityCode;
         CardTitle = "Karşı tarafın onayı bekleniyor";
@@ -745,6 +757,7 @@ public sealed partial class ViewerViewModel : ObservableObject
             "Şifreleme: Uçtan uca (TLS 1.3)\n" +
             $"İzinler: {PermissionsText}";
         UpdateToolStats(fps); // S5-3
+        UpdateMetrics(); // S7: Ctrl+Shift+D paneli / CSV
     }
 
     /// <summary>Karşı tarafın adı; ad yoksa (boş/"?") hedef ID.</summary>
