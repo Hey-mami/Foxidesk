@@ -70,6 +70,17 @@ internal static class DomainAuthMessages
         && HostNames.IsValidDnsName(spn.AsSpan(SpnPrefix.Length));
 }
 
+/// <summary>S6-3: güvenlik paketi adları ve SPN biçimi (platform katmanı için genel).</summary>
+public static class DomainAuthPackages
+{
+    public const string Kerberos = DomainAuthMessages.Kerberos;
+    public const string Negotiate = DomainAuthMessages.Negotiate;
+    public const string Ntlm = DomainAuthMessages.Ntlm;
+    public const string SpnPrefix = DomainAuthMessages.SpnPrefix;
+
+    public static bool IsValidSpn(string? spn) => DomainAuthMessages.IsValidSpn(spn);
+}
+
 /// <summary>
 /// S6-3/S6-4: bilgisayar adı doğrulaması (ağdan gelen ad düşmandır). Yalnızca ASCII harf, rakam, tire; etiket 1–63,
 /// tireyle başlamaz/bitmez; ad en fazla 253 karakter, sonda nokta yok. Tamamı rakam ve noktadan oluşan ad (IP veya ID gibi

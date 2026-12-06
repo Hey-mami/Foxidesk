@@ -73,6 +73,9 @@ public static class CoreDiagnostics
 {
     public static event Action<string>? Warning;
 
+    /// <summary>S6-3/S6-4: platform katmanının (FoxiDesk.Windows) uyarıları aynı kanaldan gitsin (içerik/sır yazılmaz).</summary>
+    public static void Warn(string what, Exception? ex = null) => CoreLog.Warn(what, ex);
+
     internal static void RaiseWarning(string line)
     {
         try { Warning?.Invoke(line); }
