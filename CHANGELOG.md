@@ -8,6 +8,8 @@
   geçmeden yayınlanmaz. Betik: `.github/scripts/duman-iki-ornek.ps1`.
 
 ### Düzeltildi (duman testinin bulduğu)
+- Yerel ağda ID ile bağlanırken host henüz duyurulmadıysa (uygulama yeni açıldı) hemen "ID ağda bulunamadı" deniyordu:
+  artık ağa sorgu gönderilir ve en çok 3 sn beklenir.
 - Onay penceresinde "Kabul et" 1,5 sn sonra etkinleşiyor ama fare/klavye girdisi olmadıkça pasif görünmeye devam ediyordu.
 - Profili yarım kurulmuş (hiç etkileşimli oturum açmamış) bir Windows hesabında AppData yolu boş gelince program
   "cihaz kimliği oluşturulamadı" ile açılmıyordu: artık ortam değişkenine düşer, göreli yol hiç kullanılmaz.

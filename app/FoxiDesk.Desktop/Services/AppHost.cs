@@ -896,7 +896,8 @@ public sealed partial class AppHost : IMainActions, IDisposable
             var dev = devices.FirstOrDefault(d => d.Id == id);
             if (dev == null)
             {
-                _vm.TargetError = $"Bu ID ağda bulunamadı. Diğer bilgisayarda {UiText.Product}'in açık olduğundan emin olun ya da IP adresini yazın (ör. 192.168.1.20).";
+                // Uygulama yeni açıldıysa duyuru henüz gelmemiş olabilir: ağa sorgu gönder, kısa bir süre bekle.
+                _ = ConnectLanWhenSeenAsync(id, auth);
                 return;
             }
             StartLanViewer(dev.Endpoint, id, UiText.FormatId(id), auth);
@@ -916,6 +917,36 @@ public sealed partial class AppHost : IMainActions, IDisposable
         var known = devices.FirstOrDefault(d => d.Endpoint.Address.Equals(ep.Address) && (!portGiven || d.Endpoint.Port == ep.Port));
         if (known != null && !portGiven) ep = known.Endpoint;
         StartLanViewer(ep, known?.Id, ep.ToString(), auth);
+    }
+
+    /// <summary>
+    /// ID duyurularda yoksa: yerel ağa sorgu gönderir ve en çok 3 sn cevap bekler (yeni açılan uygulama ilk duyuruyu
+    /// henüz almamış olabilir). Bulunursa bağlanır, yoksa açıklayıcı hata. UI iş parçacığında çalışır.
+    /// </summary>
+    private async Task ConnectLanWhenSeenAsync(string id, UnattendedAuth auth)
+    {
+        try
+        {
+            var discovery = Discovery;
+            discovery?.Refresh();
+            LanDevice? dev = null;
+            for (int i = 0; i < 12 && dev == null; i++)
+            {
+                await Task.Delay(250);
+                dev = (Discovery?.Devices ?? []).FirstOrDefault(d => d.Id == id);
+            }
+            if (dev == null)
+            {
+                _vm.TargetError = $"Bu ID ağda bulunamadı. Diğer bilgisayarda {UiText.Product}'in açık olduğundan emin olun ya da IP adresini yazın (ör. 192.168.1.20).";
+                return;
+            }
+            StartLanViewer(dev.Endpoint, id, UiText.FormatId(id), auth);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Yerel ağda ID aranırken hata", ex);
+            _vm.TargetError = "Bağlantı başlatılamadı. Ayrıntı için app.log dosyasına bakın.";
+        }
     }
 
     /// <summary>S6-4: ada göre bağlan (duyurulan ad → ID doğrulanır; yoksa DNS → anahtar TLS'te doğrulanır, ID gösterilir).</summary>
