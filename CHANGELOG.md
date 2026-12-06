@@ -1,6 +1,19 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Eklendi (S6-1: MSI paketi, S6-2: Grup İlkesi)
+- **MSI** (`deploy/msi`, WiX 5.0.2 — ADR-008): makine başına sessiz kurulum (`msiexec /i … /qn`), Program Files'a uygulama +
+  servis (LocalSystem, otomatik; **katılımsız erişim kapalı**), Başlat menüsü kısayolu, güvenlik duvarı kuralları (TCP 45000–45009,
+  UDP 45100; yalnızca etki alanı/özel profil, yalnızca FoxiDesk programları), MajorUpgrade, temiz kaldırma. İmzasız.
+  CI `msi` işi derler, koşucuda kur/yükselt/kaldır duman testi yapar ve `FoxiDesk-msi-x64` artifact'ini yükler.
+- **Grup İlkesi** (`deploy/gpo`: ADMX + tr-TR/en-US ADML): `HKLM\Software\Policies\FoxiDesk` altındaki ilkeler kullanıcı
+  ayarından üstündür — gelen bağlantıları kapat, katılımsız erişim, Dosya gönderebilir / Dosya alabilir, en fazla bağlantı (1–4),
+  sohbet, çizim, oturum araçları, uzaktan yeniden başlatma, bilgisayar adı yayını (varsayılan kapalı, S6-4 kullanacak).
+  Yaptırım host tarafında (`HostAgent.Policy`, her bağlantıda yeniden okunur); arayüz kilitli gösterir ("Bu ayar kurumunuz
+  tarafından yönetiliyor"), Ayarlar › Güvenlik'te "Kurum ilkeleri" kartı, ana ekranda "Gelen bağlantılar kapalı" durumu.
+- Core: `FoxiDesk.Core.Policy` (`IPolicySource`, `PolicyNames`, `HostPolicy`, `MemoryPolicySource`), `HostAgent.Policy`,
+  `ConsentRequest.OfferFileTransfer`. Windows: `RegistryPolicySource`, `HostPolicyReader`. Belge: `docs/kurumsal-dagitim.md`.
+
 ### Eklendi (oturum açma bilgisi yazma)
 - Viewer → Oturum araçları → **Kullanıcı adı ve şifre yaz…**: uzak bilgisayarın oturum açma / etki alanı (domain) ekranına
   kullanıcı adı + Tab + şifre (+ isteğe bağlı Enter) klavyeden yazılmış gibi gönderilir (INPUT_TEXT, iç TLS). Aynı pencerede

@@ -452,3 +452,37 @@ public sealed class SessionHistoryStore
 }
 public sealed class SessionHistoryRecorder { Use(string feature); SessionRecord? Finish(DateTimeOffset end, string reason); } // bir kez yazar
 ```
+
+## S6-2: merkezi ilke (Grup İlkesi)
+
+```csharp
+// FoxiDesk.Core.Policy
+public interface IPolicySource { int? GetInt(string name); string? GetString(string name); } // null = yapılandırılmamış
+public static class PolicyNames { DisableIncoming, AllowUnattended, AllowFileTransfer, AllowFileRead, MaxViewers, AllowChat,
+    AllowAnnotation, AllowSessionTools, AllowRemoteRestart, AllowLanNameBroadcast; string RegistrySubKey /* Software\Policies\<Ürün> */ }
+public sealed record HostPolicy {
+    static HostPolicy None; static HostPolicy Read(IPolicySource?);      // okuma hatası → o değer yok sayılır
+    bool? DisableIncoming, AllowUnattended, AllowFileTransfer, AllowFileRead, AllowChat, AllowAnnotation,
+          AllowSessionTools, AllowRemoteRestart, AllowLanNameBroadcast; int? MaxViewers /* 1–4 */;
+    bool IsManaged, IncomingAllowed, UnattendedAllowed, FileTransferAllowed, FileReadAllowed, ChatAllowed, AnnotationAllowed,
+         SessionToolsAllowed, RemoteRestartAllowed /* araçlar kapalıysa false */, LanNameBroadcastAllowed /* varsayılan false */;
+    int EffectiveMaxViewers(int userChoice);  // arayüz: ilke > kullanıcı
+    int CapSessions(int agentMax);            // ajan: ilke tavandır
+    Permissions Restrict(Permissions p);      // yalnızca kısıtlar
+    IReadOnlyList<string> Describe();         // Türkçe satırlar (Ayarlar › Kurum ilkeleri)
+}
+public sealed class MemoryPolicySource : IPolicySource;   // testler / ekran görüntüsü
+
+// HostAgent
+public Func<HostPolicy> Policy { get; set; }   // her gelen bağlantıda çağrılır; varsayılan HostPolicy.None
+// Yaptırım: DisableIncoming → onay sorulmadan "rejected" (denetim: reject/policy); MaxViewers tavan; ilke yasaklıyorsa
+// Unattended/Chat/Annotation/Tools oturuma verilmez; dosya izinleri Restrict ile kısılır, SetFileReadAllowed(true) reddedilir;
+// yeniden başlatma "no_permission" (kullanıcıya sorulmaz).
+
+// ConsentRequest (sözleşme eki, varsayılanlı)
+bool OfferFileTransfer = true   // false: onay panelinde "Dosya gönderebilir" gizli
+
+// FoxiDesk.Windows.Policy
+public sealed class RegistryPolicySource : IPolicySource   // HKLM (64 bit) + PolicyNames.RegistrySubKey; REG_DWORD / REG_SZ
+public static class HostPolicyReader { static HostPolicy Current(); }
+```
