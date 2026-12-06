@@ -184,6 +184,10 @@ jobs:
       - name: H.264 ölçümleri (Media Foundation)
         if: always() && steps.build.outcome == 'success'
         run: dotnet test app/FoxiDesk.Windows.Tests -c Release --no-build --filter "FullyQualifiedName~MediaFoundationVideoTests" --logger "console;verbosity=detailed"
+      # S7 (P6): viewer boru hattı bellek ölçümü (PERF viewer: Gen2 GC, kare başına ayırma) günlükte görünsün.
+      - name: Viewer boru hattı ölçümü
+        if: always() && steps.build.outcome == 'success'
+        run: dotnet test app/FoxiDesk.Desktop.Tests -c Release --no-build --filter "FullyQualifiedName~ViewerPipelinePerfTests" --logger "console;verbosity=detailed"
       # S3-5: WPF arayüzünün her ekranı/durumu, ağsız örnek verilerle (açık+koyu, İndigo varsayılan + Mavi + Turuncu).
       - name: Arayüz ekran görüntüleri (WPF --screenshots)
         # Kararsız bir test işi düşürse bile derleme başarılıysa görüntüler + düzen raporu yine üretilsin (iş yine kırmızı kalır).

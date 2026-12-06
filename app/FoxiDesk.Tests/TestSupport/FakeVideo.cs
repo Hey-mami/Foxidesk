@@ -11,6 +11,7 @@ namespace FoxiDesk.Tests.TestSupport;
 internal sealed class FakeVideoEncoder(VideoEncoderSettings s, FakeVideoFactory owner) : IVideoEncoder
 {
     private uint _seq;
+    private byte[]? _frame;
     public string Codec => VideoCodecs.H264;
     public bool IsHardware => owner.Hardware;
     public string Profile => "main";
@@ -28,19 +29,64 @@ internal sealed class FakeVideoEncoder(VideoEncoderSettings s, FakeVideoFactory 
 
     public EncodedVideo? Encode(ReadOnlySpan<byte> bgra, int stride, bool forceKeyframe)
     {
+        Stage(bgra, stride, null);
+        return EncodeStaged(forceKeyframe);
+    }
+
+    /// <summary>
+    /// S7 (P7): kendi kopyasına yalnızca verilen bölgeleri yazar, sonra kopyayı kaynakla karşılaştırır: host değişen
+    /// bölgelerin hepsini vermediyse <see cref="FakeVideoFactory.StageMismatches"/> artar.
+    /// </summary>
+    public void Stage(ReadOnlySpan<byte> bgra, int stride, IReadOnlyList<PixelRect>? dirty)
+    {
+        int rowBytes = Width * 4;
+        if (_frame is null || dirty is null)
+        {
+            _frame ??= new byte[rowBytes * Height];
+            for (int y = 0; y < Height; y++)
+                bgra.Slice(y * stride, rowBytes).CopyTo(_frame.AsSpan(y * rowBytes));
+            Interlocked.Add(ref owner.StagedPixels, (long)Width * Height);
+        }
+        else
+        {
+            foreach (var r in dirty)
+            {
+                for (int y = r.Y; y < r.Y + r.Height; y++)
+                    bgra.Slice(y * stride + r.X * 4, r.Width * 4).CopyTo(_frame.AsSpan(y * rowBytes + r.X * 4));
+                Interlocked.Add(ref owner.StagedPixels, (long)r.Width * r.Height);
+            }
+            for (int y = 0; y < Height; y++)
+            {
+                if (!bgra.Slice(y * stride, rowBytes).SequenceEqual(_frame.AsSpan(y * rowBytes, rowBytes)))
+                {
+                    Interlocked.Increment(ref owner.StageMismatches);
+                    break;
+                }
+            }
+        }
+        Interlocked.Increment(ref owner.StageCount);
+    }
+
+    public EncodedVideo? EncodeStaged(bool forceKeyframe)
+    {
+        if (_frame is null)
+            throw new VideoCodecException("hazırlanmış kare yok");
         if (owner.ThrowOnEncodeAfter is int n && _seq >= n)
             throw new VideoCodecException("sahte kodlayıcı bozuldu");
+        if (owner.EncodeDelay > TimeSpan.Zero)
+            Thread.Sleep(owner.EncodeDelay); // yavaş kodlayıcı (ekran kilidi dışında olmalı)
         bool key = forceKeyframe || _seq == 0;
         uint seq = ++_seq;
         uint hash = 2166136261;
-        for (int i = 0; i < bgra.Length; i += 97)
-            hash = (hash ^ bgra[i]) * 16777619;
+        for (int i = 0; i < _frame.Length; i += 97)
+            hash = (hash ^ _frame[i]) * 16777619;
         var data = new byte[17 + owner.Padding];
         data[3] = 1;
         data[4] = key ? (byte)0x65 : (byte)0x41;
         BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(5), seq);
         BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(9), seq - 1);
         BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(13), hash);
+        owner.EncodedAt[seq] = System.Diagnostics.Stopwatch.GetTimestamp();
         Encoded.Enqueue(key);
         Interlocked.Increment(ref owner.EncodeCount);
         return new EncodedVideo(data, key);
@@ -64,7 +110,14 @@ internal sealed class FakeVideoFactory : IVideoEncoderFactory
     public ConcurrentQueue<VideoEncoderSettings> Created { get; } = new();
     public ConcurrentQueue<int> BitrateChanges { get; } = new();
     public FakeVideoEncoder? Last { get; private set; }
+    /// <summary>Kodlama süresi benzetimi (EncodeStaged içinde).</summary>
+    public TimeSpan EncodeDelay { get; set; }
+    /// <summary>Sıra no → kodlandığı an (Stopwatch zaman damgası); gecikme ölçümü için.</summary>
+    public ConcurrentDictionary<uint, long> EncodedAt { get; } = new();
     public int EncodeCount;
+    public int StageCount;
+    public int StageMismatches;
+    public long StagedPixels;
     public int Disposed;
 
     public IVideoEncoder Create(string codec, VideoEncoderSettings settings)

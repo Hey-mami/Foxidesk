@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using FoxiDesk.Core.Platform;
 
 namespace FoxiDesk.Core.Screen;
 
@@ -67,6 +68,69 @@ public static class Nv12Converter
                 int g = r0[x0 + 1] + r0[x1 + 1] + r1[x0 + 1] + r1[x1 + 1];
                 int r = r0[x0 + 2] + r0[x1 + 2] + r1[x0 + 2] + r1[x1 + 2];
                 // Toplamlar 4 pikselin: ×256'lık katsayı ile /1024 (yuvarlamalı).
+                dst[cx * 2] = Clamp(((UR * r + UG * g + UB * b + 512) >> 10) + 128);
+                dst[cx * 2 + 1] = Clamp(((VR * r + VG * g + VB * b + 512) >> 10) + 128);
+            }
+        }
+    }
+
+    /// <summary>
+    /// S7 (P7): artımlı dönüşüm. Kalıcı bir NV12 tamponunda yalnızca <paramref name="region"/>'ın kapsadığı pikselleri
+    /// (renk 2×2 blokları için çift sınırlara genişletilerek) yeniden hesaplar. Bölge sağ/alt kenara değiyorsa hizalama
+    /// dolgusu (tekrarlanan kenar pikselleri) da güncellenir. Tampon önceki karede <see cref="FromBgra"/> ile (veya bu
+    /// yöntemle) doldurulmuşsa ve değişen tüm bölgeler verilirse sonuç, yeni karenin tam dönüşümüyle bayt bayt aynıdır.
+    /// Ekran dışına taşan bölge kırpılır; boş bölge hiçbir şey yapmaz.
+    /// </summary>
+    public static void FromBgraRegion(ReadOnlySpan<byte> bgra, int stride, int width, int height,
+                                      Span<byte> nv12, int pitch, int outWidth, int outHeight, PixelRect region)
+    {
+        Check(width, height, outWidth, outHeight, pitch);
+        if (stride < width * 4 || bgra.Length < (long)stride * (height - 1) + width * 4)
+            throw new ArgumentException("BGRA tamponu küçük.", nameof(bgra));
+        if (nv12.Length < BufferSize(pitch, outHeight))
+            throw new ArgumentException("NV12 tamponu küçük.", nameof(nv12));
+
+        int rx0 = Math.Max(0, region.X), ry0 = Math.Max(0, region.Y);
+        int rx1 = (int)Math.Min(width, (long)region.X + region.Width);
+        int ry1 = (int)Math.Min(height, (long)region.Y + region.Height);
+        if (rx1 <= rx0 || ry1 <= ry0)
+            return;
+        // Çift sınırlara genişlet; kenara değiyorsa dolguyu da kapsa.
+        int x0 = rx0 & ~1, y0 = ry0 & ~1;
+        int x1 = rx1 >= width ? outWidth : Math.Min(outWidth, (rx1 + 1) & ~1);
+        int y1 = ry1 >= height ? outHeight : Math.Min(outHeight, (ry1 + 1) & ~1);
+
+        var yPlane = nv12[..(pitch * outHeight)];
+        var uvPlane = nv12[(pitch * outHeight)..];
+        int lumaEnd = Math.Min(x1, width);
+
+        for (int y = y0; y < y1; y++)
+        {
+            var dst = yPlane.Slice(y * pitch + x0, x1 - x0);
+            if (y >= height)
+            {
+                // Alt dolgu: son görüntü satırının (bu çağrıda zaten güncellendi) kopyası.
+                yPlane.Slice((height - 1) * pitch + x0, x1 - x0).CopyTo(dst);
+                continue;
+            }
+            if (lumaEnd > x0)
+                LumaRow(bgra.Slice(y * stride + x0 * 4, (lumaEnd - x0) * 4), dst[..(lumaEnd - x0)]);
+            if (x1 > width)
+                dst[(width - x0)..].Fill(yPlane[y * pitch + width - 1]);
+        }
+
+        for (int cy = y0 / 2; cy < y1 / 2; cy++)
+        {
+            int sy0 = Math.Min(cy * 2, height - 1), sy1 = Math.Min(cy * 2 + 1, height - 1);
+            var r0 = bgra.Slice(sy0 * stride, width * 4);
+            var r1 = bgra.Slice(sy1 * stride, width * 4);
+            var dst = uvPlane.Slice(cy * pitch, outWidth);
+            for (int cx = x0 / 2; cx < x1 / 2; cx++)
+            {
+                int a = Math.Min(cx * 2, width - 1) * 4, c = Math.Min(cx * 2 + 1, width - 1) * 4;
+                int b = r0[a] + r0[c] + r1[a] + r1[c];
+                int g = r0[a + 1] + r0[c + 1] + r1[a + 1] + r1[c + 1];
+                int r = r0[a + 2] + r0[c + 2] + r1[a + 2] + r1[c + 2];
                 dst[cx * 2] = Clamp(((UR * r + UG * g + UB * b + 512) >> 10) + 128);
                 dst[cx * 2 + 1] = Clamp(((VR * r + VG * g + VB * b + 512) >> 10) + 128);
             }

@@ -294,6 +294,7 @@ public static class ViewerConnector
                         DomainAuth = options.DomainAuth is not null, // S6-3
                         Chat = true,
                         Annotate = true,
+                        Stats = true, // S7
                     }), ct)
                 .ConfigureAwait(false);
             var f = await conn.ReadWithTimeoutAsync(timings.HelloTimeout, ct).ConfigureAwait(false);

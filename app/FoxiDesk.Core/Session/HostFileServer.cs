@@ -30,6 +30,7 @@ internal sealed class HostFileServer
     private readonly Lock _lock = new();
     private Outgoing? _dl;
     private Task? _dlTask, _listTask;
+    private bool _listing; // _lock altında: listeleme yanıtı henüz hazırlanıyor
     private uint _lastGetId;
     private bool _anyGet;
     private int _browsed;
@@ -143,10 +144,10 @@ internal sealed class HostFileServer
         {
             lock (_lock)
             {
-                if (_listTask is { IsCompleted: false })
+                if (_listing && _listTask is { IsCompleted: false })
                     reject = RemoteFileReasons.Busy;
                 else
-                    _listTask = Task.Run(() => ListAsync(r.Req, r.Path), CancellationToken.None);
+                    (_listing, _listTask) = (true, Task.Run(() => ListAsync(r.Req, r.Path), CancellationToken.None));
             }
         }
         if (reject is not null)
@@ -177,6 +178,8 @@ internal sealed class HostFileServer
         // Uzun bir listeleme bittiğinde izin kapanmış olabilir: sonucu gönderme.
         if (!_allowed())
             msg = new FsListMessage(req, false, path, [], false, RemoteFileReasons.NoPermission);
+        // Yanıttan ÖNCE: viewer yanıtı alır almaz sonraki isteği gönderebilir; görev henüz bitmedi diye "busy" dönülmesin.
+        lock (_lock) _listing = false;
         await SendSafeAsync(MessageType.FsList, FsMessages.EncodeList(msg)).ConfigureAwait(false);
     }
 

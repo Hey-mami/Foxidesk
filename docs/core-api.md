@@ -143,10 +143,13 @@ public static class RelayErrorCodes
 //   VideoCodecs.H264 = "h264", VideoCodecs.JpegTiles = "jpeg-tiles"
 //   IHostPlatform.Video : IVideoEncoderFactory?   (varsayılan arayüz üyesi → null = yalnızca JPEG)
 //   IVideoEncoderFactory { Codecs; IVideoEncoder Create(codec, VideoEncoderSettings) }   — VideoCodecException
-//   IVideoEncoder { Codec, IsHardware, Profile, Width, Height, BitrateBps; SetBitrate(int); EncodedVideo? Encode(bgra, stride, forceKeyframe) }
+//   IVideoEncoder { Codec, IsHardware, Profile, Width, Height, BitrateBps; SetBitrate(int); EncodedVideo? Encode(bgra, stride, forceKeyframe);
+//                   S7 P7: void Stage(bgra, stride, IReadOnlyList<PixelRect>? dirty) [ekran kilidi altında]; EncodedVideo? EncodeStaged(forceKeyframe) [kilit dışında] }
+//   VideoEncoderSettings(Width, Height, BitrateBps, Fps, GopSeconds = 600)   — S7 P4: GOP ≈ sonsuz
 //   IVideoDecoderFactory { Codecs; IVideoDecoder Create(codec, width, height) }
 //   IVideoDecoder { IsHardware; DecodedVideo? Decode(annexB, keyframe) }   — hata: VideoCodecException
-//   Nv12Converter (Core.Screen): BGRA <-> NV12, BT.709 sınırlı aralık (iki uç aynı sınıfı kullanır)
+//   Nv12Converter (Core.Screen): BGRA <-> NV12, BT.709 sınırlı aralık (iki uç aynı sınıfı kullanır); S7: FromBgraRegion (artımlı)
+//   Nv12Frame (Core.Screen, S7 P7): kalıcı NV12 tamponu, Stage(bgra, stride, dirty) — tam dönüşümle bayt bayt aynı
 // Windows uygulamaları: FoxiDesk.Windows.Encode.MfVideoEncoderFactory, FoxiDesk.Windows.Decode.MfVideoDecoderFactory
 // (FOXIDESK_VIDEO=jpeg → H.264 kapalı, =software → yalnızca yazılım kodlayıcı).
 

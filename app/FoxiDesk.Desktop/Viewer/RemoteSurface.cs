@@ -10,6 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Screen;
 using FoxiDesk.Desktop.Viewer.Logic;
 using CoreMouseButton = FoxiDesk.Core.Platform.MouseButton;
 using WpfMouseButton = System.Windows.Input.MouseButton;
@@ -18,8 +19,9 @@ namespace FoxiDesk.Desktop.Viewer;
 
 /// <summary>
 /// Uzak ekran yüzeyi (WinForms <c>RemoteView</c>'in WPF karşılığı).
-/// - Karolar ağ iş parçacığında JPEG'den çözülür, UI iş parçacığında <see cref="WriteableBitmap"/>'e yalnızca değişen
-///   dikdörtgenler kopyalanır (Lock/AddDirtyRect). Ağ iş parçacığı UI kopyalamayı bekler (ACK = doğal geri basınç).
+/// - Karolar çözme iş parçacığında JPEG'den çözülür, UI iş parçacığında <see cref="WriteableBitmap"/>'e yalnızca değişen
+///   dikdörtgenler kopyalanır (Lock/AddDirtyRect). Karolarda çağıran UI kopyalamayı bekler (ACK = doğal geri basınç).
+///   Video (S7 P6): UI yalnızca en son kareyi çizer (<see cref="DrawVideo"/>), çözme iş parçacığı UI'ı beklemez.
 /// - Uzak imleç bindirmesi (şekil + sıcak nokta); kontrol modunda uzak imleç görünürken yerel imleç gizlenir.
 /// - Sığdır (yalnızca küçültür) / 1:1 (her uzak piksel bir ekran pikseli, kaydırma çubuklu).
 /// - Klavye: <see cref="ComponentDispatcher.ThreadFilterMessage"/> ile ham WM_KEY*/WM_CHAR mesajları WPF'ten ÖNCE
@@ -39,6 +41,7 @@ internal sealed class RemoteSurface : Border
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _moveTimer;
     private readonly HashSet<CoreMouseButton> _buttons = [];
+    private readonly LocalCursorPolicy _cursorPolicy = new(); // S7 (P3): imleç yerelde çizilir
 
     private WriteableBitmap? _bitmap;
     private int _sw, _sh;
@@ -60,6 +63,8 @@ internal sealed class RemoteSurface : Border
     public event Action<MouseInput>? MouseInputEvent;
     public event Action? ReleaseAllRequested;
     public event Action? FullscreenToggleRequested;
+    /// <summary>S7: Ctrl+Shift+D (kontrol modunda uzağa gitmez).</summary>
+    public event Action? StatsToggleRequested;
     /// <summary>UI iş parçacığında, bir TILES güncellemesi uygulanınca.</summary>
     public event Action? FrameApplied;
     /// <summary>UI iş parçacığında, ilk görüntü geldiğinde veya ekran boyutu değiştiğinde.</summary>
@@ -105,6 +110,7 @@ internal sealed class RemoteSurface : Border
         _keys.Key += (scan, up, ext) => KeyInput?.Invoke(scan, up, ext);
         _keys.Text += t => RemoteTextInput?.Invoke(t);
         _keys.FullscreenToggle += () => FullscreenToggleRequested?.Invoke();
+        _keys.StatsToggle += () => StatsToggleRequested?.Invoke();
     }
 
     /// <summary>Görüntü var mı (ilk karo geldi mi)?</summary>
@@ -129,6 +135,8 @@ internal sealed class RemoteSurface : Border
             if (!value) ReleaseAllLocal();
             _inputEnabled = value;
             _keys.InputEnabled = value;
+            if (!value) _cursorPolicy.Reset();
+            PlaceCursor();
             UpdateLocalCursor();
         }
     }
@@ -149,8 +157,10 @@ internal sealed class RemoteSurface : Border
                 _moveTimer.Stop();
                 _throttle.Clear();
                 ReleaseButtons();
+                _cursorPolicy.Reset();
             }
             _mouseSuppressed = value;
+            PlaceCursor();
         }
     }
 
@@ -297,52 +307,47 @@ internal sealed class RemoteSurface : Border
     }
 
     /// <summary>
-    /// Faz 7: ağ iş parçacığından çağrılır (çözme zaten yapıldı). Çözülen video karesinin <paramref name="rects"/>
-    /// bölgelerini UI iş parçacığında bitmap'e kopyalar ve bitmesini bekler (en fazla 2 sn; ACK = geri basınç).
+    /// S7 (P6): UI iş parçacığında. Video posta kutusundaki en son karenin biriken değişen bölgelerini bitmap'e kopyalar
+    /// (ara kareler atlanmış olabilir; bölgeleri birikmiş olarak gelir). <see cref="WriteableBitmap"/> yeniden kullanılır,
+    /// yalnızca boyut değişince yeniden oluşturulur. Çözme iş parçacığı yalnızca bu kopya süresince bekler.
     /// </summary>
-    public void ApplyVideo(DecodedVideo frame, IReadOnlyList<PixelRect> rects)
+    public bool DrawVideo(LatestFrameBuffer frames, out TimeSpan latency)
     {
-        if (_closed) return;
-        if (!SurfaceMath.IsValidScreen(frame.Width, frame.Height)) return;
-        try
+        latency = TimeSpan.Zero;
+        if (_closed)
         {
-            var op = Dispatcher.InvokeAsync(() => ApplyVideoFrame(frame, rects), DispatcherPriority.Render);
-            op.Wait(TimeSpan.FromSeconds(2));
+            frames.CancelSchedule();
+            return false;
         }
-        catch (Exception e) when (e is InvalidOperationException or TaskCanceledException or OperationCanceledException)
+        bool resized = false;
+        bool drew = frames.Drain((bgra, w, h, stride, rects, _) =>
         {
-            // Pencere/dağıtıcı kapanıyor.
-        }
-    }
-
-    private void ApplyVideoFrame(DecodedVideo frame, IReadOnlyList<PixelRect> rects)
-    {
-        if (_closed) return;
-        int w = frame.Width, h = frame.Height;
-        var resized = EnsureBitmap(w, h);
-        var bmp = _bitmap!;
-        bmp.Lock();
-        try
-        {
-            var stride = bmp.BackBufferStride;
-            var buffer = bmp.BackBuffer;
-            foreach (var r in rects)
+            if (!SurfaceMath.IsValidScreen(w, h)) return;
+            resized = EnsureBitmap(w, h);
+            var bmp = _bitmap!;
+            // Bitmap yeni oluşturulduysa (ilk kare / boyut / araya giren başka boyutta karolar) tamamı kopyalanır:
+            // yalnızca değişen bölgeler kopyalanırsa geri kalanı siyah kalırdı.
+            IReadOnlyList<PixelRect> toCopy = resized ? [new PixelRect(0, 0, w, h)] : rects;
+            bmp.Lock();
+            try
             {
-                if (r.IsEmpty || r.X < 0 || r.Y < 0 || r.Right > w || r.Bottom > h) continue;
-                var rowBytes = r.Width * 4;
-                for (var y = r.Y; y < r.Bottom; y++)
+                var dstStride = bmp.BackBufferStride;
+                var buffer = bmp.BackBuffer;
+                foreach (var r in toCopy)
                 {
-                    var src = y * frame.Stride + r.X * 4;
-                    if (src + rowBytes > frame.Bgra.Length) break;
-                    Marshal.Copy(frame.Bgra, src, buffer + y * stride + r.X * 4, rowBytes);
+                    if (r.IsEmpty || r.X < 0 || r.Y < 0 || r.Right > w || r.Bottom > h) continue;
+                    var rowBytes = r.Width * 4;
+                    for (var y = r.Y; y < r.Bottom; y++)
+                        Marshal.Copy(bgra, y * stride + r.X * 4, buffer + y * dstStride + r.X * 4, rowBytes);
+                    bmp.AddDirtyRect(new Int32Rect(r.X, r.Y, r.Width, r.Height));
                 }
-                bmp.AddDirtyRect(new Int32Rect(r.X, r.Y, r.Width, r.Height));
             }
-        }
-        finally
-        {
-            bmp.Unlock();
-        }
+            finally
+            {
+                bmp.Unlock();
+            }
+        }, out latency, out _);
+        if (!drew) return false;
         if (resized)
         {
             UpdateContentSize();
@@ -350,6 +355,7 @@ internal sealed class RemoteSurface : Border
             ImageSizeChanged?.Invoke();
         }
         FrameApplied?.Invoke();
+        return true;
     }
 
     /// <summary>Bitmap yoksa veya boyut değiştiyse yeniden oluşturur (siyah). Değiştiyse true.</summary>
@@ -465,6 +471,7 @@ internal sealed class RemoteSurface : Border
         _curX = state.X;
         _curY = state.Y;
         _curVisible = state.Visible;
+        _cursorPolicy.OnHostPosition(state.X, state.Y, (long)_clock.Elapsed.TotalMilliseconds);
         PlaceCursor();
         UpdateLocalCursor();
     }
@@ -476,8 +483,20 @@ internal sealed class RemoteSurface : Border
         if (!show) return;
         _cursorImage.Width = _curW * _dipPerPixel;
         _cursorImage.Height = _curH * _dipPerPixel;
-        Canvas.SetLeft(_cursorImage, (_curX - _hotX) * _dipPerPixel);
-        Canvas.SetTop(_cursorImage, (_curY - _hotY) * _dipPerPixel);
+        // S7 (P3): denetimde şekil yerel fare konumunda (gidiş-dönüş beklenmez); aksi hâlde host'un bildirdiği konumda.
+        var (x, y) = _cursorPolicy.UseLocal(MouseLive) && _cursorPolicy.Local is { } local ? local : (_curX, _curY);
+        Canvas.SetLeft(_cursorImage, (x - _hotX) * _dipPerPixel);
+        Canvas.SetTop(_cursorImage, (y - _hotY) * _dipPerPixel);
+    }
+
+    /// <summary>Test/tanılama: imleç şu an yerel fare konumunda mı çiziliyor?</summary>
+    internal bool CursorDrawnLocally => _cursorPolicy.UseLocal(MouseLive);
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _cursorPolicy.Reset(); // yüzey dışında: host'un konumu
+        PlaceCursor();
     }
 
     /// <summary>Uzak imleç çiziliyorsa yerel imleç gizlenir; uzak imleç görünmüyorsa yerel imleç gösterilir.</summary>
@@ -527,6 +546,13 @@ internal sealed class RemoteSurface : Border
         base.OnMouseMove(e);
         _lastMouse = e.GetPosition(_content);
         if (!MouseLive || !TryMap(_lastMouse, out var x, out var y)) return;
+        if (_content.Width > 0 && _content.Height > 0)
+        {
+            var px = (int)Math.Clamp(_lastMouse.X * _sw / _content.Width, 0, _sw - 1);
+            var py = (int)Math.Clamp(_lastMouse.Y * _sh / _content.Height, 0, _sh - 1);
+            _cursorPolicy.OnLocalMove(px, py, (long)_clock.Elapsed.TotalMilliseconds);
+            PlaceCursor();
+        }
         var send = _throttle.Offer(new MouseInput(MouseKind.Move, CoreMouseButton.Left, x, y, 0), _clock.Elapsed, out var needsTimer);
         if (send is { } m)
         {

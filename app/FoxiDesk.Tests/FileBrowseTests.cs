@@ -422,7 +422,9 @@ public sealed class FileBrowseTests : IDisposable
         await using var h = await StartAsync(Read);
         await using var s = await ConnectAsync(h);
         await s.Session.SendRawAsync(MessageType.FsGet, FsMessages.EncodeGet(1, "R/yok.txt"));
-        await s.Session.SendRawAsync(MessageType.FsGet, FsMessages.EncodeGet(1, "R/yok.txt"));
+        // Host ihlali görüp bağlantıyı kapatmış olabilir (yarış): ikinci gönderim düşebilir, önemli olan kapanmasıdır.
+        try { await s.Session.SendRawAsync(MessageType.FsGet, FsMessages.EncodeGet(1, "R/yok.txt")); }
+        catch (Exception e) when (e is ObjectDisposedException or IOException) { }
         await s.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 

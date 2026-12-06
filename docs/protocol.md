@@ -112,6 +112,8 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x16 | VIDEO_CONFIG | H→V | JSON `{"codec":"h264","width":1920,"height":1080,"profile":"main","bitrate":4000000,"hw":true}` — video akışı (yeniden) başlıyor. `codec` viewer'ın ilan ettiği bir video kodeği, `width`/`height` 1..16384 (ekran boyutu; çözülen kare buna kırpılır), `profile` `baseline`\|`main`\|`high`, `bitrate` 1..10⁹ (bilgi), `hw` isteğe bağlı (yalnızca gösterim). Aksi → protokol ihlali |
 | 0x17 | VIDEO_FRAME | H→V | ikili: `u32 frameNo, u8 flags (bit0 = anahtar kare; diğer bitler 0), u32 len, len bayt Annex-B NAL` — `len` ≥ 1 ve yükün kalanına **eşit** (en fazla 8 MiB − 9). VIDEO_CONFIG'ten önce gelirse protokol ihlali. `frameNo` TILES ile ortak sayaçtır; ACK (0x13) ile onaylanır |
 | 0x18 | KEYFRAME_REQ | V→H | boş — çözücü hatası/yenileme: host bir sonraki video karesini anahtar kare kodlar (en fazla ~500 ms'de bir karşılanır). Video yoksa yok sayılır |
+| 0x19 | VIDEO_STATS | H→V | ikili (S7, §4.3): saniyede bir kodlama/gönderim ölçümleri — **yalnızca sayılar**. Yalnızca viewer HELLO'da `caps.stats=true` dediyse gönderilir. Viewer'dan gelirse protokol ihlali |
+| 0x1A–0x1F | — | — | video için ayrılmış (kullanılmıyor; gelirse yok sayılır) |
 | 0x20 | INPUT_KEY | V→H | `u16 scancode, u8 flags` (bit0 = bırakma, bit1 = extended) |
 | 0x21 | INPUT_MOUSE | V→H | `u8 kind (0 hareket,1 bas,2 bırak,3 tekerlek,4 yatay tekerlek), u8 button (0 sol,1 sağ,2 orta,3 X1,4 X2), u16 x, u16 y, i16 delta` — x,y seçili monitöre göre 0..65535 normalize |
 | 0x22 | INPUT_TEXT | V→H | UTF-8 metin (en fazla 4 KiB) |
@@ -162,6 +164,8 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 
 **HELLO yetenekleri (S5-1):** `caps.chat` (↔, bool): sohbet destekleniyor. `caps.annotate` (↔, bool): host'ta çizim kaplaması var (host) / viewer çizim gönderebilir ve ANNOTATE_STATE'i anlar (viewer). Yalnızca `true` iken yazılır.
 
+**HELLO yetenekleri (S7):** `caps.stats` (viewer → host, bool): viewer VIDEO_STATS (0x19) ölçümlerini gösterebilir. Yalnızca `true` iken yazılır.
+
 ### 4.1 Akış
 
 ```
@@ -172,7 +176,8 @@ V: HELLO →            ← H: HELLO
                       ← H: TILES (frameNo=1, tüm ekran) / CURSOR ...
 V: ACK(1) →           ← H: TILES(2) ...
 ```
-- **Geri basınç:** Host, en fazla **2** onaylanmamış kare (TILES veya VIDEO_FRAME) tutar. Beklerken değişen bölgeleri biriktirir; onay gelince birikimi tek karede gönderir (videoda: ara kareler hiç kodlanmaz, en yeni ekran kodlanır — P-kare zinciri kopmaz; ≥ 1 sn takılmadan sonra ilk kare anahtar karedir).
+- **Geri basınç:** Host, en fazla **N** onaylanmamış kare (TILES veya VIDEO_FRAME) tutar. Beklerken değişen bölgeleri biriktirir; onay gelince birikimi tek karede gönderir (videoda: ara kareler hiç kodlanmaz, en yeni ekran kodlanır — P-kare zinciri kopmaz). S7 (P5): N uyarlanır — `N = clamp(⌈(bit hızı / 8) × taban RTT / ortalama kare boyutu⌉, 2, 8)` (taban RTT: son 10 sn'nin en küçük PING RTT / ACK gecikmesi; ortalama: P-kareler ve olağan TILES). 2'nin üstündeki kareler ayrıca yalnızca en eski onaysız kare taban RTT + 50 ms'den gençse gönderilir (yavaş viewer'da gecikme birikmez). Uygulama ayrıntısıdır; tel biçimi değişmez — eski uçlar (sabit 2) birlikte çalışır.
+- **ACK zamanı:** viewer TILES için ACK'ı karoları uyguladıktan sonra gönderir. VIDEO_FRAME için (S7 P5) ACK'ı kare **varınca**, biçim denetiminden sonra ve çözmeden **önce** gönderir; sonraki kareyi önceki işlenene kadar okumaz (geri basınç korunur). Kareyi ayrı bir çözme iş parçacığına devreden viewer, o kuyruğu sınırlı tutmalıdır. Eski viewer'ın çözdükten sonra ACK göndermesi de geçerlidir.
 - Viewer izinsiz mesaj gönderirse (control=false iken INPUT_*, clipboard=false iken CLIPBOARD) host mesajı **yok sayar**.
 - Herhangi bir ayrıştırma hatası → bağlantı kapatılır.
 - **Eşzamanlı oturum sınırı (S5-4):** host aynı anda en fazla `MaxSessions` viewer kabul eder (varsayılan **2**, ayarla
@@ -249,11 +254,30 @@ V: ACK(1) →           ← H: VIDEO_FRAME(2) ...
 V: KEYFRAME_REQ →     ← H: VIDEO_FRAME(m, anahtar kare)
 ```
 - **Pazarlık:** viewer kodekleri tercih sırasıyla ilan eder; host listedeki **ilk desteklediği** kodeği seçer. `jpeg-tiles` her iki tarafta zorunlu yedektir (viewer listesinde yoksa host `unsupported` ile reddeder). Eski viewer (`["jpeg-tiles"]`) ve eski host (VIDEO_* göndermez) değişmeden çalışır. Bilinmeyen kodek adları yok sayılır.
-- **Akış:** host ilk karede ve her çözünürlük/kodlayıcı değişiminde VIDEO_CONFIG gönderir; ardından gelen ilk VIDEO_FRAME anahtar karedir (SPS/PPS içerir). Monitör değişince anahtar kare. Kodlayıcı açılamaz/bozulursa host oturumu kapatmadan `jpeg-tiles`'a düşer ve bir sonraki TILES'ta **tüm ekranı** gönderir.
+- **Akış:** host ilk karede ve her çözünürlük/kodlayıcı değişiminde VIDEO_CONFIG gönderir; ardından gelen ilk VIDEO_FRAME anahtar karedir (SPS/PPS içerir). Monitör değişince anahtar kare. S7 (P4): bunlar ve KEYFRAME_REQ dışında anahtar kare **yoktur** (GOP ≈ sonsuz/600 sn; takılma sonrası anahtar kare kaldırıldı) — viewer çözemediği karede KEYFRAME_REQ göndermelidir. Kodlayıcı açılamaz/bozulursa host oturumu kapatmadan `jpeg-tiles`'a düşer ve bir sonraki TILES'ta **tüm ekranı** gönderir.
 - **Hibrit netlik:** ekran ~1 sn değişmezse host, video ile gönderdiği bölgeleri yüksek kaliteli JPEG TILES olarak (≤ ~512 KiB'lık mesajlarla) yeniden gönderir. Viewer bu karoları videonun üstüne çizer ve sonraki video karelerinde, video o karoda gerçekten değişmedikçe (piksel farkı eşiği) korur.
-- **Uyarlanabilir kalite (host, AIMD):** ACK gecikmesi − taban gecikme − karenin kendi aktarım süresi > 150 ms veya 1 sn ACK yoksa: bit hızı ÷2 (≥ 1 Mbit/sn), fps ×⅔ (≥ 5), JPEG kalitesi −10 (≥ 40). Aksi hâlde kareler akarken saniyede +1 Mbit/sn (≤ 20), +5 fps (≤ 30), +5 kalite (≤ 85). Taban: son 10 sn'deki en küçük ACK gecikmesi / PING RTT.
+- **Uyarlanabilir kalite (host, AIMD):** ACK gecikmesi − taban gecikme − karenin kendi aktarım süresi > 150 ms veya 1 sn ACK yoksa: bit hızı ÷2 (≥ 1 Mbit/sn), fps ×⅔ (≥ 5), JPEG kalitesi −10 (≥ 40). Aksi hâlde kareler akarken saniyede +1 Mbit/sn (≤ 20), +5 fps (≤ 30; S7 P7: donanım H.264 kodlayıcıda ≤ 60), +5 kalite (≤ 85). Taban: son 10 sn'deki en küçük ACK gecikmesi / PING RTT.
 - **RTT:** PING yükü gönderenin zaman damgasıdır; PONG gelince süre gönderenin tekdüze saatiyle ölçülür. Viewer RTT ölçümü için ~2 sn'de bir PING gönderir (sessizlik kuralı değişmez).
 - **Güvenlik:** VIDEO_FRAME baytları çözücüye gitmeden önce boyut/biçim denetlenir; çözücü hatası oturumu düşürmez, viewer KEYFRAME_REQ gönderir. Relay video içeriğini görmez (iç TLS).
+- **VIDEO_STATS (0x19, H→V, S7):** viewer HELLO'da `caps.stats=true` derse host saniyede bir gönderir (eski viewer bu bayrağı göndermez → hiç gönderilmez; eski host hiç göndermez → viewer panelinde yalnızca kendi ölçümleri). Yük, büyük endian, **34 bayt** (sürüm 1):
+
+  | Bayt | Alan | Açıklama |
+  |---|---|---|
+  | 0 | `u8 version` | 1. Başka bir değer: mesaj **yok sayılır** (ileri uyumluluk) |
+  | 1 | `u8 flags` | bit0 = donanım kodlayıcı, bit1 = H.264 etkin (0: JPEG karolar). Diğer bitler 0; değilse ihlal |
+  | 2 | `u16 fps` | son ~1 sn'de gönderilen görüntü karesi (VIDEO_FRAME + TILES) / sn |
+  | 4 | `u32 encodeAvgUs` | kare başına ortalama kodlama süresi (µs; renk dönüşümü + kodlayıcı) |
+  | 8 | `u32 encodeMaxUs` | aralıktaki en uzun kodlama süresi (µs) |
+  | 12 | `u32 sentBps` | gönderilen görüntü verisi (bit/sn) |
+  | 16 | `u32 targetBps` | uyarlanabilir kalitenin hedef bit hızı |
+  | 20 | `u16 skipped` | pencere dolu olduğu için kaçırılan kare fırsatı (kare aralığı başına en fazla 1) |
+  | 22 | `u16 keyframes` | aralıktaki anahtar kare sayısı |
+  | 24 | `u16 window` | uçuştaki kare penceresi (o anki sınır) |
+  | 26 | `u16 inFlightMax` | aralıkta gözlenen en çok onaysız kare |
+  | 28 | `u16 rttMs` | host'un taban gecikmesi (ms); `0xFFFF` = bilinmiyor |
+  | 30 | `u32 avgFrameBytes` | ortalama kare boyutu (bayt) |
+
+  34 bayttan kısa yük ihlaldir; fazlası (gelecek alanlar) yok sayılır (üst sınır 64 KiB). İçerik, ad, ID, dosya veya pano bilgisi **taşımaz**; iç TLS içindedir, relay görmez ve loglamaz. Viewer bu sayıları Ctrl+Shift+D ölçüm panelinde gösterir ve kullanıcı isterse yerel bir CSV'ye (yalnızca sayılar) yazar.
 
 ### 4.2 Dosya aktarımı (v1: yalnızca viewer → host)
 

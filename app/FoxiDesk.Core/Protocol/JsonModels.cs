@@ -26,6 +26,9 @@ internal sealed class CapsDto
     public bool? Chat { get; set; }
     /// <summary>S5-1 — host: ekranda çizim kaplaması var; viewer: ANNOTATE_STATE'i anlıyor, ANNOTATE gönderebilir.</summary>
     public bool? Annotate { get; set; }
+    /// <summary>S7 (viewer): VIDEO_STATS (0x19) ölçümlerini gösterebilir. Eski sürümler göndermez (= false).</summary>
+    public bool? Stats { get; set; }
+
     /// <summary>S6-3 (viewer): katılımsız erişimi şifre yerine domain (Kerberos) kimliğiyle isteyecek (§4.1.2).</summary>
     public bool? DomainAuth { get; set; }
 }

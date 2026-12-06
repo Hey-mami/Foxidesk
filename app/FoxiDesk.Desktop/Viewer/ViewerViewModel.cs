@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Screen;
 using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Services;
 using FoxiDesk.Desktop.Viewer.Logic;
@@ -38,8 +39,11 @@ internal interface IViewerView
 {
     /// <summary>Ağ iş parçacığından çağrılır; UI uygulamasını bekler (geri basınç).</summary>
     void ApplyTiles(TileUpdate update);
-    /// <summary>Faz 7: ağ iş parçacığından; çözülen video karesinin verilen bölgelerini uygular (UI'yı bekler).</summary>
-    void ApplyVideo(DecodedVideo frame, IReadOnlyList<PixelRect> rects);
+    /// <summary>
+    /// S7 (P6): UI iş parçacığında; video posta kutusundaki en son kareyi (birikmiş değişen bölgeleriyle) yüzeye çizer.
+    /// Çizildiyse true; <paramref name="latency"/> = çözme bitişinden çizime geçen süre.
+    /// </summary>
+    bool DrawVideo(LatestFrameBuffer frames, out TimeSpan latency);
     void SetRemoteCursor(CursorState state);
     void SetInputEnabled(bool on);
     void SetKeyboardMode(ViewerKeyboardMode mode);
@@ -478,7 +482,7 @@ public sealed partial class ViewerViewModel : ObservableObject
         public volatile ViewerSession? Session;
         public volatile bool Ended;
         public volatile bool UserCancelled;
-        /// <summary>Faz 7: video çözme + hibrit kompozisyon (okuma iş parçacığında kullanılır).</summary>
+        /// <summary>Faz 7: video çözme + hibrit kompozisyon (S7 P6: çözme iş parçacığında kullanılır).</summary>
         public VideoPresenter? Video;
     }
 
@@ -609,6 +613,31 @@ public sealed partial class ViewerViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// S7 (P6): çözme iş parçacığından; UI'da en son karenin çizimini planlar (beklemez). Planlanmış bir çizim varken
+    /// yeni kareler yalnızca posta kutusunu günceller — UI yavaşsa ara kareler atlanır.
+    /// </summary>
+    private void ScheduleVideoDraw(Attempt a, LatestFrameBuffer frames)
+    {
+        try
+        {
+            _dispatcher.InvokeAsync(() =>
+            {
+                if (a != _current || a.Ended || _view is not { } view)
+                {
+                    frames.CancelSchedule();
+                    return;
+                }
+                if (view.DrawVideo(frames, out var latency))
+                    Metrics.OnRendered(latency.TotalMilliseconds);
+            }, DispatcherPriority.Render);
+        }
+        catch (Exception e) when (e is InvalidOperationException or TaskCanceledException)
+        {
+            frames.CancelSchedule(); // pencere kapanıyor
+        }
+    }
+
     private void Attach(Attempt a, ViewerSession s)
     {
         a.Session = s;
@@ -617,28 +646,39 @@ public sealed partial class ViewerViewModel : ObservableObject
         s.ScreenInfoReceived += (mons, active) => Post(a, () => OnScreenInfo(a, mons, active));
         var video = new VideoPresenter(VideoDecoders);
         a.Video = video;
+        // S7 (P6): ağ okuma → çözme iş parçacığı → (yalnızca en son kare) UI. Ağ iş parçacığı UI'ı/çözücüyü beklemez.
+        var pipeline = new VideoPipeline(video, new LatestFrameBuffer(), Metrics,
+            requestKeyframe: () => a.Outbox.Writer.TryWrite(x => x.RequestKeyframeAsync()),
+            scheduleDraw: frames => ScheduleVideoDraw(a, frames),
+            onError: ex => ViewerLog.Error("Video çözme hattında hata", ex));
         s.TilesReceived += u =>
         {
-            // Ağ iş parçacığı: çöz + UI'da uygula (beklenir). Eski deneme/biten oturum karoları atılır.
-            if (a == _current && !a.Ended)
+            // Ağ iş parçacığı: karolar çözme iş parçacığında, önceki video karelerinden SONRA çözülüp uygulanır (sıra korunur)
+            // ve beklenir (JPEG akışında ACK = geri basınç). Eski deneme/biten oturum karoları atılır.
+            if (a != _current || a.Ended) return;
+            pipeline.Run(() =>
             {
+                if (a != _current || a.Ended) return;
+                long t0 = Stopwatch.GetTimestamp();
+                Metrics.OnArrived(u.Tiles.Sum(t => t.Jpeg.Length));
                 _view?.ApplyTiles(u);
+                Metrics.OnRendered(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
                 video.MarkSharp(u); // hibrit: video üzerindeki net karolar
-            }
+            }, TimeSpan.FromSeconds(5));
         };
-        s.VideoConfigReceived += c =>
+        s.VideoConfigReceived += c => pipeline.Post(() =>
         {
+            // Sırayla: önceki akışın kareleri eski çözücüyle bitirilir, sonra çözücü yeniden oluşturulur.
             if (!video.OnConfig(c))
                 ViewerLog.Info("H.264 çözücü oluşturulamadı; görüntü yalnızca durgun anlarda (karolarla) güncellenir.");
             Post(a, UpdateQuality);
-        };
+        });
         s.VideoFrameReceived += f =>
         {
-            // Ağ iş parçacığı: çöz (UI değil) + değişen bölgeleri UI'da uygula (beklenir: ACK = geri basınç).
+            // Ağ iş parçacığı: yalnızca sıraya koy (çözme ve çizim beklenmez).
             if (a != _current || a.Ended) return;
-            var r = video.Decode(f);
-            if (r.NeedKeyframe) a.Outbox.Writer.TryWrite(x => x.RequestKeyframeAsync());
-            if (r.Frame is { } frame) _view?.ApplyVideo(frame, r.Rects);
+            Metrics.OnArrived(f.Data.Length);
+            pipeline.EnqueueFrame(f);
         };
         s.CursorReceived += c => Post(a, () => { if (!a.Ended) _view?.SetRemoteCursor(c); });
         s.ClipboardReceived += OnRemoteClipboard;
@@ -646,6 +686,7 @@ public sealed partial class ViewerViewModel : ObservableObject
         AttachCollab(a, s); // S5-1
         AttachFiles(a, s); // S5-2
         AttachTools(a, s); // S5-3
+        AttachMetrics(s); // S7
 
         SecurityCode = s.SecurityCode;
         CardTitle = "Karşı tarafın onayı bekleniyor";
@@ -657,7 +698,8 @@ public sealed partial class ViewerViewModel : ObservableObject
         _ = Task.Run(() => SendLoopAsync(a, s, run));
         _ = run.ContinueWith(t =>
         {
-            video.Dispose(); // okuma döngüsü bitti: çözücü artık kullanılmaz
+            pipeline.Dispose(); // okuma döngüsü bitti: çözme iş parçacığı durur
+            video.Dispose(); // çözücü artık kullanılmaz
             if (t.IsFaulted) ViewerLog.Error("Viewer okuma döngüsü hata ile bitti", t.Exception?.GetBaseException());
             Post(a, () => OnEnded(a, t.IsFaulted ? "error" : "closed"));
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -745,6 +787,7 @@ public sealed partial class ViewerViewModel : ObservableObject
             "Şifreleme: Uçtan uca (TLS 1.3)\n" +
             $"İzinler: {PermissionsText}";
         UpdateToolStats(fps); // S5-3
+        UpdateMetrics(); // S7: Ctrl+Shift+D paneli / CSV
     }
 
     /// <summary>Karşı tarafın adı; ad yoksa (boş/"?") hedef ID.</summary>

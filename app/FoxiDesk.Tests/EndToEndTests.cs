@@ -115,7 +115,7 @@ public sealed class EndToEndTests
     }
 
     [Fact]
-    public async Task Backpressure_keeps_at_most_two_frames_in_flight_and_accumulates()
+    public async Task Backpressure_keeps_window_small_for_slow_viewer_and_accumulates()
     {
         await using var h = await Harness.StartAsync(FakeConsent.Accept(ViewOnly));
         await using var v = await h.ConnectAsync();
@@ -125,7 +125,9 @@ public sealed class EndToEndTests
 
         await Wait.UntilAsync(() => rec.Tiles.Count >= 8, "tiles", 20_000);
         Assert.True(h.Sessions.TryPeek(out var session));
-        Assert.Equal(2, session!.MaxInFlightObserved); // geri basınç devreye girdi ama 2'yi aşmadı
+        // S7 (P5): pencere uyarlanır (2..8): geri basınç devreye girdi ve üst sınır aşılmadı. Yavaş viewer'da alt sınırın
+        // üstüne yalnızca en eski onaysız kare taban RTT + 50 ms'den gençken çıkılır (gecikme testi: VideoEndToEndTests).
+        Assert.InRange(session!.MaxInFlightObserved, 2, FoxiDesk.Core.Session.Timings.Default.MaxUnackedFrames);
         Assert.True(h.Platform.FramesCaptured > session.FramesSent * 2,
             $"captured={h.Platform.FramesCaptured} sent={session.FramesSent}");
         // Birikim: beklerken değişen birden çok karo tek karede gelir.

@@ -12,7 +12,8 @@ public sealed record TileUpdate(uint FrameNo, int ScreenWidth, int ScreenHeight,
 /// <summary>
 /// Viewer tarafında kurulmuş oturum. Olaylar okuma döngüsünün iş parçacığından tetiklenir; arayüz kendi
 /// iş parçacığına aktarmalıdır. TILES için ACK, <see cref="TilesReceived"/> işleyicileri döndükten sonra
-/// otomatik gönderilir (yavaş işleyici = doğal geri basınç).
+/// otomatik gönderilir (yavaş işleyici = doğal geri basınç). VIDEO_FRAME için ACK varışta, işleyicilerden önce gönderilir
+/// (S7 P5; bkz. <see cref="VideoFrameReceived"/>).
 /// Gönderme yöntemleri oturum kapandıktan sonra sessizce hiçbir şey yapmaz; izin verilmeyen girdi
 /// (ör. control=false iken klavye) gönderilmez (host da ayrıca yok sayar).
 /// </summary>
@@ -87,10 +88,14 @@ public sealed partial class ViewerSession : IAsyncDisposable
     /// <summary>Faz 7: video akışı (yeniden) başladı: çözücü bu ayarlarla oluşturulmalı; ardından ilk kare anahtar karedir.</summary>
     public event Action<VideoStreamConfig>? VideoConfigReceived;
     /// <summary>
-    /// Faz 7: kodlanmış bir video karesi. ACK, işleyiciler döndükten sonra gönderilir (TILES gibi: yavaş çözme = doğal
-    /// geri basınç). Çözücü hata verirse <see cref="RequestKeyframeAsync"/> çağrılmalı.
+    /// Faz 7: kodlanmış bir video karesi. S7 (P5): ACK kare varınca, işleyiciler çağrılmadan ÖNCE gönderilir (çözme süresi
+    /// host'un döngüsünden çıkar). Geri basınç yine doğaldır: işleyiciler dönene kadar sonraki kare okunmaz/onaylanmaz;
+    /// kareyi başka bir iş parçacığına devreden işleyici kendi kuyruğunu sınırlı tutmalı (doluysa beklemeli).
+    /// Çözücü hata verirse <see cref="RequestKeyframeAsync"/> çağrılmalı.
     /// </summary>
     public event Action<VideoFrameUpdate>? VideoFrameReceived;
+    /// <summary>S7: host'un saniyelik kodlama ölçümleri (VIDEO_STATS; yalnızca sayılar). Okuma iş parçacığından.</summary>
+    public event Action<VideoStats>? VideoStatsReceived;
     /// <summary>Oturum bitti; parametre neden ("user", "rejected", "busy", "timeout", "connection_lost", "protocol", …). Bir kez tetiklenir.</summary>
     public event Action<string>? Closed;
 
@@ -210,8 +215,15 @@ public sealed partial class ViewerSession : IAsyncDisposable
                     if (_videoConfig is null)
                         throw new ProtocolException("VIDEO_CONFIG'ten önce VIDEO_FRAME.");
                     var vf = VideoMessages.DecodeFrame(p);
-                    CoreLog.Raise(VideoFrameReceived, vf, nameof(VideoFrameReceived));
+                    // S7 (P5): erken ACK — kare varınca (biçim denetiminden sonra, çözmeden önce). Geri basınç sürer:
+                    // işleyici dönene kadar sonraki kare okunmaz ve onaylanmaz.
                     await _conn.SendAsync(MessageType.Ack, Messages.EncodeU32(vf.FrameNo)).ConfigureAwait(false);
+                    CoreLog.Raise(VideoFrameReceived, vf, nameof(VideoFrameReceived));
+                    break;
+                case MessageType.VideoStats: // S7: yalnızca sayılar (Ctrl+Shift+D paneli)
+                    RequireAccepted();
+                    if (VideoMessages.DecodeStats(p) is { } stats)
+                        CoreLog.Raise(VideoStatsReceived, stats, nameof(VideoStatsReceived));
                     break;
                 case MessageType.Cursor:
                     RequireAccepted();

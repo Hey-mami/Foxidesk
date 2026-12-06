@@ -10,8 +10,8 @@ namespace FoxiDesk.Core.Session;
 
 /// <summary>
 /// Host tarafında tek bir oturum (docs/protocol.md §4.1): HELLO → onay → CONSENT → SCREEN_INFO → TILES/CURSOR.
-/// Yakalama ayrı bir iş parçacığında çalışır; geri basınç için en fazla <see cref="Timings.MaxUnackedFrames"/>
-/// onaylanmamış TILES karesi tutulur ve beklerken değişen bölgeler <see cref="DirtyTileMap"/>'te birikir.
+/// Yakalama ayrı bir iş parçacığında çalışır; geri basınç için uyarlanır bir pencere kadar (S7 P5:
+/// <see cref="Timings.MinUnackedFrames"/>..<see cref="Timings.MaxUnackedFrames"/>) onaylanmamış kare tutulur ve beklerken değişen bölgeler <see cref="DirtyTileMap"/>'te birikir.
 /// İzinsiz gelen INPUT_* / CLIPBOARD mesajları yok sayılır; izinsiz FILE_OFFER "no_permission" ile reddedilir
 /// (dosya aktarımı: <see cref="HostFileTransfer"/>).
 /// </summary>
@@ -43,6 +43,8 @@ internal sealed partial class HostSession
     private Channel<string>? _clipboardOut;
     /// <summary>Yalnızca yakalama iş parçacığı: ortak tampon okunurken gönderilecek mesajlar (S5-4).</summary>
     private List<(MessageType Type, byte[] Payload)>? _outbox;
+    /// <summary>S7 (P5): yakalama döngüsünün o anki aboneliği; ACK gelince döngü uyandırılır (yoklama beklemesi yok).</summary>
+    private volatile ScreenSubscription? _wakeOnAck;
     private volatile SessionInfo? _info;
     private readonly HostFileTransfer _files;
     /// <summary>S4-2: viewer HELLO'da <c>caps.unattended</c> dedi (okuma döngüsü başlamadan önce yazılır).</summary>
@@ -113,6 +115,7 @@ internal sealed partial class HostSession
     // Test/tanılama istatistikleri.
     internal int MaxInFlightObserved => Volatile.Read(ref _maxInFlight);
     internal int FramesSent => Volatile.Read(ref _framesSent);
+    internal uint LastSentFrameNo { get { lock (_ackLock) return _lastSent; } }
 
     /// <summary>Oturumu yerel istekle kapatır (ör. "Bağlantıyı kes" düğmesi).</summary>
     public void RequestClose(string reason)
@@ -151,6 +154,7 @@ internal sealed partial class HostSession
             _viewerUnattended = hello.Unattended;
             _viewerDomainAuth = hello.Unattended && hello.DomainAuth; // S6-3
             SetViewerCaps(hello); // S5-1
+            _viewerStats = hello.Stats; // S7: VIDEO_STATS
             Audit(_viewerUnattended ? "unattended_request" : "request", detail: _viewerDomainAuth ? "domain" : null);
 
             reader = ReadLoopAsync();
@@ -535,6 +539,7 @@ internal sealed partial class HostSession
             case MessageType.Cursor:
             case MessageType.VideoConfig:
             case MessageType.VideoFrame:
+            case MessageType.VideoStats:
             case MessageType.FileAccept:
             case MessageType.FileResult:
             case MessageType.FileAck:
@@ -562,18 +567,21 @@ internal sealed partial class HostSession
                 _lastAcked = frameNo;
         }
         _adaptive.OnAck(frameNo);
+        _wakeOnAck?.Signal(); // pencere açıldı: bekleyen kare hemen kodlansın
     }
 
     // ── Yakalama ve gönderme (ayrı iş parçacığı) ─────────────────────────────
     /// <summary>
     /// S5-4: ekran ortak yakalayıcıdan (<see cref="ScreenFeed"/>) gelir; bu iş parçacığı yalnızca bu oturumun kodlamasını
-    /// ve gönderimini yapar. Kodlama okuma kilidi altında (ortak tampon sabit), gönderim kilit dışında (<see cref="_outbox"/>).
+    /// ve gönderimini yapar. JPEG karolar ve videonun hazırlanması (<see cref="IVideoEncoder.Stage"/>) okuma kilidi altında
+    /// (ortak tampon sabit); video kodlaması (S7 P7) ve gönderim kilit dışında (<see cref="_outbox"/>).
     /// </summary>
     private void CaptureLoop(CancellationToken ct)
     {
         ScreenFeeds? own = Screens is null ? new ScreenFeeds(_platform, _t) : null;
         var feeds = Screens ?? own!;
         var sub = feeds.Subscribe(null, ct);
+        _wakeOnAck = sub;
         var outbox = new List<(MessageType Type, byte[] Payload)>();
         try
         {
@@ -589,6 +597,7 @@ internal sealed partial class HostSession
                     if (!ReferenceEquals(next, sub))
                     {
                         sub = next;
+                        _wakeOnAck = sub;
                         seenMonitors = seenSource = seenCursor = seenShape = -1; // yeni yakalayıcı: her şey yeniden
                     }
                 }
@@ -602,6 +611,7 @@ internal sealed partial class HostSession
 
                 outbox.Clear();
                 _outbox = outbox;
+                bool encodeVideo = false, dirtyPending;
                 using (feed.EnterRead())
                 {
                     var dirty = sub.Dirty;
@@ -637,19 +647,24 @@ internal sealed partial class HostSession
                     }
 
                     if (VideoActive)
-                        PumpVideo(differ, dirty, ct);
+                        encodeVideo = PrepareVideo(differ, dirty, ct); // S7 P7: yalnızca hazırlık (Stage) kilit altında
                     else if (!dirty.IsEmpty && differ.Buffer is not null && CanSendFrame())
                         SendTiles(differ, dirty, _adaptive.JpegQuality, ProtocolLimits.MaxPayload, ct);
-                    wait = NextCaptureTimeout(dirty);
+                    dirtyPending = !dirty.IsEmpty;
                 }
                 _outbox = null;
                 foreach (var (type, payload) in outbox)
                     _conn.SendAsync(type, payload, ct).AsTask().GetAwaiter().GetResult();
+                if (encodeVideo)
+                    EncodePrepared(ct); // kilit dışında: yavaş kodlama yakalamayı/diğer izleyicileri bekletmez
+                wait = Volatile.Read(ref _refresh) == 1 ? TimeSpan.Zero : NextCaptureTimeout(dirtyPending);
+                MaybeSendStats(ct); // S7 (HostSession.Video.cs)
             }
         }
         finally
         {
             _outbox = null;
+            _wakeOnAck = null;
             sub.Dispose();
         }
     }
@@ -672,10 +687,24 @@ internal sealed partial class HostSession
         SendSync(MessageType.Cursor, payload, ct);
     }
 
+    /// <summary>
+    /// Yeni kare gönderilebilir mi (S7 P5): onaysız kare sayısı pencerenin altında olmalı. Alt sınırın
+    /// (<see cref="Timings.MinUnackedFrames"/>) üstündeki kareler ayrıca yalnızca en eski onaysız kare taban RTT +
+    /// <see cref="Timings.QueueDelaySlack"/>'ten genç ise gönderilir: yavaş viewer/kuyruk varken pencere büyüse de
+    /// gecikme birikmez (yalnızca gerçekten RTT'nin doldurduğu boru hattı derinleşir).
+    /// </summary>
     private bool CanSendFrame()
     {
+        int window = CurrentWindow();
+        uint inFlight;
         lock (_ackLock)
-            return _lastSent - _lastAcked < (uint)_t.MaxUnackedFrames;
+            inFlight = _lastSent - _lastAcked;
+        if (inFlight >= (uint)window)
+            return false;
+        if (inFlight < (uint)Math.Max(1, _t.MinUnackedFrames))
+            return true;
+        long baseRtt = _adaptive.BaseDelayMs ?? 0;
+        return _adaptive.OldestInFlightMs() <= baseRtt + (long)_t.QueueDelaySlack.TotalMilliseconds;
     }
 
     /// <param name="quality">JPEG kalitesi (uyarlanabilir; hibrit yenilemede yüksek).</param>
@@ -710,15 +739,17 @@ internal sealed partial class HostSession
             return;
 
         uint frameNo;
+        int inFlight;
         lock (_ackLock)
         {
             frameNo = ++_lastSent;
-            int inFlight = (int)(_lastSent - _lastAcked);
+            inFlight = (int)(_lastSent - _lastAcked);
             if (inFlight > _maxInFlight)
                 _maxInFlight = inFlight;
         }
         var payload = Messages.EncodeTiles(frameNo, differ.Width, differ.Height, tiles);
         _adaptive.OnSent(frameNo, payload.Length);
+        NoteTilesSent(payload.Length, inFlight); // S7 ölçüm
         SendSync(MessageType.Tiles, payload, ct);
         Interlocked.Increment(ref _framesSent);
     }

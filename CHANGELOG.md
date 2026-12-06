@@ -36,6 +36,29 @@
 - Onaydan hemen sonra gelen sohbet/çizim kaybolmuyor: oturum arayüzü hazır olana kadar tamponda bekler (oturum başına
   ≤ 50, oturum bitince atılır).
 - Host klasör listelemesinde beklenmeyen hata viewer'ı 30 sn bekletmez: hemen `io` yanıtı.
+### Değişti (S7 P6: viewer boru hattı + bellek havuzu)
+- Viewer'da ağ okuma, çözme ve çizim ayrıldı: ağ iş parçacığı VIDEO_FRAME'i küçük bir sıraya (3 kare) koyar, UI'ı ve
+  çözücüyü beklemez (yalnızca çözücü kalıcı olarak yavaşsa sıra dolunca bekler — bellek/gecikme birikmez). Ayrı çözme
+  iş parçacığı tüm kareleri sırayla çözer (H.264 referans zinciri bozulmaz); UI yalnızca en son kareyi, atlanan karelerin
+  değişen bölgeleriyle birlikte çizer (`LatestFrameBuffer`). VIDEO_CONFIG ve TILES aynı sıradan geçer (sıra korunur).
+- Bellek: çözücü her karede yeni 8 MB BGRA dizisi ve MF çıktı örneği ayırmıyor; tamponlar çözücü/viewer boyunca yeniden
+  kullanılır (paylaşılan havuz değil, oturuma özel; boyut değişince sıfırlanmış yeni tampon). WriteableBitmap yalnızca
+  boyut değişince yeniden oluşturulur. Yeni ölçüm: `PERF viewer` (1080p kaydırma, 1800 kare, Gen2 GC ≤ 2).
+- `DecodedVideo.Bgra` artık yalnızca bir sonraki `Decode` çağrısına kadar geçerli (saklamak için kopyalanmalı).
+### Değişti (S7 P4/P5/P7: host video hızı)
+- **P4 kodlayıcı:** GOP ≈ sonsuz (600 sn; reddedilirse 60/10 sn); takılma sonrası anahtar kare kaldırıldı — anahtar kare
+  yalnızca akış başında, monitör değişince ve KEYFRAME_REQ ile. Asenkron (donanım) MFT'de `Sleep(1)` yoklaması yerine
+  ayrı olay iş parçacığında engelleyici `GetEvent` + olay tutamacı (IMFShutdown yoksa yoklama). `timeBeginPeriod(1)`
+  yalnızca kodlayıcı (video oturumu) yaşadıkça, Dispose'ta dengeli `timeEndPeriod`. "Varsa" `CODECAPI_AVScenarioInfo =
+  DisplayRemoting` ve `CODECAPI_AVEncCommonBufferSize` ≈ 100 ms (reddedilirse sessizce geçilir).
+- **P5 akış denetimi:** uçuştaki kare penceresi `clamp(⌈bit hızı × taban RTT / ortalama kare⌉, 2, 8)`; 2'nin üstündeki
+  kareler yalnızca en eski onaysız kare taban RTT + 50 ms'den gençse (yavaş viewer'da gecikme birikmez). Viewer
+  VIDEO_FRAME için ACK'ı varışta, çözmeden önce gönderir; ACK host'un yakalama döngüsünü hemen uyandırır. Tel biçimi
+  değişmedi (eski uçlar çalışır); docs/protocol.md §4.1/§4.3 güncellendi.
+- **P7 kare hızı ve NV12:** kare hızı tavanı donanım kodlayıcıda 60, yazılım kodlayıcı ve JPEG'de 30. Kodlayıcı kalıcı bir
+  NV12 tamponu tutar ve yalnızca değişen bölgeleri dönüştürür (`Nv12Converter.FromBgraRegion`, `Nv12Frame`; tam dönüşümle
+  bayt bayt aynı — Linux testleri). `IVideoEncoder` iki aşamalı: `Stage` ortak ekran kilidi altında, `EncodeStaged`
+  kilit dışında (yavaş kodlama yakalamayı ve diğer izleyicileri bekletmez). Kare hızı adımlaması alt-milisaniye saatle.
 
 ### Eklendi (oturum açma bilgisi yazma)
 - Viewer → Oturum araçları → **Kullanıcı adı ve şifre yaz…**: uzak bilgisayarın oturum açma / etki alanı (domain) ekranına

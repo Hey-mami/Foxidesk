@@ -97,7 +97,13 @@ public sealed class VideoEndToEndTests
         Assert.Equal(nos.Order(), nos);
         Assert.True(h.Sessions.TryPeek(out var session));
         Assert.Equal("h264", session!.NegotiatedCodec);
-        Assert.True(session.MaxInFlightObserved <= 2);
+        Assert.InRange(session.MaxInFlightObserved, 1, Timings.Default.MaxUnackedFrames);
+        // S7 (P4): kesintisiz akışta tek anahtar kare (başlangıç); GOP sonsuz.
+        Assert.Equal(1, rec.Frames.Count(f => f.Keyframe));
+        // S7 (P7): kodlayıcıya yalnızca değişen bölgeler hazırlandı ve kopyası her seferinde ekranla aynıydı.
+        Assert.Equal(0, video.StageMismatches);
+        Assert.True(video.StagedPixels < (long)video.StageCount * 256 * 192 / 2,
+            $"artımlı hazırlık bekleniyordu: {video.StagedPixels} piksel / {video.StageCount} hazırlık");
     }
 
     [Fact]
@@ -234,7 +240,9 @@ public sealed class VideoEndToEndTests
         rec.Start();
         await Wait.UntilAsync(() => rec.Frames.Count >= 8, "frames", 20_000);
         Assert.True(h.Sessions.TryPeek(out var session));
-        Assert.Equal(2, session!.MaxInFlightObserved);
+        // S7 (P5): yerelde kareler küçük olduğundan pencere 8'e çıkabilir; yavaş viewer'da alt sınırın (2) üstüne yalnızca
+        // en eski onaysız kare taban RTT + 50 ms'den gençken çıkılır (gecikme: Slow_decoder_does_not_accumulate_latency…).
+        Assert.InRange(session!.MaxInFlightObserved, 2, Timings.Default.MaxUnackedFrames);
         // Yakalanan karelerin çoğu kodlanmadı (atlandı) ama zincir sağlam.
         Assert.True(h.Platform.FramesCaptured > video.EncodeCount * 2,
             $"captured={h.Platform.FramesCaptured} encoded={video.EncodeCount}");
@@ -290,5 +298,137 @@ public sealed class VideoEndToEndTests
         var rtt = await measured.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.InRange(rtt, TimeSpan.Zero, TimeSpan.FromSeconds(5));
         Assert.NotNull(v.RoundTripTime);
+    }
+
+    // ── S7 (P4/P5/P7) ────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Slow_decoder_does_not_accumulate_latency_or_frames()
+    {
+        // S7 (P5): erken ACK + uyarlanır pencere yavaş çözücüde gecikme/bellek biriktirmemeli: kodlama → işleyici süresi
+        // sınırlı kalır ve büyümez, host'un gönderip viewer'ın henüz işlemediği kare sayısı pencereyi aşmaz.
+        var video = new FakeVideoFactory();
+        await using var h = await StartHost(video);
+        await using var v = await h.ConnectAsync(H264);
+        var latencies = new ConcurrentQueue<double>();
+        int maxQueued = 0;
+        var rec = new VideoViewer(v);
+        rec.OnFrame = f =>
+        {
+            uint seq = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(f.Data.AsSpan(5));
+            if (video.EncodedAt.TryGetValue(seq, out long at))
+                latencies.Enqueue(System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds);
+            if (h.Sessions.TryPeek(out var hs))
+                maxQueued = Math.Max(maxQueued, (int)(hs.LastSentFrameNo - f.FrameNo));
+            Thread.Sleep(100); // yavaş çözücü
+        };
+        rec.Start();
+        await Wait.UntilAsync(() => latencies.Count >= 16, "frames", 30_000);
+        var l = latencies.ToArray();
+        double early = l.Skip(3).Take(5).Max(), late = l.Skip(11).Take(5).Max();
+        // 2 kare uçuşta + 100 ms çözme ≈ 100–250 ms; pencere 8 dolsaydı ~800 ms'ye birikirdi.
+        Assert.True(late < 600, $"gecikme birikti: {string.Join(", ", l.Select(x => x.ToString("F0")))}");
+        Assert.True(late < early + 200, $"gecikme büyüyor: erken {early:F0} ms, geç {late:F0} ms");
+        Assert.InRange(maxQueued, 0, Timings.Default.MaxUnackedFrames);
+        Assert.Equal(0, rec.DecodeErrors);
+    }
+
+    [Fact]
+    public async Task Window_grows_with_round_trip_time_and_keeps_frame_rate()
+    {
+        // S7 (P5): 200 ms RTT'de sabit 2 karelik pencere en çok ~10 fps verirdi; bant × RTT / kare boyutu penceresiyle
+        // (≤ 8) yazılım tavanı olan 30 fps'e yaklaşılır. Yalnızca pencereyi sınamak için AIMD sabitlenir (fps 30, tıkanıklık
+        // eşikleri yüksek): yüklü CI makinesinde gecikmeli sahte relay'in zamanlayıcı titremesi kare hızını düşürmesin.
+        var video = new FakeVideoFactory { Padding = 2000 };
+        var timings = Fast with
+        {
+            QueueDelaySlack = TimeSpan.FromMilliseconds(100), // Windows'ta Task.Delay ~15 ms adımlı: relay titremesine pay
+            Adaptive = AdaptiveLimits.Default with
+            {
+                MinFps = 30,
+                CongestionDelay = TimeSpan.FromSeconds(5),
+                StallTimeout = TimeSpan.FromSeconds(5),
+            },
+        };
+        await using var h = await StartHost(video, timings);
+        h.Relay.ForwardDelay = TimeSpan.FromMilliseconds(100);
+        await using var v = await h.ConnectAsync(H264);
+        var rec = new VideoViewer(v).Start();
+        await Wait.UntilAsync(() => rec.Frames.Count >= 15, "warm-up frames", 20_000);
+        int before = rec.Frames.Count;
+        await Task.Delay(2000);
+        int frames = rec.Frames.Count - before;
+        Assert.True(h.Sessions.TryPeek(out var session));
+        Assert.True(frames >= 30, $"2 sn'de {frames} kare (pencere {session!.LastWindow}, uçuşta en çok {session.MaxInFlightObserved})");
+        Assert.InRange(session!.MaxInFlightObserved, 3, Timings.Default.MaxUnackedFrames);
+        Assert.Equal(0, rec.DecodeErrors);
+    }
+
+    [Fact]
+    public async Task Stall_does_not_trigger_keyframe()
+    {
+        // S7 (P4): eskiden ≥ 1 sn geri basınçtan sonra anahtar kare gönderilirdi (bant patlaması). Artık yalnızca başlangıçta
+        // ve istek üzerine.
+        var video = new FakeVideoFactory();
+        await using var h = await StartHost(video);
+        await using var v = await h.ConnectAsync(H264);
+        int n = 0;
+        var rec = new VideoViewer(v);
+        rec.OnFrame = _ =>
+        {
+            if (Interlocked.Increment(ref n) == 3)
+                Thread.Sleep(1500); // takılma
+        };
+        rec.Start();
+        await Wait.UntilAsync(() => rec.Frames.Count >= 12, "frames after stall", 20_000);
+        Assert.Equal(1, rec.Frames.Count(f => f.Keyframe));
+        Assert.Equal(0, rec.DecodeErrors);
+        Assert.True(h.Sessions.TryPeek(out var session));
+        Assert.Equal(1, session!.KeyframesSent);
+    }
+
+    [Theory]
+    [InlineData(true, 60)]
+    [InlineData(false, 30)]
+    public async Task Frame_rate_ceiling_depends_on_encoder(bool hardware, int expected)
+    {
+        // S7 (P7): donanım kodlayıcıda 60, yazılımda 30 fps tavanı; kodlayıcıya 60 bildirilir (yazılım kendisi kırpar).
+        var video = new FakeVideoFactory { Hardware = hardware };
+        await using var h = await StartHost(video);
+        await using var v = await h.ConnectAsync(H264);
+        var rec = new VideoViewer(v).Start();
+        await Wait.UntilAsync(() => rec.Frames.Count >= 3, "frames");
+        Assert.True(h.Sessions.TryPeek(out var session));
+        Assert.Equal(expected, session!.Adaptive.Fps);
+        Assert.Equal(60, Assert.Single(video.Created).Fps);
+    }
+
+    [Fact]
+    public async Task Jpeg_session_keeps_30_fps_ceiling()
+    {
+        await using var h = await StartHost(null);
+        await using var v = await h.ConnectAsync(H264);
+        var rec = new VideoViewer(v).Start();
+        await Wait.UntilAsync(() => rec.Tiles.Count >= 3, "tiles");
+        Assert.True(h.Sessions.TryPeek(out var session));
+        Assert.Equal(30, session!.Adaptive.Fps);
+    }
+
+    [Fact]
+    public async Task Slow_encoding_happens_outside_the_screen_lock()
+    {
+        // S7 (P7): kodlama ortak ekran kilidi dışında. Kilit altında 150 ms kodlansaydı yakalayıcı (yazma kilidi) her
+        // kodlamada beklerdi: saniyede ~7 kare. Kilit dışında yakalama hızı (~5 ms) sürer.
+        var video = new FakeVideoFactory { EncodeDelay = TimeSpan.FromMilliseconds(150) };
+        await using var h = await StartHost(video);
+        await using var v = await h.ConnectAsync(H264);
+        var rec = new VideoViewer(v).Start();
+        await Wait.UntilAsync(() => rec.Frames.Count >= 2, "frames");
+        int capturedBefore = h.Platform.FramesCaptured, encodedBefore = video.EncodeCount;
+        await Task.Delay(1000);
+        int captured = h.Platform.FramesCaptured - capturedBefore, encoded = video.EncodeCount - encodedBefore;
+        Assert.True(captured >= 25 && captured > encoded * 3, $"yakalanan {captured}, kodlanan {encoded} (1 sn)");
+        Assert.Equal(0, video.StageMismatches);
+        Assert.Equal(0, rec.DecodeErrors);
     }
 }

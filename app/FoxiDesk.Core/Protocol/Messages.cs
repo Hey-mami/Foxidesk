@@ -32,6 +32,9 @@ internal sealed record HelloMessage(string Name, string Role, IReadOnlyList<stri
 
     /// <summary>S5-1: çizim destekleniyor (<c>caps.annotate</c>; host: kaplama var, viewer: çizebilir).</summary>
     public bool Annotate { get; init; }
+
+    /// <summary>S7 (viewer → host): VIDEO_STATS ölçümleri gösterilebilir (<c>caps.stats</c>).</summary>
+    public bool Stats { get; init; }
 }
 
 internal sealed record ConsentMessage(bool Accepted, Permissions Permissions, string? Reason);
@@ -63,6 +66,7 @@ internal static class Messages
             Chat = m.Chat ? true : null,
             Annotate = m.Annotate ? true : null,
             DomainAuth = m.DomainAuth ? true : null,
+            Stats = m.Stats ? true : null,
         },
     }, CoreJsonContext.Default.HelloDto);
 
@@ -86,6 +90,7 @@ internal static class Messages
             Chat = d.Caps?.Chat == true,
             Annotate = d.Caps?.Annotate == true,
             DomainAuth = d.Caps?.DomainAuth == true,
+            Stats = d.Caps?.Stats == true,
         };
     }
 

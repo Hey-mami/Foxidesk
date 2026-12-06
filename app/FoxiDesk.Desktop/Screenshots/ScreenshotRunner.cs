@@ -424,6 +424,14 @@ public static class ScreenshotRunner
             return w;
         });
         yield return ($"{n++}-viewer-tools-menu", Viewer.ViewerWindow.CreateToolsSample); // S5-3
+        // S7: Ctrl+Shift+D ölçüm paneli (örnek sayılar); geniş ve en dar pencere.
+        yield return ("97-viewer-metrics", () => Viewer.ViewerWindow.CreateSample("metrics"));
+        yield return ("98-viewer-metrics-narrow", () =>
+        {
+            var w = Viewer.ViewerWindow.CreateSample("metrics");
+            w.Width = 640;
+            return w;
+        });
 
         yield return ("70-banner-control", () => new SessionBannerWindow(Sessions(SampleSession(control: true)), null, default, live: false));
         yield return ("71-banner-view", () => new SessionBannerWindow(Sessions(SampleSession(control: false)), null, default, live: false));

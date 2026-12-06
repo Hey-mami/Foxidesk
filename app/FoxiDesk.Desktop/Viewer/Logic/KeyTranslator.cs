@@ -72,6 +72,12 @@ internal sealed class KeyTranslator
     public event Action<ushort, bool, bool>? Key;
     public event Action<string>? Text;
     public event Action? FullscreenToggle;
+    /// <summary>S7: Ctrl+Shift+D — ölçüm paneli (yerelde kalır, uzağa gitmez).</summary>
+    public event Action? StatsToggle;
+
+    public const int VK_D = 0x44;
+    public const ushort ScanLShift = 0x2A, ScanRShift = 0x36;
+    private bool _swallowD;
 
     public static bool IsKeyMessage(int msg) => msg is WM_KEYDOWN or WM_KEYUP or WM_SYSKEYDOWN or WM_SYSKEYUP;
     public static bool IsCharMessage(int msg) => msg is WM_CHAR or WM_SYSCHAR or WM_DEADCHAR or WM_SYSDEADCHAR;
@@ -93,6 +99,21 @@ internal sealed class KeyTranslator
             return true;
         }
         if (!InputEnabled) return false;
+        if (vk == VK_D)
+        {
+            // Ctrl+Shift+D: ölçüm paneli. Basış ve bırakması uzağa gönderilmez (Ctrl/Shift normal şekilde bırakılır).
+            if (!up && IsDown(ScanCtrl) && (IsDown(ScanLShift) || IsDown(ScanRShift)))
+            {
+                _swallowD = true;
+                StatsToggle?.Invoke();
+                return true;
+            }
+            if (up && _swallowD)
+            {
+                _swallowD = false;
+                return true;
+            }
+        }
         // Önceki tuşun WM_CHAR'ları bitti (TranslateMessage hepsini bir sonraki tuş mesajından önce kuyruğa koyar).
         _expectChar = false;
         if (scan == 0) return true;
@@ -135,6 +156,8 @@ internal sealed class KeyTranslator
         }
         return true;
     }
+
+    private bool IsDown(ushort scan) => _pressed.Contains((scan, false)) || _pressed.Contains((scan, true));
 
     /// <summary>Metin modu: bu tuş basışı yazdırılabilir bir karakter (veya ölü tuş) üretecek mi?</summary>
     private bool CharFollows(IKeyLookahead lookahead)
