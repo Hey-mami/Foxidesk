@@ -128,6 +128,9 @@ finally {
     foreach ($f in @((Join-Path $env:APPDATA 'FoxiDesk\app.log'), 'C:\Users\fxduman\AppData\Roaming\FoxiDesk\app.log')) {
         if (Test-Path $f) { Write-Host "--- $f"; Get-Content $f -Tail 25 | ForEach-Object { Write-Host "  $_" } } else { Write-Host "--- yok: $f" }
     }
+    Get-ChildItem C:\Users -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "profil: $($_.FullName)" }
+    Get-ChildItem C:\Users -Recurse -Force -Filter app.log -ErrorAction SilentlyContinue | Where-Object FullName -like '*FoxiDesk*' |
+        ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 30 | ForEach-Object { Write-Host "  $_" } }
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-10) } -MaxEvents 5 -ErrorAction SilentlyContinue |
         ForEach-Object { Write-Host "olay: $($_.ProviderName) $($_.Message.Split([char]10)[0..6] -join ' | ')" }
     foreach ($p in @($viewP, $hostP)) {
