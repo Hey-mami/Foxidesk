@@ -91,5 +91,15 @@ Olay Günlüğü + bilgisayar adıyla bağlanma. WiX (MSI aracı) eklenmesi onay
 | S6-4 | **Windows Olay Günlüğü** denetim kaydı + **bilgisayar adıyla bağlanma** (yalnızca GPO ile açılır) | atandı |
 | S6-5 | Terminal Server oturum seçimi, kod imzası (sertifika ürün sahibinden) | bekliyor |
 
+## Sprint 7 — Hız ve akıcılık (docs/arge/hiz-akicilik.md)
+| ID | İş | Durum |
+|---|---|---|
+| S7-P1/P2 | Ölçüm: Ctrl+Shift+D metrik kaplaması (VIDEO_STATS), `--latency-pattern` ölçüm penceresi + AnyDesk ile yan yana test belgesi | atandı |
+| S7-P3 | Yerel imleçte uzak imleç şekli (kontrol açıkken bir tur gecikmesi yok) | atandı |
+| S7-P4 | Kodlayıcı: anahtar kare yalnızca istek üzerine, olay tabanlı bekleme, timeBeginPeriod yalnızca oturumda, düşük gecikme ayarları | atandı |
+| S7-P5 | Uçuştaki kare penceresi bitrate×RTT (2–8), viewer varışta ACK | atandı |
+| S7-P6/P7 | Viewer: ayrı çözme iş parçacığı, yalnızca son kare, tampon yeniden kullanımı; donanımda 60 fps, yalnızca değişen karolar NV12 | atandı |
+| S7-ileri | DXVA çözme, D3D11 swapchain, GCC benzeri hız denetimi, sıfır kopya GPU, QUIC (Win11+) | bekliyor |
+
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
