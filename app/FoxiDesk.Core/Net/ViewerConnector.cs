@@ -297,6 +297,7 @@ public static class ViewerConnector
                     {
                         Unattended = options.UnattendedPassword is not null || options.DomainAuth is not null,
                         DomainAuth = options.DomainAuth is not null, // S6-3
+                        DomainNtlm = options.DomainAuth?.AcceptsNtlm == true, // hata avı 2
                         Chat = true,
                         Annotate = true,
                     }), ct)

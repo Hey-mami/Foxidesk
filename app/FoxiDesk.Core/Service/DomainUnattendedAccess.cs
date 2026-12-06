@@ -74,7 +74,14 @@ public sealed class DomainUnattendedAccess
     /// SSPI'ye gitmeden önceki denetimler: açık mı, grup var mı, bilgisayar domain üyesi mi (SPN), cihaz izinli mi
     /// (gerekiyorsa), bu cihaz beklemede/kilitli mi, genel hız sınırı. Kabul edilen her deneme hız penceresine sayılır.
     /// </summary>
-    public DomainAuthAdmission Admit(byte[] viewerSpkiSha256)
+    public DomainAuthAdmission Admit(byte[] viewerSpkiSha256) => Admit(viewerSpkiSha256, viewerAcceptsNtlm: true);
+
+    /// <summary>
+    /// Hata avı 2: <paramref name="viewerAcceptsNtlm"/> false ise (viewer HELLO'da <c>caps.domainNtlm</c> demedi) host'un
+    /// NTLM ilkesi açık olsa da paket <c>Kerberos</c> kalır — NTLM'e izni olmayan viewer Negotiate'i reddedip Kerberos'u
+    /// da kaybetmesin. NTLM yalnızca iki uç da açıkça izin verdiğinde.
+    /// </summary>
+    public DomainAuthAdmission Admit(byte[] viewerSpkiSha256, bool viewerAcceptsNtlm)
     {
         ArgumentNullException.ThrowIfNull(viewerSpkiSha256);
         var policy = CurrentPolicy();
@@ -93,7 +100,7 @@ public sealed class DomainUnattendedAccess
         if (package != DomainAuthMessages.Kerberos && !(AllowNtlmForTesting && package == DomainAuthMessages.Ntlm))
             return Deny("domain_pkg");
         // NTLM'e düşüş yalnızca Grup İlkesi açıkça izin verdiyse (varsayılan: yalnızca Kerberos).
-        if (policy.AllowNtlm && package == DomainAuthMessages.Kerberos)
+        if (policy.AllowNtlm && viewerAcceptsNtlm && package == DomainAuthMessages.Kerberos)
             package = DomainAuthMessages.Negotiate;
         if (policy.RequireKnownDevice && _isKnownDevice?.Invoke(viewerSpkiSha256) != true)
         {

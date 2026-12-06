@@ -26,6 +26,9 @@ public sealed class NegotiateDomainClient : IDomainAuthClient
     /// </summary>
     public bool AllowNtlm { get; init; }
 
+    /// <summary>Hata avı 2: HELLO <c>caps.domainNtlm</c> (bkz. <see cref="IDomainAuthClient.AcceptsNtlm"/>).</summary>
+    public bool AcceptsNtlm => AllowNtlm || AllowNtlmForTesting;
+
     /// <summary>Yalnızca Windows CI testleri: NTLM'e izin ver (domain olmayan koşucu). Üretimde açılmaz.</summary>
     internal bool AllowNtlmForTesting { get; init; }
 

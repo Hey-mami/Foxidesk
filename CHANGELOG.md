@@ -1,6 +1,29 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Düzeltildi (hata avı 2)
+- **Güvenlik — Kerberos bileti yalnızca doğru bilgisayara:** viewer, host'un bildirdiği SPN'i bilet istemeden önce denetler.
+  Adla bağlanıldıysa SPN'in bilgisayar kısmı o adla eşleşmeli (kısa ad ↔ FQDN'in ilk etiketi); ID/IP ile bağlanıldıysa SPN
+  ilk başarılı karşılıklı doğrulamada o cihaza sabitlenir (`known_hosts.json` `spns`), değişirse bilet üretilmeden
+  `domain_spn_mismatch` ("Güvenlik uyarısı") ile kapanır. Bağlanırken "Windows hesabıyla doğrulanıyor: pc03.corp…" görünür.
+  Core: `IDomainSpnPins`, `ViewerSession.DomainAuthStarted`.
+- Host NTLM ilkesi açıkken NTLM izni olmayan viewer Kerberos'u da kaybediyordu: viewer HELLO'da `caps.domainNtlm` ile
+  tercihini bildirir; host yalnızca iki uç da izin verirse `Negotiate`, aksi hâlde `Kerberos` ister.
+- Çoklu izleyicide çizim kaplamaları üst üste binip ekranı %50'den fazla karartabiliyordu: monitör başına **tek** paylaşılan
+  kaplama, tek grup saydamlığı; "Temizle" ve oturum bitişi yalnızca o oturumun çizimlerini siler.
+- Bantta sohbet/çizim düğmeleri oturuma özgü değerleri kullanır (ilke + karşı tarafın yetenekleri; `HostAgent.IsChatAvailable`,
+  `IsAnnotationAvailable`).
+- Katılımsız erişim yönetici penceresi: ilke yasaklarken yalnızca **açmak** reddedilir; kapatmak, cihaz çıkarmak ve yeni
+  "Şifreyi sil" düğmesi serbest.
+- Servis modunda (dosya alıcısı yok) "Dosya gönderebilir" sunulmuyor ve etkin izinde kapalı.
+- Uzaktan yeniden başlatma: onay penceresi zaten açıksa `busy`, soracak arayüz yoksa `unavailable` bildirilir ve denetime
+  yazılır (eskiden `rejected`). `IHostSessionTools/IHostToolsUi.ConfirmRestartAsync` → `RestartConfirmation`.
+- Kurum gelen bağlantıları kapattıysa host HELLO'da görünen adını göndermez.
+- Ana pencerede "Katılımsız erişim AÇIK" yalnızca ilke de izin veriyorsa; bilgisayar adı yayını ilkesi değişince duyuru
+  yeniden başlatmasız güncellenir; host yeniden başlatma hatası sessizce kaybolmaz (hata durumu + log).
+- Olay Günlüğü ilkesi her denetim kaydında tüm ilkeyi (grup adı çevirisi dahil) okuyordu: artık tek DWORD okunur
+  (arayüz donmaz). Domain/Olay Günlüğü ilkeleri de 64 bit kayıt defteri görünümünden okunur ve DWORD kuralı genel ilkelerle
+  aynı: `0` kapalı, sıfırdan farklı sayı açık.
 ### Düzeltildi (birleştirme sonrası Windows CI)
 - Bilgisayar adıyla bağlanma: aynı bilgisayarda birden fazla örnek varsa (ör. servis 45000, uygulama 45001) ilk portta
   ID uyuşmazlığında durmuyor, beklenen ID'yi taşıyan portu aramaya devam ediyor (uyuşmazlık yalnızca hiçbiri değilse bildirilir).

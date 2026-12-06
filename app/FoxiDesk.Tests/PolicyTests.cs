@@ -162,6 +162,15 @@ public sealed class PolicyTests
         Assert.Empty(consent.Requests); // kullanıcıya sorulmadı
         Assert.Empty(r.Tiles);
         Assert.Contains(h.Audit.Events, e => e.Event == "reject" && e.Detail == "policy");
+        Assert.Equal("?", v.PeerName); // hata avı 2: ret öncesi HELLO'da ad gönderilmez (boş ad viewer'da "?" = ad yok)
+    }
+
+    [Fact]
+    public async Task Host_name_is_sent_when_incoming_is_allowed()
+    {
+        await using var h = await Harness.StartAsync(FakeConsent.Accept(All));
+        await using var v = await h.ConnectAsync();
+        Assert.Equal("HostPC", v.PeerName);
     }
 
     [Fact]

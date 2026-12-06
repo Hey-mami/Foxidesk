@@ -505,7 +505,8 @@ public interface IDomainAuthContext : IDisposable { DomainAuthStep Step(ReadOnly
 public interface IDomainAuthServerContext : IDomainAuthContext { DomainPrincipal? Principal { get; } bool IsMember(string groupSid); }
 public interface IDomainAuthenticator { string? ServicePrincipalName { get; } string Package { get; }
     IDomainAuthServerContext Begin(ChannelBinding? binding, string package); }        // binding null → asla
-public interface IDomainAuthClient { IDomainAuthContext Begin(string spn, string package, ChannelBinding? binding); }
+public interface IDomainAuthClient { IDomainAuthContext Begin(string spn, string package, ChannelBinding? binding);
+    bool AcceptsNtlm => false; }   // hata avı 2: HELLO caps.domainNtlm; NegotiateDomainClient: AllowNtlm
 
 // FoxiDesk.Core.Net — viewer
 public sealed class NegotiateDomainClient : IDomainAuthClient { bool AllowNtlm { init; } } // yalnızca Kerberos; AllowNtlm = teknisyen GPO'su
@@ -524,6 +525,7 @@ public interface IManagedPolicySource { ManagedPolicy Read(); }        // Window
 public sealed record DomainAuthPolicy(bool Enabled, IReadOnlyList<string> AllowedGroupSids, bool RequireKnownDevice, bool ByPolicy, bool AllowNtlm = false)
 { static DomainAuthPolicy Effective(ServiceConfig config, ManagedPolicy policy); }  // ilke ezer; yerel ayar NTLM açamaz
 public sealed class DomainUnattendedAccess(IDomainAuthenticator, Func<DomainAuthPolicy>, Func<byte[], bool>? isKnownDevice, TimeProvider?);
+DomainUnattendedAccess.Admit(byte[] viewerSpki, bool viewerAcceptsNtlm)  // hata avı 2: Negotiate yalnızca iki uç da NTLM'e izin verirse
 HostAgent.DomainAuth       // DomainUnattendedAccess? (init); S6-2 AllowUnattended=0 ise oturuma verilmez
 SessionInfo.DomainUser     // doğrulanan ALAN\kullanıcı (bant gösterir)
 AuditEvent.User / UserSid  // denetim kaydında; belirteç asla

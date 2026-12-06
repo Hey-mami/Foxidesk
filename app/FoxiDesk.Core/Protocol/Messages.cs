@@ -30,6 +30,12 @@ internal sealed record HelloMessage(string Name, string Role, IReadOnlyList<stri
     /// </summary>
     public bool DomainAuth { get; init; }
 
+    /// <summary>
+    /// Hata avı 2 (viewer → host): viewer'ın ilkesi NTLM'e düşmeye izin veriyor (<c>caps.domainNtlm</c>). Yoksa host,
+    /// kendi ilkesi izin verse de <c>Negotiate</c> değil <c>Kerberos</c> ister (viewer Kerberos'u kaybetmesin).
+    /// </summary>
+    public bool DomainNtlm { get; init; }
+
     /// <summary>S5-1: çizim destekleniyor (<c>caps.annotate</c>; host: kaplama var, viewer: çizebilir).</summary>
     public bool Annotate { get; init; }
 }
@@ -63,6 +69,7 @@ internal static class Messages
             Chat = m.Chat ? true : null,
             Annotate = m.Annotate ? true : null,
             DomainAuth = m.DomainAuth ? true : null,
+            DomainNtlm = m.DomainNtlm ? true : null,
         },
     }, CoreJsonContext.Default.HelloDto);
 
@@ -86,6 +93,7 @@ internal static class Messages
             Chat = d.Caps?.Chat == true,
             Annotate = d.Caps?.Annotate == true,
             DomainAuth = d.Caps?.DomainAuth == true,
+            DomainNtlm = d.Caps?.DomainNtlm == true,
         };
     }
 

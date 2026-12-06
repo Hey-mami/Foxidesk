@@ -28,7 +28,7 @@ internal sealed partial class HostSession
         Service.DomainAuthAdmission admission;
         try
         {
-            admission = access.Admit(spki);
+            admission = access.Admit(spki, _viewerDomainNtlm);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

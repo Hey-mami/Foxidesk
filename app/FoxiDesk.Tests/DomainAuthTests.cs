@@ -269,6 +269,36 @@ public sealed class DomainAuthTests
         // Viewer: ilkesi yoksa host'un "Negotiate" isteğini reddeder.
         using var binding = new FakeBinding([1]);
         Assert.Throws<ArgumentException>(() => new NegotiateDomainClient().Begin(Spn, "Negotiate", binding));
+
+        // Hata avı 2: viewer NTLM'e izin vermiyorsa (caps.domainNtlm yok) host ilkesi açık olsa da Kerberos ister.
+        Assert.Equal("Kerberos", allowed.Admit(Spki(3), viewerAcceptsNtlm: false).Package);
+        Assert.Equal("Negotiate", allowed.Admit(Spki(4), viewerAcceptsNtlm: true).Package);
+        Assert.False(new NegotiateDomainClient().AcceptsNtlm);
+        Assert.True(new NegotiateDomainClient { AllowNtlm = true }.AcceptsNtlm);
+        Assert.False(((IDomainAuthClient)new FakeDomainClient()).AcceptsNtlm);
+    }
+
+    [Fact]
+    public void Hello_carries_viewer_ntlm_preference_only_when_true()
+    {
+        var plain = Messages.EncodeHello(HelloMessage.Create("A", ProtocolLimits.RoleViewer) with { Unattended = true, DomainAuth = true });
+        Assert.DoesNotContain("domainNtlm", Encoding.UTF8.GetString(plain), StringComparison.Ordinal);
+        Assert.False(Messages.DecodeHello(plain).DomainNtlm);
+        var ntlm = Messages.EncodeHello(HelloMessage.Create("A", ProtocolLimits.RoleViewer) with { Unattended = true, DomainAuth = true, DomainNtlm = true });
+        Assert.True(Messages.DecodeHello(ntlm).DomainNtlm);
+    }
+
+    [Fact]
+    public async Task Host_with_ntlm_policy_asks_kerberos_from_viewer_that_does_not_accept_ntlm()
+    {
+        var auth = new FakeDomainAuthenticator();
+        await using var h = await Harness.StartAsync(new Harness(FakeConsent.Reject(),
+            domainAuth: Access(auth, Policy(Group) with { AllowNtlm = true })));
+        var client = new FakeDomainClient(); // AcceptsNtlm = false; "Negotiate" gelirse Begin ArgumentException fırlatır
+        await using var v = await h.ConnectDomainAsync(client);
+        var rec = new ViewerRecorder(v).Start();
+        Assert.True((await rec.Consent.Task.WaitAsync(TimeSpan.FromSeconds(15))).Accepted);
+        Assert.Equal("Kerberos", Assert.Single(auth.Packages));
     }
 
     [Fact]

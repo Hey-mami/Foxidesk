@@ -28,6 +28,8 @@ internal sealed class CapsDto
     public bool? Annotate { get; set; }
     /// <summary>S6-3 (viewer): katılımsız erişimi şifre yerine domain (Kerberos) kimliğiyle isteyecek (§4.1.2).</summary>
     public bool? DomainAuth { get; set; }
+    /// <summary>Hata avı 2 (viewer): kendi ilkesi NTLM'e düşmeye izin veriyor; yoksa host <c>Negotiate</c> istemez, Kerberos ister.</summary>
+    public bool? DomainNtlm { get; set; }
 }
 
 /// <summary>S6-3: DOMAIN_AUTH_INFO (0x52) yükü.</summary>
