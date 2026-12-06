@@ -143,6 +143,80 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
         Assert.True(low > 0);
     }
 
+    /// <summary>S7 (P4): GOP ≈ sonsuz — 5 sn'lik akışta anahtar kare yalnızca başta ve istenince; yazılım tavanı 30 fps.</summary>
+    [WindowsFact]
+    public void Keyframes_only_at_start_and_on_request()
+    {
+        var factory = new MfVideoEncoderFactory("software");
+        using var enc = factory.Create(VideoCodecs.H264, new VideoEncoderSettings(320, 240, 2_000_000, 60));
+        var mf = Assert.IsType<MfH264Encoder>(enc);
+        output.WriteLine($"kodlayıcı {mf.Name}: fps {mf.Fps}, ayarlar: {mf.Tuning}");
+        Assert.Equal(30, mf.Fps);
+        int keys = 0, outputs = 0;
+        for (int t = 0; t < 150; t++)
+        {
+            var e = enc.Encode(Frame(320, 240, t), 320 * 4, forceKeyframe: t == 0 || t == 100);
+            if (e is null) continue;
+            outputs++;
+            if (e.Keyframe) keys++;
+        }
+        Assert.True(outputs >= 147, $"çıktı {outputs}/150");
+        Assert.Equal(2, keys);
+    }
+
+    /// <summary>S7 (P7): Stage (yalnızca değişen bant) + EncodeStaged, tam kare kodlamayla aynı görüntüyü verir.</summary>
+    [WindowsFact]
+    public void Incremental_stage_round_trips_like_full_frames()
+    {
+        const int w = 320, h = 240;
+        var factory = new MfVideoEncoderFactory("software");
+        using var enc = factory.Create(VideoCodecs.H264, new VideoEncoderSettings(w, h, 4_000_000, 30));
+        using var dec = MfVideoDecoderFactory.Shared.Create(VideoCodecs.H264, w, h);
+        var screen = Frame(w, h, 0);
+        double min = double.MaxValue;
+        int decoded = 0;
+        for (int t = 0; t < 30; t++)
+        {
+            IReadOnlyList<PixelRect>? dirty = null;
+            if (t > 0)
+            {
+                var band = new PixelRect((t * 10) % (w - 40), (t * 16) % (h - 32), 40, 32);
+                for (int y = band.Y; y < band.Y + band.Height; y++)
+                    for (int x = band.X; x < band.X + band.Width; x++)
+                    {
+                        int o = (y * w + x) * 4;
+                        screen[o] = (byte)(t * 8); screen[o + 1] = (byte)(255 - t * 8); screen[o + 2] = (byte)(x + y);
+                    }
+                dirty = [band];
+            }
+            enc.Stage(screen, w * 4, dirty);
+            var e = enc.EncodeStaged(t == 0);
+            if (e is null) continue;
+            var d = dec.Decode(e.AnnexB, e.Keyframe);
+            if (d is null) continue;
+            decoded++;
+            min = Math.Min(min, Psnr(screen, d.Bgra));
+        }
+        output.WriteLine($"artımlı: {decoded} çözüldü, min PSNR {min:F1} dB");
+        Assert.True(decoded >= 27, $"çözülen {decoded}/30");
+        Assert.True(min > 30, $"PSNR {min:F1} dB");
+    }
+
+    /// <summary>S7 (P4): kodlayıcı açıp kapatmak dengeli (timeBeginPeriod/timeEndPeriod, olay iş parçacığı); çift Dispose güvenli.</summary>
+    [WindowsFact]
+    public void Encoder_create_dispose_is_repeatable_and_dispose_safe()
+    {
+        var factory = new MfVideoEncoderFactory("");
+        for (int i = 0; i < 5; i++)
+        {
+            var enc = factory.Create(VideoCodecs.H264, new VideoEncoderSettings(160, 120, 1_000_000, 60));
+            Assert.NotNull(enc.Encode(Frame(160, 120, i), 160 * 4, true) ?? enc.Encode(Frame(160, 120, i), 160 * 4, false));
+            enc.Dispose();
+            enc.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => enc.EncodeStaged(false));
+        }
+    }
+
     [WindowsFact]
     public void Decoder_rejects_garbage_without_crashing()
     {
@@ -260,11 +334,40 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
             var s = v.Order().ToList();
             return $"ortanca {s[s.Count / 2]:F1} / p95 {s[Math.Min(s.Count - 1, (int)(s.Count * 0.95))]:F1} / en çok {s[^1]:F1} ms";
         }
-        output.WriteLine($"PERF 1080p kodlayıcı {factory.LastEncoderName} (donanım {enc.IsHardware}, profil {enc.Profile})");
+        // S7 (P7): aynı içerik, artımlı yol — ekran kilidi altında yalnızca değişen bant hazırlanır (Stage), kodlama ayrı.
+        using var inc = factory.Create(VideoCodecs.H264, new VideoEncoderSettings(w, h, 8_000_000, 30));
+        var screen2 = Frame(w, h, 0);
+        var stageMs = new List<double>();
+        var incMs = new List<double>();
+        int incKeys = 0;
+        for (int t = 0; t < frames; t++)
+        {
+            int band = (t * 64) % (h - 64);
+            for (int y = band; y < band + 64; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int o = (y * w + x) * 4;
+                    byte v = (byte)(((x / 3 + y + t * 5) % 7) < 2 ? 20 : 235);
+                    screen2[o] = v; screen2[o + 1] = v; screen2[o + 2] = v;
+                }
+            long t0 = Stopwatch.GetTimestamp();
+            inc.Stage(screen2, w * 4, t == 0 ? null : [new PixelRect(0, band, w, 64)]);
+            stageMs.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+            long t1 = Stopwatch.GetTimestamp();
+            var e = inc.EncodeStaged(t == 0);
+            incMs.Add(Stopwatch.GetElapsedTime(t1).TotalMilliseconds);
+            if (e is { Keyframe: true }) incKeys++;
+        }
+        var mf = (MfH264Encoder)enc;
+        output.WriteLine($"PERF 1080p kodlayıcı {factory.LastEncoderName} (donanım {enc.IsHardware}, profil {enc.Profile}, " +
+                         $"fps {mf.Fps}, ayarlar {mf.Tuning})");
         output.WriteLine($"PERF 1080p kodlama: {P(encMs)}");
         output.WriteLine($"PERF 1080p çözme: {P(decMs)}");
         output.WriteLine($"PERF 1080p {frames} kare, {decoded} çözüldü, anahtar {keys}, {bytes / 1024} KiB, " +
                          $"Gen2 GC {gen2}, ayrılan {alloc / (1024 * 1024)} MiB");
+        output.WriteLine($"PERF 1080p artımlı hazırlık (Stage, kilit altında): {P(stageMs)}");
+        output.WriteLine($"PERF 1080p artımlı kodlama (EncodeStaged, kilit dışında): {P(incMs)}; anahtar {incKeys}");
         Assert.True(decoded >= frames - 3, $"çözülen {decoded}/{frames}");
+        Assert.Equal(1, keys); // S7 (P4): GOP ≈ sonsuz
     }
 }

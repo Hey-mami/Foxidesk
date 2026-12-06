@@ -10,10 +10,10 @@ Taban: `origin/faz/ci-s5-all`. `faz/3-urun`'a birleştirilmedi.
 | P1 VIDEO_STATS (0x19) + Ctrl+Shift+D ölçüm paneli + CSV | Bitti (CI: Desktop testlerinde 1 dengesiz hata, aşağıda) | aae16d2 |
 | P2 `--latency-pattern` penceresi + `docs/HIZ-TESTI.md` | Bitti | 18deca6 |
 | P3 Denetimde imleç yerel fare konumunda çizilir | Bitti (CI sonucu bekleniyordu) | de92cca |
-| P4 Kodlayıcı: yalnızca istek üzerine anahtar kare, Sleep(1) yerine olay bekleme, timeBeginPeriod oturuma bağlı, düşük gecikme CODECAPI ayarları | Başlanmadı |  |
-| P5 Uyarlanır uçuş penceresi clamp(bitrate×RTT/ortalama kare, 2, 8), varışta ACK, sınırlı kuyruklar | Başlanmadı (kanca hazır: `HostSession.Video.cs` `CurrentWindow()`) |  |
+| P4 Kodlayıcı: yalnızca istek üzerine anahtar kare, Sleep(1) yerine olay bekleme, timeBeginPeriod oturuma bağlı, düşük gecikme CODECAPI ayarları | Bitti (`faz/ci-s7-host`; donanım/asenkron yol CI'da sınanamaz — GPU yok) | S7 P4 commit'i |
+| P5 Uyarlanır uçuş penceresi clamp(bitrate×RTT/ortalama kare, 2, 8), varışta ACK, sınırlı kuyruklar | Bitti (`faz/ci-s7-host`; `FlightWindow`, ViewerSession'da VIDEO_FRAME ACK'ı işleyiciden önce) | S7 P5 commit'i |
 | P6 Viewer: ayrı çözme iş parçacığı, yalnızca en yeni kare, tampon yeniden kullanımı | Başlanmadı |  |
-| P7 60 fps (donanım) / 30 (yazılım/JPEG), kirli bölge NV12, ScreenFeed kilidi dışında kodlama | Başlanmadı |  |
+| P7 60 fps (donanım) / 30 (yazılım/JPEG), kirli bölge NV12, ScreenFeed kilidi dışında kodlama | Bitti (`faz/ci-s7-host`; `IVideoEncoder.Stage/EncodeStaged`, `Nv12Frame`) | S7 P7 commit'i |
 | Faz sonu: CHANGELOG.md, docs/NEXT.md, güvenlik özeti | Yapılmadı |  |
 
 ## Bilinen CI durumu
