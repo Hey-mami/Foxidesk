@@ -78,5 +78,18 @@ v0.1 (`faz/2-uygulama`) kullanıcı testinde kalırken, otomatik testlerle doğr
 
 Bilinçli olarak eklenmeyenler: gizlilik modu / ekran karartma (Kural 1), kullanıcı girdisini gizlice engelleme. Oturum kaydı KVKK nedeniyle sonra.
 
+## Sprint 6 — Domain (kurumsal dağıtım) + istemci hata avı
+Ürün sahibi kararı (2026-12-06): İleride domain kullanıcılarına kurulacak. Seçilenler: MSI + GPO, domain grubuyla yetki,
+Olay Günlüğü + bilgisayar adıyla bağlanma. WiX (MSI aracı) eklenmesi onaylandı (ADR gerekli). Terminal Server ve kod imzası sonra.
+
+| ID | İş | Durum |
+|---|---|---|
+| S6-0 | **İstemci hata avı**: bağımsız kod incelemesi (Core + Windows + Desktop) + güvenlik incelemesi, bulguların düzeltilmesi | atandı |
+| S6-1 | **MSI paketi (WiX)** — sessiz kurulum (GPO/Intune/SCCM), servis + güvenlik duvarı kuralı, temiz kaldırma; ADR | atandı |
+| S6-2 | **Grup İlkesi (ADMX/ADML)** — HKLM\Software\Policies altında kilitli ayarlar (katılımsız, dosya alma, en fazla bağlantı, sohbet/çizim, yeniden başlatma, bilgisayar adı yayını) | atandı |
+| S6-3 | **Domain grubuyla katılımsız yetki** — teknisyen kendi AD hesabıyla doğrulanır, yalnızca izinli grup (ör. IT-Destek); ortak şifreye alternatif | atandı |
+| S6-4 | **Windows Olay Günlüğü** denetim kaydı + **bilgisayar adıyla bağlanma** (yalnızca GPO ile açılır) | atandı |
+| S6-5 | Terminal Server oturum seçimi, kod imzası (sertifika ürün sahibinden) | bekliyor |
+
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
