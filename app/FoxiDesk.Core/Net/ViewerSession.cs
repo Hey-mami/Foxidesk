@@ -440,7 +440,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
     private static string WireReason(string reason) => reason switch
     {
         CloseReasons.Timeout or CloseReasons.Protocol or CloseReasons.Error => reason,
-        CloseReasons.DomainAuthFailed => CloseReasons.Error,
+        CloseReasons.DomainAuthFailed or CloseReasons.DomainSpnMismatch => CloseReasons.Error,
         _ => CloseReasons.User,
     };
 
@@ -456,6 +456,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
     private static string ReasonFor(Exception ex) => ex switch
     {
         ProtocolException => CloseReasons.Protocol,
+        DomainSpnMismatchException => CloseReasons.DomainSpnMismatch,
         DomainAuthException => CloseReasons.DomainAuthFailed,
         TimeoutException => CloseReasons.Timeout,
         IOException or ObjectDisposedException => CloseReasons.ConnectionLost,

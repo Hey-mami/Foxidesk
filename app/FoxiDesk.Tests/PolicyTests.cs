@@ -162,6 +162,15 @@ public sealed class PolicyTests
         Assert.Empty(consent.Requests); // kullanıcıya sorulmadı
         Assert.Empty(r.Tiles);
         Assert.Contains(h.Audit.Events, e => e.Event == "reject" && e.Detail == "policy");
+        Assert.Equal("?", v.PeerName); // hata avı 2: ret öncesi HELLO'da ad gönderilmez (boş ad viewer'da "?" = ad yok)
+    }
+
+    [Fact]
+    public async Task Host_name_is_sent_when_incoming_is_allowed()
+    {
+        await using var h = await Harness.StartAsync(FakeConsent.Accept(All));
+        await using var v = await h.ConnectAsync();
+        Assert.Equal("HostPC", v.PeerName);
     }
 
     [Fact]
@@ -236,6 +245,12 @@ public sealed class PolicyTests
         Assert.True((await r.Consent.Task.WaitAsync(TimeSpan.FromSeconds(10))).Accepted);
         Assert.False(v.PeerSupportsChat);
         Assert.False(v.PeerSupportsAnnotation);
+        // Hata avı 2: bant düğmeleri oturuma özgü değeri kullanır (ajan geneli ChatEnabled/AnnotationSupported true olsa da).
+        await Wait.UntilAsync(() => !h.Started.IsEmpty, "started");
+        var sid = h.Started.First().SessionId;
+        Assert.True(h.Agent.ChatEnabled);
+        Assert.False(h.Agent.IsChatAvailable(sid));
+        Assert.False(h.Agent.IsAnnotationAvailable(sid));
         await Task.Delay(300);
         Assert.Null(v.HostTools); // TOOLS_INFO gönderilmedi
         Assert.False(Assert.Single(((FakeConsent)h.Platform.Consent).Requests).OfferUnattendedAllowlist);

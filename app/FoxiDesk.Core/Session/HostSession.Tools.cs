@@ -224,8 +224,14 @@ internal sealed partial class HostSession
         timeout.CancelAfter(RestartConfirmTimeout);
         try
         {
-            bool yes = await tools.ConfirmRestartAsync(_peerName, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
-            return yes ? null : RestartReasons.Rejected;
+            var answer = await tools.ConfirmRestartAsync(_peerName, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+            return answer switch // hata avı 2: meşgul / arayüz yok "rejected" diye bildirilmez
+            {
+                RestartConfirmation.Yes => null,
+                RestartConfirmation.Busy => RestartReasons.Busy,
+                RestartConfirmation.Unavailable => RestartReasons.Unavailable,
+                _ => RestartReasons.Rejected,
+            };
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

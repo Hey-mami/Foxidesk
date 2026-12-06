@@ -158,9 +158,11 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x7E | PING | ↔ | `u64` gönderenin zaman damgası (ms) |
 | 0x7F | CLOSE | ↔ | JSON `{"reason":"user"}` |
 
+**HELLO adı (hata avı 2):** kurum gelen bağlantıları kapattıysa (`DisableIncoming`, S6-2) host HELLO'da görünen ad göndermez (boş ad; viewer "ad yok" gösterir) — reddedilecek bağlantıya ad açıklanmaz (W-6).
+
 **HELLO yetenekleri (S4-2):** `caps.sas` (host → viewer, bool): uzaktan Ctrl+Alt+Del destekleniyor (servis modu + `SoftwareSASGeneration` ilkesi). `caps.unattended` (viewer → host, bool): viewer HELLO'dan hemen sonra UNATTENDED_AUTH gönderecek. İkisi de yalnızca `true` iken yazılır; eksik = `false` (eski sürümlerle uyumlu).
 
-**HELLO yetenekleri (S6-3):** `caps.domainAuth` (viewer → host, bool): `caps.unattended` ile birlikte gelir; viewer şifre yerine Windows domain kimliğiyle (§4.1.2) doğrulanacak. Bu durumda UNATTENDED_AUTH gönderilirse protokol ihlali.
+**HELLO yetenekleri (S6-3):** `caps.domainAuth` (viewer → host, bool): `caps.unattended` ile birlikte gelir; viewer şifre yerine Windows domain kimliğiyle (§4.1.2) doğrulanacak. Bu durumda UNATTENDED_AUTH gönderilirse protokol ihlali. `caps.domainNtlm` (viewer → host, bool; hata avı 2): viewer'ın kendi `DomainAuthAllowNtlm` ilkesi açık — host yalnızca bu varken `pkg:"Negotiate"` ister.
 
 **HELLO yetenekleri (S5-1):** `caps.chat` (↔, bool): sohbet destekleniyor. `caps.annotate` (↔, bool): host'ta çizim kaplaması var (host) / viewer çizim gönderebilir ve ANNOTATE_STATE'i anlar (viewer). Yalnızca `true` iken yazılır.
 
@@ -219,12 +221,20 @@ V: DOMAIN_AUTH_TOKEN (Kerberos AP-REQ, kanal bağlı) →
 - Mekanizma: Windows Negotiate (SSPI) — .NET `NegotiateAuthentication`; kendi kriptomuz yok. Belirteçler yalnızca iç
   TLS içinde gider; relay görmez.
 - **Yalnızca Kerberos.** Viewer NTLM'e düşmez. Host'ta ve viewer'da ayrı ayrı `DomainAuthAllowNtlm=1` Grup İlkesi varsa
-  host `pkg:"Negotiate"` ister ve NTLM kabul edilebilir (varsayılan kapalı). Viewer, kendi ilkesi izin vermiyorsa
-  `Negotiate`/`NTLM` isteyen host'a belirteç üretmez (oturum kapanır).
+  host `pkg:"Negotiate"` ister ve NTLM kabul edilebilir (varsayılan kapalı). Viewer ilkesini HELLO'da `caps.domainNtlm`
+  ile bildirir; bu yoksa host kendi ilkesi açık olsa da `pkg:"Kerberos"` ister (hata avı 2: NTLM izni olmayan viewer
+  Kerberos'u kaybetmesin). Viewer, kendi ilkesi izin vermiyorsa `Negotiate`/`NTLM` isteyen (eski) host'a belirteç
+  üretmez (oturum kapanır).
 - **Kanal bağı zorunlu:** iki taraf da iç TLS'in `tls-server-end-point` değerini (RFC 5929; host sertifikasının özeti)
   SSPI'ye verir. Belirteç başka bir TLS bağlantısına aktarılırsa (MITM/relay saldırısı) SSPI reddeder.
 - **SPN:** `HOST/<bilgisayar>.<dns soneki>` (bilgisayar hesabının kendiliğinden kayıtlı adı; servis SYSTEM olarak çalışır).
   Viewer bileti bu SPN için ister; host'ta SPN ilkesi (ExtendedProtectionPolicy) de denetlenir.
+- **Viewer SPN'i denetler (hata avı 2):** SPN tamamen host'tan geldiği için viewer bilet istemeden önce: yalnızca `HOST/`
+  sınıfı; kullanıcı adla/DNS adıyla bağlandıysa SPN'in bilgisayar kısmı o adla eşleşmeli (kısa ad ↔ FQDN'in ilk etiketi,
+  büyük/küçük harf duyarsız); ID veya IP ile bağlandıysa SPN o cihaz için **TOFU ile sabitlenir** (ilk başarılı karşılıklı
+  doğrulamada) ve sonra değişirse bilet üretilmez. Uymazsa viewer belirteç göndermeden kapatır (yerel neden
+  `domain_spn_mismatch`, kabloda `error`). Amaç: kötü niyetli host'un başka bir hizmete (ör. `HOST/dc01…`) bilet aldırıp
+  aktarması (KrbRelay sınıfı). Viewer, doğrulanan bilgisayar adını bağlanırken gösterir.
 - **Karşılıklı doğrulama zorunlu:** viewer, kabul eden CONSENT geldiğinde kendi bağlamı Kerberos ile *tamamlanmış ve
   karşılıklı doğrulanmış* değilse oturumu kapatır (protokol). Taklit düzeyi yalnızca **Identification**: host belirteçle
   teknisyen adına hiçbir kaynağa erişemez.

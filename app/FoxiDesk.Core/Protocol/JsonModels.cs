@@ -31,6 +31,8 @@ internal sealed class CapsDto
 
     /// <summary>S6-3 (viewer): katılımsız erişimi şifre yerine domain (Kerberos) kimliğiyle isteyecek (§4.1.2).</summary>
     public bool? DomainAuth { get; set; }
+    /// <summary>Hata avı 2 (viewer): kendi ilkesi NTLM'e düşmeye izin veriyor; yoksa host <c>Negotiate</c> istemez, Kerberos ister.</summary>
+    public bool? DomainNtlm { get; set; }
 }
 
 /// <summary>S6-3: DOMAIN_AUTH_INFO (0x52) yükü.</summary>
@@ -211,6 +213,8 @@ internal sealed class KnownHostsFileDto
 {
     public int Version { get; set; } = 1;
     public Dictionary<string, string>? Hosts { get; set; }
+    /// <summary>Hata avı 2: hedef anahtarı → sabitlenmiş domain SPN'i (<see cref="Net.IDomainSpnPins"/>). Eski dosyada yok.</summary>
+    public Dictionary<string, string>? Spns { get; set; }
 }
 
 internal sealed class AuditLineDto

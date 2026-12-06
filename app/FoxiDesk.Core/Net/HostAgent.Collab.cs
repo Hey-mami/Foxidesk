@@ -31,6 +31,18 @@ public sealed partial class HostAgent
         return true;
     }
 
+    /// <summary>
+    /// Hata avı 2: <paramref name="sessionId"/> oturumunda sohbet kullanılabilir mi — <see cref="ChatEnabled"/>, bağlantı
+    /// anındaki ilke (<c>AllowChat</c>) ve viewer'ın HELLO <c>caps.chat</c>'i birlikte. Oturum yoksa false. Bant düğmesi bunu kullanır.
+    /// </summary>
+    public bool IsChatAvailable(string sessionId) => FindSession(sessionId)?.ChatAvailable ?? false;
+
+    /// <summary>
+    /// Hata avı 2: <paramref name="sessionId"/> oturumunda çizim kullanılabilir mi — <see cref="AnnotationSupported"/>, ilke
+    /// (<c>AllowAnnotation</c>) ve viewer'ın <c>caps.annotate</c>'i (kontrol izni ayrıca gerekir). Oturum yoksa false.
+    /// </summary>
+    public bool IsAnnotationAvailable(string sessionId) => FindSession(sessionId)?.AnnotationAvailable ?? false;
+
     /// <summary><paramref name="sessionId"/> oturumunda çizime izin var mı (oturum yoksa false).</summary>
     public bool IsAnnotationAllowed(string sessionId) => FindSession(sessionId)?.AnnotationAllowed ?? false;
 

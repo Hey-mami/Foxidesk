@@ -190,7 +190,7 @@ public sealed class AgentLink : IAsyncDisposable
     }
 
     /// <summary>S5-3: yeniden başlatma onayını ajanın oturumunda sorar (varsayılan Hayır). İptal → ajana RestartCancel.</summary>
-    internal async Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct)
+    internal async Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct)
     {
         uint seq = 0;
         AgentFrame r;
@@ -208,9 +208,10 @@ public sealed class AgentLink : IAsyncDisposable
                 _channel.Notify(AgentMessage.RestartCancel, AgentCodec.EncodeU32(seq));
             throw;
         }
-        if (r.Type != AgentMessage.RestartAnswer || r.Payload.Length != 1 || r.Payload[0] > 1)
+        // Yük: 0 = Hayır, 1 = Evet, 2 = meşgul, 3 = arayüz yok (hata avı 2; RestartConfirmation).
+        if (r.Type != AgentMessage.RestartAnswer || r.Payload.Length != 1 || r.Payload[0] > (byte)RestartConfirmation.Unavailable)
             throw new AgentProtocolException("Yeniden başlatma yanıtı bekleniyordu.");
-        return r.Payload[0] == 1;
+        return (RestartConfirmation)r.Payload[0];
     }
 
     /// <summary>S5-3: kullanıcının oturumunu kilitler.</summary>

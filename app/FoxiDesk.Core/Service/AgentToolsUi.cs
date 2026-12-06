@@ -19,7 +19,7 @@ public sealed class AgentToolsUi : IHostToolsUi
         return hub.Ui is { } link ? new AgentToolsUi(link) : null;
     }
 
-    public async Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct)
+    public async Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct)
     {
         try
         {
@@ -28,7 +28,7 @@ public sealed class AgentToolsUi : IHostToolsUi
         catch (Exception ex) when (ex is AgentProtocolException or AgentRemoteException or IOException or ObjectDisposedException or TimeoutException)
         {
             Diagnostics.CoreLog.Warn("restart confirmation via ui agent failed", ex);
-            return false; // ajan gitti / yanıt bozuk: Hayır
+            return RestartConfirmation.Unavailable; // ajan gitti / yanıt bozuk: soran yok (hata avı 2: "rejected" değil)
         }
     }
 

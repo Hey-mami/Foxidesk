@@ -154,7 +154,9 @@ public static class RelayErrorCodes
 // (FOXIDESK_VIDEO=jpeg → H.264 kapalı, =software → yalnızca yazılım kodlayıcı).
 
 // Kalıcı dosya tabanlı uygulamalar
-public sealed class FileKnownHosts : IKnownHosts { public FileKnownHosts(string path); }
+public sealed class FileKnownHosts : IKnownHosts, IDomainSpnPins { public FileKnownHosts(string path); }
+// Hata avı 2: domain SPN TOFU sabitlemesi (anahtar IKnownHosts ile aynı: ID veya "lan:<ID>"; dosyada "spns" alanı).
+public interface IDomainSpnPins { string? GetDomainSpn(string targetKey); void PinDomainSpn(string targetKey, string spn); }
 public sealed class JsonLinesAuditLog : IAuditLog { public JsonLinesAuditLog(string path); }
 ```
 
@@ -322,6 +324,8 @@ public sealed partial class HostAgent
     public ValueTask<ChatSendStatus> SendChatAsync(string sessionId, string text, string? senderName); // tek oturum
     public bool SetAnnotationAllowed(string sessionId, bool allowed);   // oturum başına; değişince ANNOTATE_STATE. Oturum yoksa false
     public bool IsAnnotationAllowed(string sessionId);                  // her oturum izinli başlar
+    public bool IsChatAvailable(string sessionId);                      // hata avı 2: ChatEnabled + ilke + viewer caps.chat (oturum başına)
+    public bool IsAnnotationAvailable(string sessionId);                // hata avı 2: AnnotationSupported + ilke + viewer caps.annotate
 }
 public sealed partial class ViewerSession
 {
@@ -394,20 +398,21 @@ public sealed record RemoteSystemInfo(string Os, string MachineName, string? Use
 public sealed record RemoteDisk(string Name, long TotalBytes, long FreeBytes);
 public sealed record RemoteDisplay(string Name, int Width, int Height, bool Primary);
 public enum QualityPreset { Balanced = 0, BestQuality = 1, Fastest = 2 }
+public enum RestartConfirmation { No = 0, Yes = 1, Busy = 2, Unavailable = 3 } // hata avı 2: meşgul/arayüz yok ≠ "Hayır"
 public interface IHostSessionTools
 {
     RemoteSystemInfo GetSystemInfo(IReadOnlyList<MonitorInfo> displays);
     string? GetMacAddress();
     bool CanRestart { get; }
     bool UnattendedRestartAllowed { get; }                          // katılımsız oturumda (sahip ayarı)
-    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct); // host kullanıcısına ayrı onay; varsayılan Hayır
+    Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct); // host kullanıcısına ayrı onay; varsayılan No → "rejected", Busy → "busy", Unavailable → "unavailable"
     void Restart();
     bool CanLock { get; }
     void LockWorkstation();
 }
 public interface IHostToolsUi                                        // arayüz (uygulama veya servis arayüz ajanı)
 {
-    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct);
+    Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct); // servis↔ajan RestartAnswer yükü = enum baytı
     void LockWorkstation();
 }
 public static class SystemInfoBasics { /* Collect, Uptime, TotalMemoryBytes, FixedDisks, Displays, LanIpv4Addresses, PrimaryMacAddress */ }
@@ -503,12 +508,18 @@ public interface IDomainAuthContext : IDisposable { DomainAuthStep Step(ReadOnly
 public interface IDomainAuthServerContext : IDomainAuthContext { DomainPrincipal? Principal { get; } bool IsMember(string groupSid); }
 public interface IDomainAuthenticator { string? ServicePrincipalName { get; } string Package { get; }
     IDomainAuthServerContext Begin(ChannelBinding? binding, string package); }        // binding null → asla
-public interface IDomainAuthClient { IDomainAuthContext Begin(string spn, string package, ChannelBinding? binding); }
+public interface IDomainAuthClient { IDomainAuthContext Begin(string spn, string package, ChannelBinding? binding);
+    bool AcceptsNtlm => false; }   // hata avı 2: HELLO caps.domainNtlm; NegotiateDomainClient: AllowNtlm
 
 // FoxiDesk.Core.Net — viewer
 public sealed class NegotiateDomainClient : IDomainAuthClient { bool AllowNtlm { init; } } // yalnızca Kerberos; AllowNtlm = teknisyen GPO'su
 ViewerOptions.DomainAuth   // IDomainAuthClient?; UnattendedPassword ile birlikte verilemez
 ViewerSession.DomainAuthRequested / DomainAuthTarget       // hedef bilgisayar (SPN'in host kısmı)
+ViewerSession.DomainAuthStarted   // event Action<string>: SPN denetimi geçti, Kerberos başlıyor (arayüz "Windows hesabıyla doğrulanıyor: …")
+// Hata avı 2 — SPN denetimi (bilet istenmeden önce): adla bağlanıldıysa SPN'in host kısmı o ad olmalı (kısa ad ↔ FQDN'in
+// ilk etiketi, harf duyarsız); ID/IP ile bağlanıldıysa IKnownHosts'un IDomainSpnPins'indeki sabit SPN'e eşit olmalı (ilk
+// başarılı karşılıklı doğrulamada yazılır). Uymazsa Closed("domain_spn_mismatch"); IKnownHosts IDomainSpnPins değilse ID
+// ile domain doğrulaması Closed("domain_auth_failed").
 
 // FoxiDesk.Core.Service — host
 public sealed record ManagedPolicy { bool? DomainAuthEnabled; IReadOnlyList<string>? DomainAuthGroups; bool? DomainAuthRequireKnownDevice;
@@ -517,6 +528,7 @@ public interface IManagedPolicySource { ManagedPolicy Read(); }        // Window
 public sealed record DomainAuthPolicy(bool Enabled, IReadOnlyList<string> AllowedGroupSids, bool RequireKnownDevice, bool ByPolicy, bool AllowNtlm = false)
 { static DomainAuthPolicy Effective(ServiceConfig config, ManagedPolicy policy); }  // ilke ezer; yerel ayar NTLM açamaz
 public sealed class DomainUnattendedAccess(IDomainAuthenticator, Func<DomainAuthPolicy>, Func<byte[], bool>? isKnownDevice, TimeProvider?);
+DomainUnattendedAccess.Admit(byte[] viewerSpki, bool viewerAcceptsNtlm)  // hata avı 2: Negotiate yalnızca iki uç da NTLM'e izin verirse
 HostAgent.DomainAuth       // DomainUnattendedAccess? (init); S6-2 AllowUnattended=0 ise oturuma verilmez
 SessionInfo.DomainUser     // doğrulanan ALAN\kullanıcı (bant gösterir)
 AuditEvent.User / UserSid  // denetim kaydında; belirteç asla

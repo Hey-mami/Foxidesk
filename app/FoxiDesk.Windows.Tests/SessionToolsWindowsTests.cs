@@ -58,9 +58,9 @@ public class SessionToolsWindowsTests
     }
 
     [WindowsFact]
-    public async Task Restart_confirmation_without_ui_is_no()
+    public async Task Restart_confirmation_without_ui_is_unavailable()
     {
         var tools = new WindowsSessionTools(() => null, () => false, serviceMode: true);
-        Assert.False(await tools.ConfirmRestartAsync("Ali", CancellationToken.None));
+        Assert.Equal(RestartConfirmation.Unavailable, await tools.ConfirmRestartAsync("Ali", CancellationToken.None));
     }
 }

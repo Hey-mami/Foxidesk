@@ -420,6 +420,9 @@ public sealed class CollabEndToEndTests
 
         // Host kullanıcısı çizimi kapatır: viewer'a bildirilir, yeni komut gönderilmez; zorla gönderilense host yok sayar.
         var sid = h.Started.First().SessionId;
+        Assert.True(h.Agent.IsAnnotationAvailable(sid)); // hata avı 2: oturuma özgü
+        Assert.True(h.Agent.IsChatAvailable(sid));
+        Assert.False(h.Agent.IsChatAvailable("baska-oturum"));
         Assert.True(h.Agent.IsAnnotationAllowed(sid));
         Assert.False(h.Agent.SetAnnotationAllowed("baska-oturum", false));
         Assert.True(h.Agent.SetAnnotationAllowed(sid, false));

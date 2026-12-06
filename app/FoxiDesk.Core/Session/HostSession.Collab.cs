@@ -26,6 +26,12 @@ internal sealed partial class HostSession
 
     private volatile bool _annotationAllowed = true;
 
+    /// <summary>Hata avı 2: bu oturumda sohbet gerçekten kullanılabilir mi (host + ilke + viewer'ın <c>caps.chat</c>'i).</summary>
+    internal bool ChatAvailable => ChatEnabled && _viewerChat;
+
+    /// <summary>Hata avı 2: bu oturumda çizim gerçekten kullanılabilir mi (host + ilke + viewer'ın <c>caps.annotate</c>'i; kontrol izni ayrı).</summary>
+    internal bool AnnotationAvailable => AnnotationSupported && _viewerAnnotate;
+
     /// <summary>Bu oturumda host kullanıcısının "çizime izin ver" seçimi (oturum başına; varsayılan true).</summary>
     internal bool AnnotationAllowed => _annotationAllowed;
 

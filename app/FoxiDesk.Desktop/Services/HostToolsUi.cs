@@ -16,14 +16,19 @@ public sealed class HostToolsUi(Dispatcher ui) : IHostToolsUi
     /// <summary>Kullanıcı yeniden başlatmayı onayladı/reddetti (bant/geçmiş için).</summary>
     public event Action<bool>? RestartAnswered;
 
-    public Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct)
+    public Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct)
     {
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<RestartConfirmation>(TaskCreationOptions.RunContinuationsAsynchronously);
         ui.BeginInvoke(() =>
         {
-            if (ct.IsCancellationRequested || _open != null)
+            if (ct.IsCancellationRequested)
             {
-                tcs.TrySetResult(false); // iptal veya zaten açık bir istek: Hayır
+                tcs.TrySetResult(RestartConfirmation.No); // iptal: Hayır
+                return;
+            }
+            if (_open != null)
+            {
+                tcs.TrySetResult(RestartConfirmation.Busy); // hata avı 2: zaten açık bir istek — "reddedildi" değil
                 return;
             }
             try
@@ -41,12 +46,12 @@ public sealed class HostToolsUi(Dispatcher ui) : IHostToolsUi
                     reg.Dispose();
                     AppLog.Info(yes ? "Uzaktan yeniden başlatma onaylandı." : "Uzaktan yeniden başlatma reddedildi.");
                     RestartAnswered?.Invoke(yes);
-                    tcs.TrySetResult(yes);
+                    tcs.TrySetResult(yes ? RestartConfirmation.Yes : RestartConfirmation.No);
                 };
                 w.Closed += (_, _) =>
                 {
                     if (_open == w) _open = null;
-                    tcs.TrySetResult(false);
+                    tcs.TrySetResult(RestartConfirmation.No);
                 };
                 w.Show();
             }
@@ -54,7 +59,7 @@ public sealed class HostToolsUi(Dispatcher ui) : IHostToolsUi
             {
                 AppLog.Error("Yeniden başlatma onay penceresi açılamadı", ex);
                 _open = null;
-                tcs.TrySetResult(false);
+                tcs.TrySetResult(RestartConfirmation.Unavailable);
             }
         });
         return tcs.Task;

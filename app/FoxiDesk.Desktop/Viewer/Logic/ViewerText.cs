@@ -126,6 +126,7 @@ internal static class ViewerText
         "unattended_denied" => "Katılımsız erişim reddedildi: şifre yanlış, bu cihaz izinli değil, katılımsız erişim kapalı veya çok fazla yanlış deneme nedeniyle geçici olarak kilitli.",
         "domain_denied" => "Windows hesabıyla erişim reddedildi: hesabınız izinli bir grupta değil, karşı bilgisayarda bu yöntem kapalı veya çok fazla deneme yapıldı.",
         "domain_auth_failed" => "Windows hesabınızla kimlik doğrulanamadı (Kerberos). Bilgisayarınızın şirket ağına veya VPN'e bağlı olduğundan ve domain hesabıyla oturum açtığınızdan emin olun.",
+        "domain_spn_mismatch" => "Güvenlik nedeniyle durduruldu: karşı bilgisayar, bağlandığınız addan veya bu cihaz için daha önce doğrulanan addan farklı bir bilgisayar adına Windows bileti istedi. Biletiniz gönderilmedi. Doğru bilgisayara bağlandığınızdan emin olun; bilgisayar yeniden adlandırıldıysa adıyla bağlanın.",
         "timeout" => "Bağlantı zaman aşımına uğradı.",
         "error" => "Bağlantı bir hata nedeniyle kapandı.",
         "closed" => "Bağlantı kapandı.",
@@ -139,10 +140,14 @@ internal static class ViewerText
         "unattended_denied" => "Katılımsız erişim reddedildi",
         "domain_denied" => "Windows hesabıyla erişim reddedildi",
         "domain_auth_failed" => "Kimlik doğrulanamadı",
+        "domain_spn_mismatch" => "Güvenlik uyarısı",
         "timeout" => "Zaman aşımı",
         "error" => "Bağlantı hatası",
         _ => "Bağlantı kapandı",
     };
+
+    /// <summary>Hata avı 2: Kerberos alışverişi sürerken bağlantı kartı başlığı (host'un SPN'indeki bilgisayar adı).</summary>
+    public static string DomainAuthInProgress(string target) => $"Windows hesabıyla doğrulanıyor: {target}";
 
     public const string RejectedHint = "Tekrar istek göndermeden önce karşı tarafla konuşun.";
     public const string KeyChangedCancelled = "Bağlantı iptal edildi: cihaz kimliği değişti.";

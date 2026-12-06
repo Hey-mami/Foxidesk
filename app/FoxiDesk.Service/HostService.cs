@@ -57,7 +57,7 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
         // S6-4: denetim kaydı hem dosyaya hem Windows Olay Günlüğü'ne (kaynak MSI'da kayıtlı; yoksa SYSTEM oluşturur).
         if (!EventLogAuditLog.EnsureSource())
             ServiceLog.Write("event log source unavailable");
-        var eventLog = new EventLogAuditLog(() => policy.Read().WriteEventLog);
+        var eventLog = new EventLogAuditLog(policy.WriteEventLog); // hata avı 2: yalnızca bir DWORD (grup adı çevirisi yok)
         var audit = new CompositeAuditLog(new JsonLinesAuditLog(ServicePaths.AuditFile), eventLog);
         eventLog.Write(AuditEventIds.ServiceStarted, AuditLevel.Information, $"{FoxiDesk.Core.Brand.ProductName} servisi başladı.\nevent=service_start\n");
         // S6-3: domain grubuyla katılımsız erişim (varsayılan kapalı; ilke veya yönetici ayarı açar).
@@ -155,7 +155,7 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
     /// </summary>
     internal static string? AnnouncedName(ManagedPolicyRegistrySource policy)
     {
-        if (!policy.Read().AnnounceComputerName)
+        if (!policy.AnnounceComputerName())
             return null;
         string name = Environment.MachineName;
         return HostNames.IsValidComputerName(name) ? name : null;

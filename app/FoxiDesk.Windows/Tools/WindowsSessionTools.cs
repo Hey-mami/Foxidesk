@@ -41,8 +41,8 @@ public sealed class WindowsSessionTools(Func<IHostToolsUi?> ui, Func<bool> unatt
 
     public bool UnattendedRestartAllowed => unattendedRestartAllowed();
 
-    public Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct) =>
-        ui() is { } u ? u.ConfirmRestartAsync(peerName, ct) : Task.FromResult(false);
+    public Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct) =>
+        ui() is { } u ? u.ConfirmRestartAsync(peerName, ct) : Task.FromResult(RestartConfirmation.Unavailable);
 
     public void Restart()
     {

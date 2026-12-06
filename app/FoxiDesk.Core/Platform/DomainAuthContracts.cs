@@ -80,4 +80,10 @@ public interface IDomainAuthClient
     /// geçersizse <see cref="ArgumentException"/>.
     /// </summary>
     IDomainAuthContext Begin(string servicePrincipalName, string package, ChannelBinding? binding);
+
+    /// <summary>
+    /// Hata avı 2: bu istemci host'un <c>Negotiate</c> (NTLM'e düşebilen) isteğini kabul eder mi (teknisyen bilgisayarının
+    /// <c>DomainAuthAllowNtlm</c> ilkesi). HELLO'da <c>caps.domainNtlm</c> olarak bildirilir; false ise host Kerberos ister.
+    /// </summary>
+    bool AcceptsNtlm => false;
 }

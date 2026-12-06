@@ -22,6 +22,11 @@ internal static class CloseReasons
     public const string UnattendedDenied = "unattended_denied";
     /// <summary>S6-3 (yalnızca viewer, yerel): Windows hesabıyla Kerberos belirteci üretilemedi veya host'u doğrulayamadı.</summary>
     public const string DomainAuthFailed = "domain_auth_failed";
+    /// <summary>
+    /// Hata avı 2 (yalnızca viewer, yerel): host'un istediği Kerberos hizmet adı bağlanılan adla eşleşmiyor veya bu cihaz
+    /// için sabitlenenden farklı; bilet üretilmedi.
+    /// </summary>
+    public const string DomainSpnMismatch = "domain_spn_mismatch";
 
     /// <summary>Taşıma hatası nedeni (connection_lost/timeout), karşı tarafın açıkça bildirdiği nedene yenilir.</summary>
     public static string PreferPeer(string local, string? peer) =>

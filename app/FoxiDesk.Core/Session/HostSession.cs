@@ -55,6 +55,7 @@ internal sealed partial class HostSession
     private readonly TaskCompletionSource<string> _unattendedAuth = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>S6-3: viewer HELLO'da <c>caps.unattended</c> + <c>caps.domainAuth</c> dedi (okuma döngüsünden önce yazılır).</summary>
     private bool _viewerDomainAuth;
+    private bool _viewerDomainNtlm;
     /// <summary>S6-3: DOMAIN_AUTH_INFO gönderildi; ancak bundan sonra (ve karar verilene kadar) DOMAIN_AUTH_TOKEN kabul edilir.</summary>
     private volatile bool _domainInfoSent, _domainDone;
     private int _domainTokensReceived;
@@ -139,8 +140,10 @@ internal sealed partial class HostSession
         bool subscribed = false;
         try
         {
+            // Hata avı 2 (W-6): kurum gelen bağlantıları kapattıysa (DisableIncoming) ret öncesi HELLO'da ad açıklanmaz.
+            string helloName = Policy.IncomingAllowed ? TextSanitizer.DisplayName(_platform.LocalName) : "";
             await _conn.SendAsync(MessageType.Hello,
-                Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(_platform.LocalName), ProtocolLimits.RoleHost, _hostCodecs)
+                Messages.EncodeHello(HelloMessage.Create(helloName, ProtocolLimits.RoleHost, _hostCodecs)
                     with { Sas = SasAvailable(), Chat = ChatEnabled && !_busyReject, Annotate = AnnotationSupported && !_busyReject }), ct)
                 .ConfigureAwait(false);
             var first = await _conn.ReadWithTimeoutAsync(_t.HelloTimeout, ct).ConfigureAwait(false);
@@ -153,6 +156,7 @@ internal sealed partial class HostSession
             _codec = VideoMessages.Negotiate(hello.Codecs, _hostCodecs) ?? ProtocolLimits.CodecJpegTiles;
             _viewerUnattended = hello.Unattended;
             _viewerDomainAuth = hello.Unattended && hello.DomainAuth; // S6-3
+            _viewerDomainNtlm = hello.DomainNtlm; // hata avı 2
             SetViewerCaps(hello); // S5-1
             _viewerStats = hello.Stats; // S7: VIDEO_STATS
             Audit(_viewerUnattended ? "unattended_request" : "request", detail: _viewerDomainAuth ? "domain" : null);
@@ -385,7 +389,7 @@ internal sealed partial class HostSession
     {
         var request = new ConsentRequest(_peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, false, null,
             OfferUnattendedAllowlist: Unattended is not null, OfferFileRead: _platform.FileRoots is not null && Policy.FileReadAllowed,
-            OfferFileTransfer: Policy.FileTransferAllowed);
+            OfferFileTransfer: _platform.Files is not null && Policy.FileTransferAllowed); // hata avı 2: alıcı yoksa (servis vekili) sunulmaz
         using var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task<ConsentResult> ask;
         try
