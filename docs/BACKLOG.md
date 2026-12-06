@@ -87,8 +87,8 @@ Olay Günlüğü + bilgisayar adıyla bağlanma. WiX (MSI aracı) eklenmesi onay
 | S6-0 | **İstemci hata avı**: bağımsız kod incelemesi (Core + Windows + Desktop) + güvenlik incelemesi, bulguların düzeltilmesi | atandı |
 | S6-1 | **MSI paketi (WiX)** — sessiz kurulum (GPO/Intune/SCCM), servis + güvenlik duvarı kuralı, temiz kaldırma; ADR | atandı |
 | S6-2 | **Grup İlkesi (ADMX/ADML)** — HKLM\Software\Policies altında kilitli ayarlar (katılımsız, dosya alma, en fazla bağlantı, sohbet/çizim, yeniden başlatma, bilgisayar adı yayını) | atandı |
-| S6-3 | **Domain grubuyla katılımsız yetki** — teknisyen kendi AD hesabıyla doğrulanır, yalnızca izinli grup (ör. IT-Destek); ortak şifreye alternatif | atandı |
-| S6-4 | **Windows Olay Günlüğü** denetim kaydı + **bilgisayar adıyla bağlanma** (yalnızca GPO ile açılır) | atandı |
+| S6-3 | **Domain grubuyla katılımsız yetki** — teknisyen kendi AD hesabıyla doğrulanır, yalnızca izinli grup (ör. IT-Destek); ortak şifreye alternatif | yapıldı (faz/ci-s6-ad; gerçek domain testi bekliyor) |
+| S6-4 | **Windows Olay Günlüğü** denetim kaydı + **bilgisayar adıyla bağlanma** (yalnızca GPO ile açılır) | yapıldı (faz/ci-s6-ad; gerçek makine testi bekliyor) |
 | S6-5 | Terminal Server oturum seçimi, kod imzası (sertifika ürün sahibinden) | bekliyor |
 
 ## Sonraki fazlar (PLAN.md)

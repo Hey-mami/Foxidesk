@@ -7,6 +7,14 @@
 - Her push'ta indirilebilir `FoxiDesk-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
 - Güvenlik: `docs/threat-model.md`, `docs/security-checklist.md` (tek açık ❌: B-1, ürün sahibi kararıyla v0.1'de kabul).
 
+## Domain kimliği + Olay Günlüğü + adla bağlanma (S6-3/S6-4, dal `faz/ci-s6-ad`)
+- Devir notu: `docs/devir/s6-ad.md`. Kurumsal ayarlar/olay kimlikleri: `docs/kurumsal-dagitim.md`. ADR-009.
+- Karar: yalnızca Kerberos (NTLM yalnızca iki tarafta GPO ile); kapsam müşteri domain'i/VPN içi teknisyenler.
+- Gerçek domain'de bakılacaklar: `docs/SERVIS-TEST.md` §6–7 (Kerberos bileti, iç içe grup, devre dışı hesap, DC'siz
+  ret, Olay Görüntüleyicisi).
+- Açık: yönetici penceresinde domain ayarı arayüzü yok (yalnızca GPO); S6-2 ADMX ve S6-1 MSI olay kaynağı kaydı hizalanmalı;
+  teknisyen sertifikaları (internet/başka domain).
+
 ## Sohbet + ekranda çizim (S5-1, dal `faz/ci-s5-1`)
 - Protokol §4.4 (0x60–0x62; 0x63–0x6F ayrılmış), API `docs/core-api.md` sonu. Durum oturum başına (S5-4 çoklu viewer için hazır:
   `SendChatAsync(sessionId, …)`, `SetAnnotationAllowed(sessionId, …)`, `ChatMessage.Sender`).

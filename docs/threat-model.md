@@ -154,7 +154,9 @@ arasına konan bir vekil ile TLS uçuşlarının bayt sayılarını ölçtü:
 | S | IP ile bağlanırken (ID bilinmiyor) MITM | Türetilen ID viewer'a gösterilir; güvenlik kodu iki ekranda karşılaştırılır; TOFU | Orta (ilk bağlantıda insana kalır, B-1 ile aynı sınıf) |
 | D | TCP 45000'e taşkın / yarım el sıkışması | IP başına dakikada 10 bağlantı, en fazla 4 eşzamanlı el sıkışması, 15 sn zaman aşımı, tek oturum (`HostAgent.Lan.cs`; testler `Lan_per_ip_rate_limit_closes_before_tls`, `Lan_pending_handshake_limit_and_timeout_free_slots`) | Düşük |
 | D/T | Sahte/bozuk UDP paketleri, liste doldurma | 512 B sınırı, katı JSON ayrıştırma, port 1024–65535, en fazla 64 kayıt, 8 sn ömür, saniyede 20 sorgu yanıtı (`LanPacket.cs`, `LanDiscovery.cs`) | Düşük (liste sahte girdilerle kirletilebilir; bağlanınca ID kontrolü düşer) |
-| I | Duyurudan bilgi sızması | Duyuruda yalnızca ID + port; ad/kullanıcı adı yok (W-6) | Düşük (ağdakiler FoxiDesk çalıştığını görür) |
+| I | Duyurudan bilgi sızması | Duyuruda yalnızca ID + port; kullanıcı adı yok (W-6). S6-4: bilgisayar adı yalnızca Grup İlkesi `LanAnnounceComputerName=1` ise | Düşük (ağdakiler FoxiDesk çalıştığını görür; ilke açıksa bilgisayar adını da) |
+| S | **Ad taklidi (S6-4):** ağdaki saldırgan başka bilgisayarın adını duyurur | Ad doğrulanmaz ve her zaman doğrulanan ID'nin yanında gösterilir; aynı ad birden fazla cihazdaysa listede uyarı, yazılan ad belirsizse bağlanmaz ("ID ile seçin"); listeden bağlanırken duyurulan ID TLS'te doğrulanır. Ad katı doğrulanır (tek etiket, harf/rakam/tire), geçersizse tüm paket atılır (`LanNameTests`) | Orta: gerçek cihaz kapalıyken saldırgan adı tek başına duyurursa kullanıcı ona bağlanabilir — ID farklıdır; güvenlik kodu + TOFU (daha önce bağlanılan cihazda anahtar değişti uyarısı) korur |
+| S | **DNS adıyla bağlanmada DNS sahteciliği (S6-4)** | Ad çözüldükten sonra kimlik iç TLS'te doğrulanır: ID biliniyorsa (kayıtlı cihaz) uyuşmazlıkta kesilir, bilinmiyorsa türetilen ID gösterilir + TOFU + güvenlik kodu. En fazla 4 adres × 10 port, deneme başına ~1,5 sn | Orta (ilk bağlantıda IP ile bağlanmayla aynı sınıf) |
 
 ### 4.4 Core — oturum ve ayrıştırma (host tarafı, A4'e karşı)
 
@@ -263,6 +265,26 @@ Ayarlar `%ProgramData%\<Ürün>\Service\service.json` (SYSTEM + Administrators),
 | E | Ctrl+Alt+Del kötüye kullanımı | Yalnızca `perms.control` ile, host `caps.sas` bildirdiyse; saniyede en fazla 1; `SoftwareSASGeneration` ilkesi kurulumda yalnızca kullanıcı açıkça izin verirse açılır; UAC asla kapatılmaz. Test: `Sas_requires_host_capability_and_control_permission` | Düşük |
 | I | Servis modunda dosya SYSTEM adına yazılır | Servis modunda dosya aktarımı kapalı (`Files = null` → `rejected`); katılımsız izinler `file=false` | — (S4-4'teki kullanıcı belirteçli arayüz ajanı ileride dosya alıcısı olabilir) |
 | T/D | Servis modunda H.264 kodlayıcı (S4-4) | Kodlama servis sürecinde, yakalama ajanından gelen ve `FrameAssembler`'da doğrulanan BGRA kare üzerinde; kanala yeni ayrıştırıcı eklenmedi. Kodlayıcı oluşturulamaz/bozulursa oturum JPEG karolara düşer (S4-1 ile aynı yol). Media Foundation MFT'leri oturum 0'da SYSTEM olarak çalışır (sürücü kodu) | Düşük (donanım kodlayıcı sürücüsü SYSTEM'de; normal uygulamada da kullanıcı sürecinde aynı sürücü çalışır) |
+
+### 4.7a Domain kimliğiyle katılımsız erişim (S6-3, ADR-009, protocol.md §4.1.2)
+
+| STRIDE | Tehdit | Önlem | Kalan risk |
+|---|---|---|---|
+| S | Çalınan teknisyen dizüstü | Kerberos bileti DC'ye ulaşmadan alınamaz (domain/VPN dışında çalışmaz); hesap devre dışı/gruptan çıkarılınca yeni bilet yok; isteğe bağlı `DomainAuthRequireKnownDevice`; denetimde kişi + SID | Orta: oturumu açık dizüstü VPN'deyken kullanılabilir (diğer domain hizmetleri gibi) |
+| S/I | NTLM'e düşme (çevrimdışı kırma, aktarım) | Yalnızca Kerberos; NTLM iki tarafta ayrı GPO ile (varsayılan kapalı); kullanılan paket iki uçta denetlenir. Testler: `Ntlm_fallback_only_when_policy_explicitly_allows_it`, `Real_client_refuses_ntlm_bad_spn_and_missing_binding_before_touching_sspi`, `Kerberos_only_client_never_falls_back_to_ntlm_off_domain` (Windows) | Düşük |
+| S/T | Belirteç aktarımı / MITM | Kanal bağı (`tls-server-end-point`) iki uçta zorunlu; SPN ilkesi; karşılıklı doğrulama zorunlu (viewer). Testler: `Token_bound_to_another_tls_connection_is_rejected`, `Wrong_target_name_is_rejected_by_spn_policy` (Windows), `Viewer_rejects_host_that_accepts_without_completing_mutual_authentication` | Düşük |
+| E | Sahte host teknisyen jetonunu kullanır | Taklit düzeyi Identification; yetki devri yok | Düşük |
+| E | Geniş/iç içe grup ile istenmeyen yetki | SID ile; geniş SID'ler reddedilir; CheckTokenMembership (iç içe dahil, yalnızca-reddet hariç); anonim/konuk/SYSTEM ret | Orta: AD grup yönetimi kurumun sorumluluğu |
+| D | Tahmin / SSPI yüklemesi | Cihaz başına üstel bekleme + 10'da 1 saat kilit (bellekte, 1024 LRU), genel dakikada 30; şifre yolundan ayrı; mesaj/tur/süre sınırları (6 belirteç, 64 KiB, 30 sn) | Düşük |
+| R | Kim bağlandı? | Denetim kaydı ve Olay Günlüğü (1110/1111/1112) `ALAN\kullanıcı` + SID; bant doğrulanan kullanıcıyı gösterir | Düşük |
+| I | Bilgisayar FQDN'si sızar | SPN yalnızca özellik açık ve viewer istediğinde; tüm retler `unattended_denied` | Düşük |
+
+### 4.7b Olay Günlüğü (S6-4)
+- Yalnızca meta veri (`AuditEventIds.Format`): içerik, şifre, belirteç yok; denetim karakterleri atılır (sahte satır/olay
+  eklenemez, `Format_is_key_value_metadata_without_injected_lines`); değer başına 512 karakter.
+- Kaynak MSI'da kayıtlı; servis eksikse oluşturur; kullanıcı uygulaması oluşturmaz. Yazma hatası oturumu etkilemez
+  (`CompositeAuditLog`). Kalan risk: Application günlüğünü okuyabilen yerel kullanıcılar bağlantı meta verisini görür
+  (audit.log'dan farklı olarak) — kurumsal izleme için bilinçli.
 
 ### 4.8 Oturum araçları (S5-3: yeniden başlatma, kilit, sistem bilgisi, kalite, kısayollar, geçmiş, Wake-on-LAN)
 
