@@ -106,7 +106,10 @@ try {
         if ($e) { $d = $e.Current.Name -replace '\D', ''; if ($d.Length -eq 9) { $d } }
     } 60 'host-id'
     Write-Host "Host ID: $hostId"
-    $null = WaitFor { FindIn (WindowsOf $viewP.Id) 'Target' } 60 'viewer-ana-pencere'
+    # Viewer: kenar çubuğunda "Bağlan" sekmesine geç.
+    $nav = WaitFor { FindIn (WindowsOf $viewP.Id) 'NavConnect' } 60 'viewer-ana-pencere'
+    $nav.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $null = WaitFor { FindIn (WindowsOf $viewP.Id) 'Target' } 20 'viewer-baglan-sayfasi'
     Shot 'iki-kopya-acik'
 
     # 4) Viewer: ID'yi yaz, Bağlan.
