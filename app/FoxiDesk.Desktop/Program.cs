@@ -29,11 +29,14 @@ public static class Program
             return RunServiceCommand(args);
 
         var product = Brand.ProductName;
-        // WinForms uygulamasıyla aynı ad: ikisi aynı anda çalışmaz (aynı cihaz kimliği / portlar).
-        using var mutex = new Mutex(initiallyOwned: true, $@"Local\{product}-App", out var created);
+        // Tek örnek KULLANICI başına: cihaz kimliği ve ayarlar kullanıcıya özeldir. Aynı oturumda başka bir Windows
+        // kullanıcısıyla (runas) açılan kopya ayrı bir cihazdır (CI duman testi bunu kullanır); portlar 45000–45009 içinde
+        // sıradakini alır. Aynı kullanıcının ikinci kopyası mevcut pencereyi öne getirir.
+        string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "user";
+        using var mutex = new Mutex(initiallyOwned: true, $@"Local\{product}-App-{user}", out var created);
         if (!created)
         {
-            if (EventWaitHandle.TryOpenExisting($@"Local\{product}-App-Activate", out var activate))
+            if (EventWaitHandle.TryOpenExisting($@"Local\{product}-App-{user}-Activate", out var activate))
             {
                 // Bu süreç ön planda (kullanıcı yeni açtı): ilk kopyanın penceresini öne getirmesine izin ver.
                 NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY);
@@ -43,7 +46,7 @@ public static class Program
             MessageBox.Show($"{product} zaten çalışıyor.", product, MessageBoxButton.OK, MessageBoxImage.Information);
             return 1;
         }
-        using var activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{product}-App-Activate");
+        using var activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{product}-App-{user}-Activate");
 
         var app = new App();
         app.InitializeComponent();

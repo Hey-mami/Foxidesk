@@ -36,7 +36,7 @@
                 <TextBlock Text="{Binding CopyLabel}"/>
               </StackPanel>
             </Button>
-            <TextBlock Text="{Binding MyIdText}" AutomationProperties.Name="{Binding MyIdAutomationName}" VerticalAlignment="Center">
+            <TextBlock x:Name="MyIdText" Text="{Binding MyIdText}" AutomationProperties.Name="{Binding MyIdAutomationName}" VerticalAlignment="Center">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Display}">
                   <Style.Triggers>
