@@ -174,6 +174,7 @@ public static class ViewerConnector
         if (v4.Count == 0)
             throw new RelayException(LanErrorCodes.NameNotFound, "Bilgisayar adı çözülemedi.");
         var probe = TimeSpan.FromMilliseconds(Math.Min(1500, timings.RelayHandshakeTimeout.TotalMilliseconds));
+        LanIdMismatchException? mismatch = null;
         foreach (var address in v4)
         {
             for (int i = 0; i < Math.Clamp(portAttempts, 1, 10); i++)
@@ -181,10 +182,22 @@ public static class ViewerConnector
                 int port = firstPort + i;
                 if (port > 65535) break;
                 var socket = await TryConnectTcpAsync(new IPEndPoint(address, port), probe, ct).ConfigureAwait(false);
-                if (socket is not null)
+                if (socket is null)
+                    continue;
+                try
+                {
                     return await CompleteLanAsync(socket, want, identity, localName, knownHosts, options, timings, ct).ConfigureAwait(false);
+                }
+                catch (LanIdMismatchException ex) when (want is not null)
+                {
+                    // Aynı bilgisayarda birden fazla örnek olabilir (ör. servis 45000, uygulama 45001): beklenen ID'yi
+                    // taşıyan portu aramaya devam et. Hiçbiri değilse en son uyuşmazlık bildirilir (TLS'te doğrulandı).
+                    mismatch = ex;
+                }
             }
         }
+        if (mismatch is not null)
+            throw mismatch;
         throw new RelayException(RelayErrorCodes.Unreachable, "Cihaza TCP bağlantısı kurulamadı.");
     }
 

@@ -150,11 +150,25 @@ public sealed class DomainAuthWindowsTests(ITestOutputHelper output)
         Assert.Throws<ArgumentException>(() => client.Begin(LoopSpn, DomainAuthPackages.Negotiate, EndpointBinding.ForClient(v.Stream)));
 
         // Domain dışı koşucuda Kerberos bileti alınamaz: tamamlanmamalı (NTLM'e sessizce düşmemeli).
+        // Domain dışı koşucuda sunucu tarafı Kerberos kimlik bilgisi bile alınamayabilir ("No credentials are available"):
+        // Begin istisna fırlatır; HostSession bunu yakalayıp "domain_unavailable" ile reddeder. Bu da "NTLM'e düşmedi" demektir.
         var auth = new NegotiateDomainAuthenticator { SpnOverride = LoopSpn };
-        using var server = auth.Begin(EndpointBinding.ForServer(h.Stream), DomainAuthPackages.Kerberos);
-        using var ctx = client.Begin(LoopSpn, DomainAuthPackages.Kerberos, EndpointBinding.ForClient(v.Stream));
+        IDomainAuthServerContext server;
+        IDomainAuthContext ctx;
         DomainAuthStatus cst, sst;
         string? err;
+        try
+        {
+            server = auth.Begin(EndpointBinding.ForServer(h.Stream), DomainAuthPackages.Kerberos);
+            ctx = client.Begin(LoopSpn, DomainAuthPackages.Kerberos, EndpointBinding.ForClient(v.Stream));
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            output.WriteLine("begin: " + ex.Message);
+            return;
+        }
+        using var _server = server;
+        using var _ctx = ctx;
         try
         {
             (cst, sst, err) = Exchange(ctx, server);

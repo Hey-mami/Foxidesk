@@ -1,6 +1,12 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Düzeltildi (birleştirme sonrası Windows CI)
+- Bilgisayar adıyla bağlanma: aynı bilgisayarda birden fazla örnek varsa (ör. servis 45000, uygulama 45001) ilk portta
+  ID uyuşmazlığında durmuyor, beklenen ID'yi taşıyan portu aramaya devam ediyor (uyuşmazlık yalnızca hiçbiri değilse bildirilir).
+- `Kerberos_only_client_never_falls_back_to_ntlm_off_domain`: domain dışı koşucuda sunucu kimlik bilgisi alınamaması
+  (ürün bunu zaten yakalayıp reddediyor) test tarafında da "NTLM'e düşmedi" sayılır.
+
 ### Eklendi (S6-1: MSI paketi, S6-2: Grup İlkesi)
 - **MSI** (`deploy/msi`, WiX 5.0.2 — ADR-008): makine başına sessiz kurulum (`msiexec /i … /qn`), Program Files'a uygulama +
   servis (LocalSystem, otomatik; **katılımsız erişim kapalı**), Başlat menüsü kısayolu, güvenlik duvarı kuralları (TCP 45000–45009,
