@@ -340,7 +340,10 @@ public sealed class SessionToolsTests
 
         await cts.CancelAsync();
         await link.WaitAsync(TimeSpan.FromSeconds(10));
-        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        // Servis ucu kapanınca Windows soketi RST ile kesebilir (okunmamış veri): ajan döngüsünün G/Ç hatasıyla bitmesi
+        // burada beklenen bir kapanıştır; testin konusu yeniden başlatma yanıtlarıdır.
+        try { await run.WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (IOException) { }
     }
 
     private static async Task<(Stream Service, Stream Agent)> PipePair()
