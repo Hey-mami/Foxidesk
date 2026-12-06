@@ -1,6 +1,6 @@
 # Devir notu (başka bir Claude oturumu/hesabı için)
 
-Son güncelleme: 2026-12-06. Bu dosya, işi başka bir oturumun kaldığı yerden sürdürmesi içindir.
+Son güncelleme: 2026-12-06 (2. oturum). Bu dosya, işi başka bir oturumun kaldığı yerden sürdürmesi içindir.
 Önce oku: `CLAUDE.md`, `PLAN.md` (§5 güvenlik kuralları pazarlık konusu değil), `docs/TEAM.md`, `docs/BACKLOG.md`.
 
 ## Ürün sahibi hakkında
@@ -24,11 +24,16 @@ Son güncelleme: 2026-12-06. Bu dosya, işi başka bir oturumun kaldığı yerde
 ## Dallar
 | Dal | Durum |
 |---|---|
-| `faz/3-urun` | Entegrasyon dalı. Sprint 5 + S6-0 düzeltmeleri birleşik; CI yeşil olmalı. Exe: Actions → son yeşil koşu → `FoxiDesk-Desktop-win-x64` |
-| `faz/ci-s6-msi` | S6-1 MSI (WiX) + S6-2 GPO/ADMX. Yarım; ayrıntı o daldaki `docs/devir/s6-msi.md` |
-| `faz/ci-s6-ad` | S6-3 domain grubuyla katılımsız yetki + S6-4 Olay Günlüğü/bilgisayar adı. Yarım; `docs/devir/s6-ad.md` |
-| `faz/ci-s7-perf` | Sprint 7 hız (P1–P7, bkz. `docs/arge/hiz-akicilik.md` §6). Yarım; `docs/devir/s7-perf.md` |
-| `faz/ci-s3-6`, `faz/ci-s3-8` | Sunucu tarafı, durduruldu (WIP) |
+| `faz/3-urun` | Entegrasyon dalı. Sprint 5 + S6-0 + **S6-1/S6-2 (MSI, GPO) + S6-3/S6-4 (domain, Olay Günlüğü) birleşti**. Exe: Actions → son yeşil koşu → `FoxiDesk-Desktop-win-x64` |
+| `faz/ci-s7-perf` | Sprint 7 hız: P1–P3 bitti. P4/P5/P7 (host) → `faz/ci-s7-host`, P6 (viewer) → `faz/ci-s7-viewer` alt dallarında sürüyor; bitince s7-perf'e, sonra faz/3-urun'a birleşecek |
+| `faz/ci-s6-msi`, `faz/ci-s6-ad` | faz/3-urun'a birleştirildi (artık kullanılmıyor) |
+| `faz/ci-s3-6`, `faz/ci-s3-8` | Sunucu tarafı, durduruldu (WIP). Ürün sahibi: şimdilik sunucu kurulmayacak, öncelik istemci exe'si |
+
+## Birleştirme notu (S6-msi + S6-ad)
+- İlke değer adları tek yerde: `PolicyNames` (Core/Policy/HostPolicy.cs). Genel ilkeler `RegistryPolicySource` + `HostPolicy`;
+  domain/Olay Günlüğü `ManagedPolicyRegistrySource` + `ManagedPolicy`. Ad yayını değeri: `AllowLanNameBroadcast`.
+- `AllowUnattended=0` iken domain erişimi de verilmez (HostAgent).
+- MSI `util:EventSource` ile Olay Günlüğü kaynağını kaydeder; CI duman testi denetler.
 
 ## Nasıl devam edilir
 1. `git fetch origin`. Yarım dalların her birinde devir notunu oku, işi bitir.
