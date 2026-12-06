@@ -24,6 +24,12 @@ internal sealed record HelloMessage(string Name, string Role, IReadOnlyList<stri
     /// <summary>S5-1: CHAT destekleniyor (<c>caps.chat</c>).</summary>
     public bool Chat { get; init; }
 
+    /// <summary>
+    /// S6-3 (viewer → host): katılımsız erişim domain kimliğiyle (<c>caps.domainAuth</c>; <c>caps.unattended</c> ile
+    /// birlikte). UNATTENDED_AUTH gönderilmez; host DOMAIN_AUTH_INFO ile başlar (§4.1.2).
+    /// </summary>
+    public bool DomainAuth { get; init; }
+
     /// <summary>S5-1: çizim destekleniyor (<c>caps.annotate</c>; host: kaplama var, viewer: çizebilir).</summary>
     public bool Annotate { get; init; }
 }
@@ -56,6 +62,7 @@ internal static class Messages
             Unattended = m.Unattended ? true : null,
             Chat = m.Chat ? true : null,
             Annotate = m.Annotate ? true : null,
+            DomainAuth = m.DomainAuth ? true : null,
         },
     }, CoreJsonContext.Default.HelloDto);
 
@@ -78,6 +85,7 @@ internal static class Messages
             Unattended = d.Caps?.Unattended == true,
             Chat = d.Caps?.Chat == true,
             Annotate = d.Caps?.Annotate == true,
+            DomainAuth = d.Caps?.DomainAuth == true,
         };
     }
 

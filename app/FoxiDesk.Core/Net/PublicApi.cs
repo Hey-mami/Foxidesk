@@ -25,6 +25,12 @@ public sealed record SessionInfo(
     public bool Unattended { get; init; }
 
     /// <summary>
+    /// S6-3: katılımsız oturum domain kimliğiyle (Kerberos) açıldıysa doğrulanmış kullanıcı (<c>ALAN\kullanıcı</c>).
+    /// Karşı tarafın beyanı değildir; bant bunu ad yerine gösterir. Diğer oturumlarda null.
+    /// </summary>
+    public string? DomainUser { get; init; }
+
+    /// <summary>
     /// S5-4: izleyici cihazın 9 haneli ID'si — TLS'te doğrulanan anahtarından türetilir (<see cref="LanId.FromSpkiSha256"/>),
     /// karşı tarafın beyanı değildir (ad aksine taklit edilemez). Parmak izi geçersizse boş.
     /// </summary>
@@ -98,6 +104,12 @@ public sealed record AuditEvent(
 {
     /// <summary>S5-4: olayın ait olduğu oturum (aynı anda birden fazla oturum olabilir); oturum dışı olaylarda null.</summary>
     public string? SessionId { get; init; }
+
+    /// <summary>S6-3: domain kimliğiyle doğrulanan kullanıcı (<c>ALAN\kullanıcı</c>). Belirteç/şifre asla yazılmaz.</summary>
+    public string? User { get; init; }
+
+    /// <summary>S6-3: doğrulanan kullanıcının SID'i.</summary>
+    public string? UserSid { get; init; }
 }
 
 public interface IAuditLog

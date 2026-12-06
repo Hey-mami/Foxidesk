@@ -24,6 +24,11 @@ public sealed class ServiceConfig
     /// <summary>HELLO'da gönderilen ad (boş = paylaşılmaz).</summary>
     public string DisplayName { get; set; } = "";
     public UnattendedSettings Unattended { get; set; } = new();
+    /// <summary>
+    /// S6-3: domain grubuyla katılımsız erişim (varsayılan KAPALI). Grup İlkesi (HKLM\Software\Policies\&lt;Ürün&gt;)
+    /// ayarlıysa ilke geçerlidir (<see cref="DomainAuthPolicy.Effective"/>).
+    /// </summary>
+    public DomainAuthSettings DomainAuth { get; set; } = new();
 
     [JsonIgnore]
     public bool IsLanMode => Mode != ModeRelay;
@@ -50,6 +55,24 @@ public sealed class UnattendedSettings
     /// yalnızca yönetici penceresinden açılır. Onaylı oturumda her istek kullanıcıya ayrıca sorulur (bu ayar kullanılmaz).
     /// </summary>
     public bool AllowRestart { get; set; }
+}
+
+/// <summary>S6-3: domain grubuyla katılımsız erişim ayarları (service.json; yalnızca yönetici yazabilir).</summary>
+public sealed class DomainAuthSettings
+{
+    /// <summary>Varsayılan false. true olsa bile izinli grup yoksa erişim verilmez.</summary>
+    public bool Enabled { get; set; }
+    /// <summary>İzinli AD grupları (SID ile; ad yalnızca gösterim içindir).</summary>
+    public List<DomainGroup> AllowedGroups { get; set; } = [];
+    /// <summary>true: viewer cihazı ayrıca katılımsız izin listesinde olmalı (iki etken: hesap + cihaz). Varsayılan false.</summary>
+    public bool RequireKnownDevice { get; set; }
+}
+
+/// <summary>S6-3: izinli grup. <see cref="Sid"/> belirleyicidir (ad değişse/taklit edilse bile).</summary>
+public sealed class DomainGroup
+{
+    public string Sid { get; set; } = "";
+    public string Name { get; set; } = "";
 }
 
 /// <summary>PBKDF2-SHA256 özeti (şifrenin kendisi asla saklanmaz).</summary>
@@ -98,6 +121,10 @@ public sealed class ServiceStatus
     public List<AllowedDeviceStatus> AllowedDevices { get; set; } = [];
     public DateTimeOffset? LockedUntil { get; set; }
     public bool SasAvailable { get; set; }
+    /// <summary>S6-3: domain grubuyla katılımsız erişim etkin (ilke veya ayar; en az bir izinli grup var).</summary>
+    public bool DomainAuthEnabled { get; set; }
+    /// <summary>S6-3: domain erişimi Grup İlkesi ile yönetiliyor (yerel ayar ezilir).</summary>
+    public bool DomainAuthByPolicy { get; set; }
 
     /// <summary>Durum dosyası bu süreden eskiyse servis çalışmıyor sayılır.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(20);
@@ -196,6 +223,17 @@ public static class ServiceConfigJson
             u.Lockout.Failures = 0;
         if (u.Password is { } p && !UnattendedAccess.IsWellFormed(p))
             throw new InvalidDataException("Şifre özeti geçersiz.");
+        var da = c.DomainAuth ??= new DomainAuthSettings();
+        da.AllowedGroups ??= [];
+        if (da.AllowedGroups.Count > DomainSids.MaxAllowedGroups)
+            throw new InvalidDataException("İzinli grup listesi çok uzun.");
+        foreach (var g in da.AllowedGroups)
+        {
+            if (g is null || !DomainSids.IsValid(g.Sid))
+                throw new InvalidDataException("İzinli grup SID'i geçersiz.");
+            g.Sid = g.Sid.ToUpperInvariant();
+            g.Name = Protocol.TextSanitizer.DisplayName(g.Name ?? "");
+        }
     }
 
     public static bool IsSpkiHex(string? s) => s is { Length: 64 } && s.All(Uri.IsHexDigit);
