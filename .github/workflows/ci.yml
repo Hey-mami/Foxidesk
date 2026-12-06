@@ -173,7 +173,7 @@ jobs:
         # S4-2: koşucu yönetici; gerçek servis kur/başlat/kaldır duman testi yalnızca burada açılır.
         env:
           FOXIDESK_SERVICE_SMOKE: '1'
-        run: dotnet test FoxiDesk.sln -c Release --no-build
+        run: dotnet test FoxiDesk.sln -c Release --no-build -m:1   # test projeleri sırayla: 4 çekirdekte üç süreç takılma yaratıyordu
       - name: Servis duman testi günlüğü (S4-2)
         if: always()
         shell: pwsh

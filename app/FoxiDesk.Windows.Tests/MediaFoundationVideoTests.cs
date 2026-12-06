@@ -35,7 +35,7 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
         return px;
     }
 
-    private static double Psnr(byte[] a, byte[] b)
+    private static double Psnr(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
     {
         double se = 0;
         long n = 0;
@@ -49,23 +49,64 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
         return se == 0 ? 99 : 10 * Math.Log10(255.0 * 255.0 / (se / n));
     }
 
+    /// <summary>
+    /// Çözülen kareyi kaynağıyla eşler. Kodlayıcı/çözücü bir kareyi geç verip sonra iki kareyi birden verebilir (yük altında
+    /// çok iş parçacıklı MS MFT'leri; çözücü yalnızca en yenisini döndürür): "i. çıktı = i. girdi" varsayılamaz. Çıktı, son
+    /// eşlenen kaynaktan sonraki ve en son verilen girdiye kadarki adaylardan en yüksek PSNR'lısıyla eşlenir (sıra korunur).
+    /// Desen her karede kayar: yanlış kare ~24 dB, doğru kare &gt; 33 dB verir — eşik (30 dB) yine anlamlıdır.
+    /// </summary>
+    private sealed class SourceMatcher
+    {
+        private readonly List<byte[]> _inputs = [];
+        private int _last = -1;
+        public double MinPsnr { get; private set; } = double.MaxValue;
+        public int MaxLag { get; private set; }
+        public List<string> Events { get; } = [];
+
+        public void AddInput(byte[] frame) => _inputs.Add(frame);
+
+        public void AddOutput(ReadOnlySpan<byte> decoded)
+        {
+            int newest = _inputs.Count - 1;
+            int best = -1;
+            double bestPsnr = double.MinValue;
+            for (int j = _last + 1; j <= newest; j++)
+            {
+                double p = Psnr(_inputs[j], decoded);
+                if (p > bestPsnr) { bestPsnr = p; best = j; }
+            }
+            Assert.True(best >= 0, "çözücü, verilen girdiden fazla kare döndürdü");
+            if (best != _last + 1) Events.Add($"atlanan kaynak {_last + 1}..{best - 1}");
+            if (best != newest) Events.Add($"girdi {newest}: çıktı kaynak {best} (gecikme {newest - best})");
+            MaxLag = Math.Max(MaxLag, newest - best);
+            MinPsnr = Math.Min(MinPsnr, bestPsnr);
+            _last = best;
+        }
+
+        public string Trace => Events.Count == 0 ? "gecikme yok" : string.Join("; ", Events);
+    }
+
     private (double MinPsnr, int Keyframes, long EncodeMs, long DecodeMs, int Bytes) RoundTrip(
         IVideoEncoder enc, int w, int h, int frames)
     {
         using var dec = MfVideoDecoderFactory.Shared.Create(VideoCodecs.H264, w, h);
-        var inputs = new List<byte[]>();
-        var outputs = new List<byte[]>();
-        int keys = 0, bytes = 0;
+        var match = new SourceMatcher();
+        int keys = 0, bytes = 0, decoded = 0;
         var encSw = new Stopwatch();
         var decSw = new Stopwatch();
         for (int t = 0; t < frames; t++)
         {
             var src = Frame(w, h, t);
-            inputs.Add(src);
+            match.AddInput(src);
+            bool force = t == 0 || t == frames / 2;
             encSw.Start();
-            var e = enc.Encode(src, w * 4, forceKeyframe: t == 0 || t == frames / 2);
+            var e = enc.Encode(src, w * 4, forceKeyframe: force);
             encSw.Stop();
-            if (e is null) continue;
+            if (e is null)
+            {
+                match.Events.Add($"kodlayıcı {t}: çıktı yok");
+                continue;
+            }
             if (e.Keyframe) keys++;
             bytes += e.AnnexB.Length;
             if (t == 0)
@@ -76,18 +117,20 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
             decSw.Start();
             var d = dec.Decode(e.AnnexB, e.Keyframe);
             decSw.Stop();
-            if (d is null) continue;
+            if (d is null)
+            {
+                match.Events.Add($"çözücü {t}: çıktı yok");
+                continue;
+            }
             Assert.Equal((w, h, w * 4), (d.Width, d.Height, d.Stride));
-            outputs.Add(d.Bgra.ToArray()); // S7 (P6): çözücü tamponu yeniden kullanır: sakla = kopyala
+            match.AddOutput(d.Bgra); // S7 (P6): çözücü tamponu yeniden kullanır: hemen karşılaştır
+            decoded++;
         }
-        Assert.True(outputs.Count >= frames - 3, $"çözülen kare sayısı {outputs.Count}/{frames}");
-        // Çözücü sırayla ve (düşük gecikme kipinde) gecikmesiz verir: i. çıktı = i. girdi.
-        double min = double.MaxValue;
-        for (int i = 0; i < outputs.Count; i++)
-            min = Math.Min(min, Psnr(inputs[i], outputs[i]));
-        output.WriteLine($"{w}x{h}: {frames} kare, {outputs.Count} çözüldü, min PSNR {min:F1} dB, anahtar {keys}, " +
-                         $"{bytes / 1024} KiB, kodlama {encSw.ElapsedMilliseconds} ms, çözme {decSw.ElapsedMilliseconds} ms");
-        return (min, keys, encSw.ElapsedMilliseconds, decSw.ElapsedMilliseconds, bytes);
+        output.WriteLine($"{w}x{h}: {frames} kare, {decoded} çözüldü, min PSNR {match.MinPsnr:F1} dB, anahtar {keys}, " +
+                         $"{bytes / 1024} KiB, kodlama {encSw.ElapsedMilliseconds} ms, çözme {decSw.ElapsedMilliseconds} ms; " +
+                         match.Trace);
+        Assert.True(decoded >= frames - 3, $"çözülen kare sayısı {decoded}/{frames}; {match.Trace}");
+        return (match.MinPsnr, keys, encSw.ElapsedMilliseconds, decSw.ElapsedMilliseconds, bytes);
     }
 
     [WindowsFact]
@@ -173,7 +216,7 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
         using var enc = factory.Create(VideoCodecs.H264, new VideoEncoderSettings(w, h, 4_000_000, 30));
         using var dec = MfVideoDecoderFactory.Shared.Create(VideoCodecs.H264, w, h);
         var screen = Frame(w, h, 0);
-        double min = double.MaxValue;
+        var match = new SourceMatcher();
         int decoded = 0;
         for (int t = 0; t < 30; t++)
         {
@@ -190,16 +233,17 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
                 dirty = [band];
             }
             enc.Stage(screen, w * 4, dirty);
+            match.AddInput((byte[])screen.Clone());
             var e = enc.EncodeStaged(t == 0);
             if (e is null) continue;
             var d = dec.Decode(e.AnnexB, e.Keyframe);
             if (d is null) continue;
             decoded++;
-            min = Math.Min(min, Psnr(screen, d.Bgra));
+            match.AddOutput(d.Bgra);
         }
-        output.WriteLine($"artımlı: {decoded} çözüldü, min PSNR {min:F1} dB");
-        Assert.True(decoded >= 27, $"çözülen {decoded}/30");
-        Assert.True(min > 30, $"PSNR {min:F1} dB");
+        output.WriteLine($"artımlı: {decoded} çözüldü, min PSNR {match.MinPsnr:F1} dB; {match.Trace}");
+        Assert.True(decoded >= 27, $"çözülen {decoded}/30; {match.Trace}");
+        Assert.True(match.MinPsnr > 30, $"PSNR {match.MinPsnr:F1} dB; {match.Trace}");
     }
 
     /// <summary>S7 (P4): kodlayıcı açıp kapatmak dengeli (timeBeginPeriod/timeEndPeriod, olay iş parçacığı); çift Dispose güvenli.</summary>
@@ -284,6 +328,98 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
         Assert.Equal("h264", v.Codec);
         Assert.Equal((256, 192), (last!.Width, last.Height));
         dec?.Dispose();
+    }
+
+    /// <summary>Masaüstü benzeri 1080p ekran: açık zemin, yazı satırları (ince, yüksek karşıtlıklı), çubuklar, resim alanı.</summary>
+    private static byte[] DesktopFrame(int w, int h)
+    {
+        var px = new byte[w * h * 4];
+        var rnd = new Random(42);
+        for (int i = 0; i < px.Length; i += 4) { px[i] = 245; px[i + 1] = 245; px[i + 2] = 245; px[i + 3] = 255; }
+        void Fill(int x0, int y0, int bw, int bh, byte b, byte g, byte r)
+        {
+            for (int y = Math.Max(0, y0); y < Math.Min(h, y0 + bh); y++)
+                for (int x = Math.Max(0, x0); x < Math.Min(w, x0 + bw); x++)
+                {
+                    int o = (y * w + x) * 4;
+                    px[o] = b; px[o + 1] = g; px[o + 2] = r;
+                }
+        }
+        Fill(0, 0, w, 32, 60, 40, 30);           // başlık çubuğu
+        Fill(0, h - 40, w, 40, 50, 50, 50);      // görev çubuğu
+        Fill(0, 32, 260, h - 72, 230, 225, 220); // kenar paneli
+        // Yazı satırları: 1–2 px'lik koyu "harf" vuruşları, 16 px satır aralığı.
+        for (int line = 0; line < (h - 120) / 16; line++)
+        {
+            int y = 48 + line * 16;
+            int x = 280;
+            int end = 280 + rnd.Next(600, w - 900);
+            while (x < end)
+            {
+                int glyph = rnd.Next(4, 9);
+                for (int k = 0; k < glyph; k += 2)
+                    if (rnd.Next(3) != 0) Fill(x + k, y + rnd.Next(0, 4), 1 + rnd.Next(2), 6 + rnd.Next(5), 30, 30, 30);
+                x += glyph + (rnd.Next(6) == 0 ? 6 : 1);
+            }
+        }
+        // Resim alanı (gradyan + doku) sağ üstte.
+        for (int y = 60; y < 460; y++)
+            for (int x = w - 600; x < w - 40; x++)
+            {
+                int o = (y * w + x) * 4;
+                px[o] = (byte)(x * 255 / w); px[o + 1] = (byte)((y * 3 + rnd.Next(20)) & 255); px[o + 2] = (byte)((x + y) & 255);
+            }
+        return px;
+    }
+
+    /// <summary>
+    /// Kararlılık: kodlayıcı tamponunun (VBV) anahtar kare kalitesine etkisi — 1080p masaüstü, 4 Mbit/sn (başlangıç bit hızı).
+    /// Her VBV için anahtar kare boyutu ve PSNR'ı, sonraki P karelerin en düşük PSNR'ı yazılır. Ürün değeriyle
+    /// (<see cref="MfH264Encoder.DefaultVbvMs"/>) anahtar kare bulanık olmamalı (PSNR &gt; 30 dB).
+    /// </summary>
+    [WindowsFact]
+    public void Keyframe_stays_sharp_with_product_vbv()
+    {
+        const int w = 1920, h = 1080, bitrate = 4_000_000;
+        var factory = new MfVideoEncoderFactory("software");
+        var screen = DesktopFrame(w, h);
+        double productKeyPsnr = 0;
+        foreach (int vbvMs in new[] { 100, 250, 500, 1000, 0 }.Prepend(MfH264Encoder.DefaultVbvMs).Distinct())
+        {
+            using var enc = (MfH264Encoder)factory.Create(new VideoEncoderSettings(w, h, bitrate, 30), preferHardware: false, vbvMs);
+            using var dec = MfVideoDecoderFactory.Shared.Create(VideoCodecs.H264, w, h);
+            var match = new SourceMatcher();
+            int keyBytes = 0, pBytes = 0;
+            double keyPsnr = 0;
+            var frame = (byte[])screen.Clone();
+            for (int t = 0; t < 10; t++)
+            {
+                if (t > 0)
+                {
+                    // Küçük değişiklik (imleç/yazma benzeri): 24×24 blok kayar.
+                    for (int y = 500; y < 524; y++)
+                        for (int x = 300 + t * 30; x < 324 + t * 30; x++)
+                        {
+                            int o = (y * w + x) * 4;
+                            frame[o] = 0; frame[o + 1] = 120; frame[o + 2] = 255;
+                        }
+                }
+                match.AddInput((byte[])frame.Clone());
+                var e = enc.Encode(frame, w * 4, forceKeyframe: t == 0);
+                if (e is null) continue;
+                if (e.Keyframe) keyBytes += e.AnnexB.Length; else pBytes += e.AnnexB.Length;
+                var d = dec.Decode(e.AnnexB, e.Keyframe);
+                if (d is null) continue;
+                bool first = match.MinPsnr == double.MaxValue;
+                match.AddOutput(d.Bgra);
+                if (first) keyPsnr = match.MinPsnr; // ilk çözülen kare = anahtar kare
+            }
+            output.WriteLine($"VBV {(vbvMs == 0 ? "varsayılan" : vbvMs + " ms")} ({enc.Tuning}): anahtar kare {keyBytes / 1024} KiB, " +
+                             $"PSNR {keyPsnr:F1} dB; 9 P kare {pBytes / 1024} KiB; en düşük PSNR {match.MinPsnr:F1} dB; {match.Trace}");
+            if (vbvMs == MfH264Encoder.DefaultVbvMs)
+                productKeyPsnr = keyPsnr;
+        }
+        Assert.True(productKeyPsnr > 30, $"ürün VBV'siyle ({MfH264Encoder.DefaultVbvMs} ms) anahtar kare bulanık: {productKeyPsnr:F1} dB");
     }
 
     /// <summary>

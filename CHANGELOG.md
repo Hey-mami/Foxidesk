@@ -13,6 +13,15 @@
   "cihaz kimliği oluşturulamadı" ile açılmıyordu: artık ortam değişkenine düşer, göreli yol hiç kullanılmaz.
 - Tek örnek kilidi kullanıcı başına (aynı bilgisayarda farklı Windows kullanıcıları ayrı cihazdır).
 
+### Düzeltildi (kararlılık)
+- RTT ölçümü yalnızca son 4 PING'i hatırlıyordu: RTT 4 PING aralığını aşınca (PONG kuyruktaki karelerin arkasında,
+  yüklü makine) hiç ölçülemiyordu. Artık son 32 PING hatırlanır.
+- H.264 kodlayıcı örnek zaman damgaları tekdüze ve kare süresinden sık değil (art arda hızlı gelen kareler üst üste
+  binen süreler üretmez). Kodlayıcı tamponu (VBV) 100 ms kaldı: yazılım kodlayıcıda 1080p anahtar kare kalitesini
+  etkilemediği ölçüldü (`Keyframe_stays_sharp_with_product_vbv`, 4 Mbit/sn'de 33 dB, 100 ms–1 sn ve varsayılan aynı).
+- Testler: MF gidiş-dönüş testleri çözülen kareyi kaynağıyla eşler (yük altında MFT'nin bir kareyi geç verip ikisini
+  birden vermesi "i. çıktı = i. girdi" varsayımını bozuyordu); pencere testi ölçülen gecikmeye göre; zaman aşımı
+  iletilerinde süreç takılması/iş parçacığı havuzu tanısı (`StallWatch`).
 ### Düzeltildi (hata avı 2)
 - **Güvenlik — Kerberos bileti yalnızca doğru bilgisayara:** viewer, host'un bildirdiği SPN'i bilet istemeden önce denetler.
   Adla bağlanıldıysa SPN'in bilgisayar kısmı o adla eşleşmeli (kısa ad ↔ FQDN'in ilk etiketi); ID/IP ile bağlanıldıysa SPN

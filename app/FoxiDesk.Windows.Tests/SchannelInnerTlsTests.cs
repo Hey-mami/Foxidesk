@@ -114,7 +114,10 @@ public sealed class SchannelInnerTlsTests(GoRelayFixture fixture, ITestOutputHel
                 $"[{label}] Viewer, host'un sunucu sertifikasını görmeli: {v.PeerFingerprintHex}");
             output.WriteLine($"[{label}] güvenlik kodu: {v.SecurityCode}");
 
-            await Wait.UntilAsync(() => rec.Tiles.Count >= 3, $"[{label}] karolar Go relay üzerinden gelmeli", 15_000);
+            await Wait.UntilAsync(() => rec.Tiles.Count >= 3, $"[{label}] karolar Go relay üzerinden gelmeli",
+                () => $"karo {rec.Tiles.Count}, ekran bilgisi {rec.ScreenInfos.Count}, " +
+                      $"kapandı: {(rec.Closed.Task.IsCompleted ? rec.Closed.Task.Result : "hayır")}, PING/PONG {v.RttCounters}, " +
+                      $"yakalanan kare {platform.FramesCaptured}", 15_000);
             output.WriteLine($"[{label}] {rec.Tiles.Count} karo güncellemesi alındı.");
         }
 

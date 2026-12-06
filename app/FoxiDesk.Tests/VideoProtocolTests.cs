@@ -359,6 +359,20 @@ public sealed class VideoProtocolTests
         Assert.True(rtt.TryOnPong(222, out m));
         Assert.Equal(TimeSpan.FromMilliseconds(80), rtt.Last);
         Assert.Equal(TimeSpan.FromMilliseconds(50), rtt.Smoothed); // 40·¾ + 80·¼
+        // Kararlılık: RTT birkaç PING aralığını aşsa da (PONG kuyrukta gecikti) ölçülür; yalnızca hatırlanandan eskisi düşer.
+        rtt.OnPingSent(333);
+        for (int i = 0; i < RttTracker.Remember - 1; i++)
+        {
+            clock.Now += 200;
+            rtt.OnPingSent(1000UL + (ulong)i);
+        }
+        Assert.True(rtt.TryOnPong(333, out m));
+        Assert.Equal(TimeSpan.FromMilliseconds(200 * (RttTracker.Remember - 1)), m);
+        rtt.OnPingSent(444);
+        for (int i = 0; i < RttTracker.Remember; i++)
+            rtt.OnPingSent(2000UL + (ulong)i);
+        Assert.False(rtt.TryOnPong(444, out _)); // hatırlanandan eski
+        Assert.Equal((3 + 2 * RttTracker.Remember, 3, 3), rtt.Counters);
         // Saat 0'dan başlasa da çalışır.
         var zero = new RttTracker(() => 0);
         zero.OnPingSent(0);

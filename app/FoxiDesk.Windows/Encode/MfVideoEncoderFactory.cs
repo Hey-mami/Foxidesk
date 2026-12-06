@@ -72,7 +72,7 @@ public sealed class MfVideoEncoderFactory : IVideoEncoderFactory
     }
 
     /// <summary>Test/tanılama: donanım tercihini açıkça seçer.</summary>
-    internal IVideoEncoder Create(VideoEncoderSettings settings, bool preferHardware)
+    internal IVideoEncoder Create(VideoEncoderSettings settings, bool preferHardware, int vbvMs = MfH264Encoder.DefaultVbvMs)
     {
         MfCommon.Startup();
         var errors = new List<string>();
@@ -90,7 +90,7 @@ public sealed class MfVideoEncoderFactory : IVideoEncoderFactory
                         MfH264Encoder? enc = null;
                         try
                         {
-                            enc = new MfH264Encoder(c, settings, align16);
+                            enc = new MfH264Encoder(c, settings, align16, vbvMs);
                             if (!Validate(enc))
                                 throw new VideoCodecException("deneme karesi kodlanamadı");
                             LastEncoderName = enc.Name;
