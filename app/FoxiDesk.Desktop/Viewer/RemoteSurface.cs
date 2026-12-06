@@ -39,6 +39,7 @@ internal sealed class RemoteSurface : Border
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _moveTimer;
     private readonly HashSet<CoreMouseButton> _buttons = [];
+    private readonly LocalCursorPolicy _cursorPolicy = new(); // S7 (P3): imleç yerelde çizilir
 
     private WriteableBitmap? _bitmap;
     private int _sw, _sh;
@@ -132,6 +133,8 @@ internal sealed class RemoteSurface : Border
             if (!value) ReleaseAllLocal();
             _inputEnabled = value;
             _keys.InputEnabled = value;
+            if (!value) _cursorPolicy.Reset();
+            PlaceCursor();
             UpdateLocalCursor();
         }
     }
@@ -152,8 +155,10 @@ internal sealed class RemoteSurface : Border
                 _moveTimer.Stop();
                 _throttle.Clear();
                 ReleaseButtons();
+                _cursorPolicy.Reset();
             }
             _mouseSuppressed = value;
+            PlaceCursor();
         }
     }
 
@@ -468,6 +473,7 @@ internal sealed class RemoteSurface : Border
         _curX = state.X;
         _curY = state.Y;
         _curVisible = state.Visible;
+        _cursorPolicy.OnHostPosition(state.X, state.Y, (long)_clock.Elapsed.TotalMilliseconds);
         PlaceCursor();
         UpdateLocalCursor();
     }
@@ -479,8 +485,20 @@ internal sealed class RemoteSurface : Border
         if (!show) return;
         _cursorImage.Width = _curW * _dipPerPixel;
         _cursorImage.Height = _curH * _dipPerPixel;
-        Canvas.SetLeft(_cursorImage, (_curX - _hotX) * _dipPerPixel);
-        Canvas.SetTop(_cursorImage, (_curY - _hotY) * _dipPerPixel);
+        // S7 (P3): denetimde şekil yerel fare konumunda (gidiş-dönüş beklenmez); aksi hâlde host'un bildirdiği konumda.
+        var (x, y) = _cursorPolicy.UseLocal(MouseLive) && _cursorPolicy.Local is { } local ? local : (_curX, _curY);
+        Canvas.SetLeft(_cursorImage, (x - _hotX) * _dipPerPixel);
+        Canvas.SetTop(_cursorImage, (y - _hotY) * _dipPerPixel);
+    }
+
+    /// <summary>Test/tanılama: imleç şu an yerel fare konumunda mı çiziliyor?</summary>
+    internal bool CursorDrawnLocally => _cursorPolicy.UseLocal(MouseLive);
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _cursorPolicy.Reset(); // yüzey dışında: host'un konumu
+        PlaceCursor();
     }
 
     /// <summary>Uzak imleç çiziliyorsa yerel imleç gizlenir; uzak imleç görünmüyorsa yerel imleç gösterilir.</summary>
@@ -530,6 +548,13 @@ internal sealed class RemoteSurface : Border
         base.OnMouseMove(e);
         _lastMouse = e.GetPosition(_content);
         if (!MouseLive || !TryMap(_lastMouse, out var x, out var y)) return;
+        if (_content.Width > 0 && _content.Height > 0)
+        {
+            var px = (int)Math.Clamp(_lastMouse.X * _sw / _content.Width, 0, _sw - 1);
+            var py = (int)Math.Clamp(_lastMouse.Y * _sh / _content.Height, 0, _sh - 1);
+            _cursorPolicy.OnLocalMove(px, py, (long)_clock.Elapsed.TotalMilliseconds);
+            PlaceCursor();
+        }
         var send = _throttle.Offer(new MouseInput(MouseKind.Move, CoreMouseButton.Left, x, y, 0), _clock.Elapsed, out var needsTimer);
         if (send is { } m)
         {
