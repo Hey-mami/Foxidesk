@@ -78,7 +78,7 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
             decSw.Stop();
             if (d is null) continue;
             Assert.Equal((w, h, w * 4), (d.Width, d.Height, d.Stride));
-            outputs.Add(d.Bgra);
+            outputs.Add(d.Bgra.ToArray()); // S7 (P6): çözücü tamponu yeniden kullanır: sakla = kopyala
         }
         Assert.True(outputs.Count >= frames - 3, $"çözülen kare sayısı {outputs.Count}/{frames}");
         // Çözücü sırayla ve (düşük gecikme kipinde) gecikmesiz verir: i. çıktı = i. girdi.

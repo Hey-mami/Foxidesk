@@ -9,6 +9,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Screen;
 using FoxiDesk.Desktop.Services;
 using FoxiDesk.Desktop.Viewer.Logic;
 
@@ -382,7 +383,7 @@ public partial class ViewerWindow : Window, IViewerView
 
     void IViewerView.ApplyTiles(TileUpdate update) => Surface.ApplyTiles(update);
 
-    void IViewerView.ApplyVideo(DecodedVideo frame, IReadOnlyList<PixelRect> rects) => Surface.ApplyVideo(frame, rects);
+    bool IViewerView.DrawVideo(LatestFrameBuffer frames, out TimeSpan latency) => Surface.DrawVideo(frames, out latency);
 
     void IViewerView.SetRemoteCursor(CursorState state) => Surface.SetCursor(state);
 

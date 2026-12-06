@@ -14,7 +14,10 @@ namespace FoxiDesk.Windows.Decode;
 /// Çıktı NV12 → BGRA (CPU, <see cref="Nv12Converter"/>), VIDEO_CONFIG boyutuna kırpılır. Akış değişiminde
 /// (MF_E_TRANSFORM_STREAM_CHANGE: ilk SPS, çözünürlük) çıktı türü yeniden seçilir. Ağdan gelen veri düşmandır:
 /// çözücü hatası <see cref="VideoCodecException"/> olur (viewer KEYFRAME_REQ gönderir), süreç çökmez.
-/// Okuma iş parçacığından, sırayla kullanılır.
+/// Tek bir (çözme) iş parçacığından, sırayla kullanılır.
+/// S7 (P6) bellek: BGRA çıktı tamponu ve MF çıktı örneği kare başına ayrılmaz, çözücü boyunca yeniden kullanılır. Dönen
+/// <see cref="DecodedVideo.Bgra"/> bu yüzden yalnızca bir sonraki <see cref="Decode"/> çağrısına kadar geçerlidir. Tampon
+/// bu nesneye aittir (paylaşılan havuzdan değil) ve her karede tamamen yazılır: başka akışın/eski karenin verisi görünmez.
 /// </summary>
 [SupportedOSPlatform("windows8.0")]
 internal sealed unsafe class MfH264Decoder : IVideoDecoder
@@ -27,6 +30,10 @@ internal sealed unsafe class MfH264Decoder : IVideoDecoder
     private bool _providesSamples;
     private long _time;
     private bool _disposed;
+    private byte[]? _bgra;                 // yeniden kullanılan çıktı (VIDEO_CONFIG boyutu, bu çözücüye özel)
+    private IMFSample* _outSample;         // yeniden kullanılan MF çıktı örneği (çözücü örnek sağlamıyorsa)
+    private IMFMediaBuffer* _outBuffer;
+    private uint _outSampleSize;
 
     public bool IsHardware => false;
     public string Name => _candidate.Name;
@@ -171,44 +178,56 @@ internal sealed unsafe class MfH264Decoder : IVideoDecoder
         for (int guard = 0; guard < 16; guard++)
         {
             IMFSample* outSample = null;
-            IMFMediaBuffer* outBuffer = null;
             if (!_providesSamples)
-                MfCommon.CreateEmptySample(_outputSize, out outSample, out outBuffer);
+            {
+                EnsureOutputSample();
+                outSample = _outSample;
+                _outBuffer->SetCurrentLength(0);
+            }
+            var data = new MFT_OUTPUT_DATA_BUFFER { dwStreamID = 0, pSample = outSample };
+            uint status;
+            var hr = _mft->ProcessOutput(0, 1, &data, &status);
+            if (data.pEvents != null) MfCommon.Release(ref data.pEvents);
+            if (hr == HRESULT.MF_E_TRANSFORM_NEED_MORE_INPUT)
+                return latest;
+            if (hr == HRESULT.MF_E_TRANSFORM_STREAM_CHANGE)
+            {
+                if (!SelectOutputType())
+                    throw new VideoCodecException("Akış değişiminde NV12 çıktı türü yok.");
+                continue;
+            }
+            if (hr.Failed)
+                throw new VideoCodecException($"ProcessOutput 0x{hr.Value:X8}");
+            var produced = data.pSample;
+            if (produced == null)
+                continue;
             try
             {
-                var data = new MFT_OUTPUT_DATA_BUFFER { dwStreamID = 0, pSample = outSample };
-                uint status;
-                var hr = _mft->ProcessOutput(0, 1, &data, &status);
-                if (data.pEvents != null) MfCommon.Release(ref data.pEvents);
-                if (hr == HRESULT.MF_E_TRANSFORM_NEED_MORE_INPUT)
-                    return latest;
-                if (hr == HRESULT.MF_E_TRANSFORM_STREAM_CHANGE)
-                {
-                    if (!SelectOutputType())
-                        throw new VideoCodecException("Akış değişiminde NV12 çıktı türü yok.");
-                    continue;
-                }
-                if (hr.Failed)
-                    throw new VideoCodecException($"ProcessOutput 0x{hr.Value:X8}");
-                var produced = data.pSample;
-                if (produced == null)
-                    continue;
-                try
-                {
-                    latest = Convert(produced);
-                }
-                finally
-                {
-                    if (_providesSamples) MfCommon.Release(ref produced);
-                }
+                latest = Convert(produced);
             }
             finally
             {
-                MfCommon.Release(ref outBuffer);
-                MfCommon.Release(ref outSample);
+                if (_providesSamples) MfCommon.Release(ref produced);
             }
         }
         return latest;
+    }
+
+    /// <summary>Çıktı örneğini gerekirse (ilk kez / akış değişiminde daha büyük tampon gerekince) oluşturur.</summary>
+    private void EnsureOutputSample()
+    {
+        if (_outSample != null && _outSampleSize >= _outputSize)
+            return;
+        ReleaseOutputSample();
+        MfCommon.CreateEmptySample(_outputSize, out _outSample, out _outBuffer);
+        _outSampleSize = _outputSize;
+    }
+
+    private void ReleaseOutputSample()
+    {
+        MfCommon.Release(ref _outBuffer);
+        MfCommon.Release(ref _outSample);
+        _outSampleSize = 0;
     }
 
     private DecodedVideo Convert(IMFSample* sample)
@@ -230,7 +249,9 @@ internal sealed unsafe class MfH264Decoder : IVideoDecoder
                     pitch = (int)(cur * 2 / 3 / (uint)_frameH);
                 if (pitch < w)
                     throw new VideoCodecException("Çözülen kare beklenenden küçük.");
-                var bgra = new byte[_width * _height * 4];
+                var bgra = _bgra ??= new byte[checked(_width * _height * 4)];
+                if (w < _width || h < _height)
+                    Array.Clear(bgra); // kare beklenenden küçük: yazılmayan kenarda önceki kare kalmasın
                 Nv12Converter.ToBgra(src, pitch, _frameH, w, h, bgra, _width * 4);
                 return new DecodedVideo(_width, _height, _width * 4, bgra);
             }
@@ -251,6 +272,7 @@ internal sealed unsafe class MfH264Decoder : IVideoDecoder
 
     private void ReleaseAll()
     {
+        ReleaseOutputSample();
         MfCommon.Release(ref _mft);
         _candidate.Release(shutdown: true);
     }

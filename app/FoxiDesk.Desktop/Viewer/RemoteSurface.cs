@@ -10,6 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Screen;
 using FoxiDesk.Desktop.Viewer.Logic;
 using CoreMouseButton = FoxiDesk.Core.Platform.MouseButton;
 using WpfMouseButton = System.Windows.Input.MouseButton;
@@ -18,8 +19,9 @@ namespace FoxiDesk.Desktop.Viewer;
 
 /// <summary>
 /// Uzak ekran yüzeyi (WinForms <c>RemoteView</c>'in WPF karşılığı).
-/// - Karolar ağ iş parçacığında JPEG'den çözülür, UI iş parçacığında <see cref="WriteableBitmap"/>'e yalnızca değişen
-///   dikdörtgenler kopyalanır (Lock/AddDirtyRect). Ağ iş parçacığı UI kopyalamayı bekler (ACK = doğal geri basınç).
+/// - Karolar çözme iş parçacığında JPEG'den çözülür, UI iş parçacığında <see cref="WriteableBitmap"/>'e yalnızca değişen
+///   dikdörtgenler kopyalanır (Lock/AddDirtyRect). Karolarda çağıran UI kopyalamayı bekler (ACK = doğal geri basınç).
+///   Video (S7 P6): UI yalnızca en son kareyi çizer (<see cref="DrawVideo"/>), çözme iş parçacığı UI'ı beklemez.
 /// - Uzak imleç bindirmesi (şekil + sıcak nokta); kontrol modunda uzak imleç görünürken yerel imleç gizlenir.
 /// - Sığdır (yalnızca küçültür) / 1:1 (her uzak piksel bir ekran pikseli, kaydırma çubuklu).
 /// - Klavye: <see cref="ComponentDispatcher.ThreadFilterMessage"/> ile ham WM_KEY*/WM_CHAR mesajları WPF'ten ÖNCE
@@ -305,52 +307,47 @@ internal sealed class RemoteSurface : Border
     }
 
     /// <summary>
-    /// Faz 7: ağ iş parçacığından çağrılır (çözme zaten yapıldı). Çözülen video karesinin <paramref name="rects"/>
-    /// bölgelerini UI iş parçacığında bitmap'e kopyalar ve bitmesini bekler (en fazla 2 sn; ACK = geri basınç).
+    /// S7 (P6): UI iş parçacığında. Video posta kutusundaki en son karenin biriken değişen bölgelerini bitmap'e kopyalar
+    /// (ara kareler atlanmış olabilir; bölgeleri birikmiş olarak gelir). <see cref="WriteableBitmap"/> yeniden kullanılır,
+    /// yalnızca boyut değişince yeniden oluşturulur. Çözme iş parçacığı yalnızca bu kopya süresince bekler.
     /// </summary>
-    public void ApplyVideo(DecodedVideo frame, IReadOnlyList<PixelRect> rects)
+    public bool DrawVideo(LatestFrameBuffer frames, out TimeSpan latency)
     {
-        if (_closed) return;
-        if (!SurfaceMath.IsValidScreen(frame.Width, frame.Height)) return;
-        try
+        latency = TimeSpan.Zero;
+        if (_closed)
         {
-            var op = Dispatcher.InvokeAsync(() => ApplyVideoFrame(frame, rects), DispatcherPriority.Render);
-            op.Wait(TimeSpan.FromSeconds(2));
+            frames.CancelSchedule();
+            return false;
         }
-        catch (Exception e) when (e is InvalidOperationException or TaskCanceledException or OperationCanceledException)
+        bool resized = false;
+        bool drew = frames.Drain((bgra, w, h, stride, rects, _) =>
         {
-            // Pencere/dağıtıcı kapanıyor.
-        }
-    }
-
-    private void ApplyVideoFrame(DecodedVideo frame, IReadOnlyList<PixelRect> rects)
-    {
-        if (_closed) return;
-        int w = frame.Width, h = frame.Height;
-        var resized = EnsureBitmap(w, h);
-        var bmp = _bitmap!;
-        bmp.Lock();
-        try
-        {
-            var stride = bmp.BackBufferStride;
-            var buffer = bmp.BackBuffer;
-            foreach (var r in rects)
+            if (!SurfaceMath.IsValidScreen(w, h)) return;
+            resized = EnsureBitmap(w, h);
+            var bmp = _bitmap!;
+            // Bitmap yeni oluşturulduysa (ilk kare / boyut / araya giren başka boyutta karolar) tamamı kopyalanır:
+            // yalnızca değişen bölgeler kopyalanırsa geri kalanı siyah kalırdı.
+            IReadOnlyList<PixelRect> toCopy = resized ? [new PixelRect(0, 0, w, h)] : rects;
+            bmp.Lock();
+            try
             {
-                if (r.IsEmpty || r.X < 0 || r.Y < 0 || r.Right > w || r.Bottom > h) continue;
-                var rowBytes = r.Width * 4;
-                for (var y = r.Y; y < r.Bottom; y++)
+                var dstStride = bmp.BackBufferStride;
+                var buffer = bmp.BackBuffer;
+                foreach (var r in toCopy)
                 {
-                    var src = y * frame.Stride + r.X * 4;
-                    if (src + rowBytes > frame.Bgra.Length) break;
-                    Marshal.Copy(frame.Bgra, src, buffer + y * stride + r.X * 4, rowBytes);
+                    if (r.IsEmpty || r.X < 0 || r.Y < 0 || r.Right > w || r.Bottom > h) continue;
+                    var rowBytes = r.Width * 4;
+                    for (var y = r.Y; y < r.Bottom; y++)
+                        Marshal.Copy(bgra, y * stride + r.X * 4, buffer + y * dstStride + r.X * 4, rowBytes);
+                    bmp.AddDirtyRect(new Int32Rect(r.X, r.Y, r.Width, r.Height));
                 }
-                bmp.AddDirtyRect(new Int32Rect(r.X, r.Y, r.Width, r.Height));
             }
-        }
-        finally
-        {
-            bmp.Unlock();
-        }
+            finally
+            {
+                bmp.Unlock();
+            }
+        }, out latency, out _);
+        if (!drew) return false;
         if (resized)
         {
             UpdateContentSize();
@@ -358,6 +355,7 @@ internal sealed class RemoteSurface : Border
             ImageSizeChanged?.Invoke();
         }
         FrameApplied?.Invoke();
+        return true;
     }
 
     /// <summary>Bitmap yoksa veya boyut değiştiyse yeniden oluşturur (siyah). Değiştiyse true.</summary>
