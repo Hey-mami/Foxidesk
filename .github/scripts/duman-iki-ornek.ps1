@@ -118,6 +118,11 @@ finally {
     try {
         foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
             Write-Host ("pencere pid={0} ad='{1}' sınıf={2}" -f $w.Current.ProcessId, $w.Current.Name, $w.Current.ClassName)
+            if ($w.Current.ClassName -eq '#32770') {   # ileti kutusu: metnini yaz
+                foreach ($t in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                    if ($t.Current.Name) { Write-Host "    ileti: $($t.Current.Name)" }
+                }
+            }
         }
     } catch { Write-Host "pencere listesi alınamadı: $_" }
     foreach ($f in @((Join-Path $env:APPDATA 'FoxiDesk\app.log'), 'C:\Users\fxduman\AppData\Roaming\FoxiDesk\app.log')) {
