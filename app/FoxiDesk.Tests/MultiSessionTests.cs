@@ -244,4 +244,54 @@ public sealed class MultiSessionTests
         await Wait.UntilAsync(() => a.Rec.Tiles.Any(t => t.ScreenWidth == 128), "monitör 1 karesi");
         Assert.Equal(1, h.Platform.CapturersCreated); // tek izleyici: yakalayıcı monitör değiştirir (servis modu ile uyumlu)
     }
+
+    // ── S6-0 bağımsız inceleme bulguları ─────────────────────────────────────
+    private static FakeConsent AcceptAll() => new((_, _) => Task.FromResult(new ConsentResult(true, All)));
+
+    [Fact]
+    public async Task Second_viewer_starts_on_primary_monitor_not_on_first_viewers_choice()
+    {
+        await using var h = await LanHarness.StartAsync(AcceptAll());
+        await using var a = await LanViewer(h, "Ali");
+        await ConsentOf(a);
+        await Wait.UntilAsync(() => !a.Rec.Tiles.IsEmpty, "kareler");
+        await a.Session.SelectMonitorAsync(1);
+        await Wait.UntilAsync(() => a.Rec.Tiles.Any(t => t.ScreenWidth == 128), "Ali monitör 1");
+
+        await using var b = await LanViewer(h, "Veli");
+        await ConsentOf(b);
+        await Wait.UntilAsync(() => !b.Rec.ScreenInfos.IsEmpty, "Veli ekran bilgisi");
+        Assert.True(b.Rec.ScreenInfos.TryPeek(out var first));
+        Assert.Equal(0, first.Active); // birincil monitör; Ali'nin seçimi devralınmaz
+        Assert.Equal(2, h.Agent.Screens.ActiveFeeds);
+    }
+
+    [Fact]
+    public async Task One_viewer_leaving_does_not_release_keys_held_by_other_viewer()
+    {
+        await using var h = await LanHarness.StartAsync(AcceptAll());
+        await using var a = await LanViewer(h, "Ali");
+        await using var b = await LanViewer(h, "Veli");
+        await ConsentOf(a);
+        await ConsentOf(b);
+        await Wait.UntilAsync(() => h.Agent.ActiveSessions.Count == 2, "iki oturum");
+        await Wait.UntilAsync(() => !a.Rec.ScreenInfos.IsEmpty, "Ali ekran bilgisi");
+        var input = h.Platform.RecordingInput.Events;
+        await b.Session.SendKeyAsync(0x2A, false, false); // Veli Shift'e basılı tutuyor
+        await a.Session.SendKeyAsync(0x1D, false, false); // Ali Ctrl'e basılı tutuyor
+        await a.Session.SendMouseAsync(new MouseInput(MouseKind.Down, MouseButton.Left, 100, 200, 0));
+        await Wait.UntilAsync(() => input.Contains("key:42:False:False") && input.Contains("mouse:Down:Left:100:200:0:m0"), "basılı tuşlar");
+
+        await a.Session.DisposeAsync(); // Ali ayrılıyor
+        await Wait.UntilAsync(() => h.Agent.ActiveSessions.Count == 1, "bir oturum");
+        await Wait.UntilAsync(() => input.Contains("key:29:True:False") && input.Contains("mouse:Up:Left:100:200:0:m0"),
+            "yalnızca Ali'nin tuşları bırakıldı");
+        await Task.Delay(200);
+        Assert.DoesNotContain("releaseAll", input); // Veli'nin Shift'i basılı kalır
+        Assert.DoesNotContain("key:42:True:False", input);
+
+        // Son kontrol oturumu bitince genel "hepsini bırak" yine yapılır.
+        await b.Session.DisposeAsync();
+        await Wait.UntilAsync(() => input.Contains("releaseAll"), "son oturum: hepsini bırak");
+    }
 }
