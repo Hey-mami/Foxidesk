@@ -160,8 +160,18 @@ internal sealed class AgentChannel : IAsyncDisposable
         {
             while (true)
             {
-                int got = await _stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, linked.Token)
-                    .ConfigureAwait(false);
+                int got;
+                try
+                {
+                    got = await _stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, linked.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (IOException) when (!linked.IsCancellationRequested)
+                {
+                    // Çerçeve sınırında karşı taraf gitti (Windows'ta kapanış çoğu zaman "connection reset" / "pipe is
+                    // broken" olarak gelir): temiz kapanışla aynı anlam. Bekleyen istekler finally'de hata alır.
+                    return;
+                }
                 if (got == 0)
                     return;
                 if (got < header.Length)
