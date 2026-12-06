@@ -19,6 +19,9 @@ public static class Program
     {
         if (args.Length > 0 && args[0] is "--screenshots" or "--layout-report")
             return Screenshots.ScreenshotRunner.Run(args);
+        // S7 (P2): gecikme ölçüm deseni (docs/HIZ-TESTI.md). Ağ yok, kimlik yok; tek örnek kilidine takılmaz.
+        if (args.Length > 0 && args[0] == "--latency-pattern")
+            return Measure.LatencyPatternWindow.Run();
         // S4-2: servis modu komutları (tek örnek kilidinden önce: kullanıcı uygulaması açıkken de çalışmalı).
         // S4-4: --session-ui = servisin kullanıcı belirteciyle başlattığı arayüz ajanı (onay paneli, bant). Eski SYSTEM
         // "--session-agent" modu kaldırıldı: SYSTEM'de WPF çalışmaz (yakalama FoxiDesk.Service.exe --session-capture'da).
