@@ -382,6 +382,11 @@ public sealed class FileBrowseTests : IDisposable
     [Fact]
     public async Task Limits_busy_truncation_and_oversize()
     {
+        // 5000+ dosya oturumdan ÖNCE oluşturulur: yavaş Windows koşucusunda oluşturma süresi oturumu boşta bırakıp
+        // zaman aşımıyla kapatıyordu (connection_lost, kararsız test).
+        var many = Directory.CreateDirectory(Path.Combine(_share, "cok")).FullName;
+        for (int i = 0; i < ProtocolLimits.MaxFsListEntries + 3; i++)
+            await File.WriteAllBytesAsync(Path.Combine(many, $"f{i}.txt"), []);
         await using var h = await StartAsync(Read);
         await using var s = await ConnectAsync(h);
 
@@ -395,9 +400,6 @@ public sealed class FileBrowseTests : IDisposable
         Assert.True((await first.WaitAsync(TimeSpan.FromSeconds(20))).Ok);
 
         // 5000 öğe sınırı.
-        var many = Directory.CreateDirectory(Path.Combine(_share, "cok")).FullName;
-        for (int i = 0; i < ProtocolLimits.MaxFsListEntries + 3; i++)
-            await File.WriteAllBytesAsync(Path.Combine(many, $"f{i}.txt"), []);
         var list = await s.Session.ListRemoteAsync("R/cok", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
         Assert.True(list.Truncated);
         Assert.Equal(ProtocolLimits.MaxFsListEntries, list.Entries.Count);

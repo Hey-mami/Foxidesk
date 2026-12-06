@@ -88,7 +88,8 @@ public sealed class LanTests
     [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\",\"port\":45000.5}", false)]
     [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\",\"port\":\"45000\"}", false)]
     [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\"}", false)]                      // port yok
-    [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\",\"port\":45000,\"name\":\"Ali\"}", false)] // bilinmeyen alan
+    [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\",\"port\":45000,\"user\":\"Ali\"}", false)] // bilinmeyen alan (kullanıcı adı asla)
+    [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\",\"port\":45000,\"name\":\"Ali Veli\"}", false)] // S6-4: geçersiz bilgisayar adı
     [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\",\"id\":\"111111111\",\"port\":45000}", false)] // yinelenen
     [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"id\":\"482913075\",\"port\":45000,\"x\":{}}", false)] // iç içe
     [InlineData("{\"p\":\"foxidesk-lan\",\"v\":1,\"q\":2}", false)]

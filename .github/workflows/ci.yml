@@ -334,6 +334,8 @@ jobs:
             $c = Get-Content $cfg -Raw | ConvertFrom-Json
             if ($c.unattended.enabled -eq $true) { throw 'Katılımsız erişim kurulumdan sonra açık!' }
           }
+          $evSrc = "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\$product"
+          if (-not (Test-Path $evSrc)) { throw "Olay Günlüğü kaynağı kaydedilmedi: $evSrc" }
           Write-Host "Kurulum doğrulandı. Servis durumu: $((Get-Service $svcName).Status)"
 
           Write-Host "::group::Aynı sürümü yeniden kur (MajorUpgrade)"
@@ -348,6 +350,7 @@ jobs:
           Run-Msi @('/x', "`"$msi`"") "$env:RUNNER_TEMP\msi-uninstall.log"
           Write-Host '::endgroup::'
           if (Get-Service $svcName -ErrorAction SilentlyContinue) { throw 'Kaldırmadan sonra servis duruyor' }
+          if (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\$product") { throw 'Kaldırmadan sonra olay kaynağı kaldı' }
           if ((Fw-Rules).Count -ne 0) { throw 'Kaldırmadan sonra güvenlik duvarı kuralı kaldı' }
           if (Test-Path (Join-Path $dir 'FoxiDesk.exe')) { throw 'Kaldırmadan sonra dosyalar kaldı' }
           if (Test-Path $lnk) { throw 'Kaldırmadan sonra kısayol kaldı' }

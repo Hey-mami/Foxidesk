@@ -3,8 +3,11 @@ using System.Net;
 using System.Windows;
 using System.Windows.Threading;
 using FoxiDesk.Core.Identity;
+using FoxiDesk.Core.Diagnostics;
 using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Policy;
+using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Protocol;
 using FoxiDesk.Core.Update;
 using FoxiDesk.Desktop.Mvvm;
 using FoxiDesk.Desktop.Viewer;
@@ -13,6 +16,7 @@ using FoxiDesk.Desktop.Views;
 using FoxiDesk.Desktop.Views.Logic;
 using FoxiDesk.Windows;
 using FoxiDesk.Windows.Clipboard;
+using FoxiDesk.Windows.Audit;
 using FoxiDesk.Windows.Identity;
 using FoxiDesk.Windows.Policy;
 
@@ -182,7 +186,10 @@ public sealed partial class AppHost : IMainActions, IDisposable
             platform = new WindowsHostPlatform(_consent, _settings.DisplayName);
             // Gelen dosya (S3-2): ad alıcıda temizlenmiş son dosya adıdır; içerik loglanmaz, dosya asla otomatik açılmaz.
             platform.Downloads.FileSaved += (name, _) => _ui.BeginInvoke(() => OnFileSaved(name));
-            var audit = new JsonLinesAuditLog(AppPaths.AuditFile());
+            // S6-4: Olay Günlüğü kaynağı (MSI kaydeder) varsa denetim oraya da yazılır; yoksa yalnızca dosya.
+            IAuditLog audit = EventLogAuditLog.SourceExists()
+                ? new CompositeAuditLog(new JsonLinesAuditLog(AppPaths.AuditFile()), new EventLogAuditLog(() => DomainPolicy.Read().WriteEventLog))
+                : new JsonLinesAuditLog(AppPaths.AuditFile());
             var agent = lan
                 ? new HostAgent(new LanHostOptions(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true } // S5-1
                 : new HostAgent(_settings.ToEndpoint(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true };
@@ -244,6 +251,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
             if (lan)
             {
                 discovery = new LanDiscovery(LanId.For(_identity));
+                discovery.SetAnnounceName(AnnouncedName()); // S6-4: yalnızca ilke açtıysa
                 var d = discovery;
                 d.DevicesChanged += _ => _ui.BeginInvoke(() =>
                 {
@@ -772,13 +780,43 @@ public sealed partial class AppHost : IMainActions, IDisposable
         _vm.ShowFirewallHint = false;
     }
 
-    /// <summary>S4-2: "Katılımsız bağlan" seçiliyse şifreyi bir kez alır. Seçili ama boşsa false (hata gösterilir).</summary>
-    private bool TryTakePassword(out string? password)
+    /// <summary>S6-3/S6-4: Grup İlkesi (HKLM\Software\Policies\&lt;Ürün&gt;); her okumada güncel.</summary>
+    private static readonly ManagedPolicyRegistrySource DomainPolicy = new();
+
+    /// <summary>S6-4: yerel ağ duyurusunda bilgisayar adı — yalnızca ilke <c>AllowLanNameBroadcast=1</c> ise.</summary>
+    private static string? AnnouncedName()
     {
-        password = null;
+        if (!DomainPolicy.Read().AnnounceComputerName) return null;
+        var name = Environment.MachineName;
+        return HostNames.IsValidComputerName(name) ? name : null;
+    }
+
+    /// <summary>Katılımsız bağlanma bilgisi: şifre (S4-2) veya Windows hesabı (S6-3); ikisi birden asla.</summary>
+    private sealed record UnattendedAuth(string? Password, IDomainAuthClient? Domain)
+    {
+        public static readonly UnattendedAuth None = new(null, null);
+        public ViewerOptions Apply(ViewerOptions o) => o with { UnattendedPassword = Password, DomainAuth = Domain };
+    }
+
+    /// <summary>
+    /// S4-2: "Katılımsız bağlan" seçiliyse şifreyi bir kez alır. Seçili ama boşsa false (hata gösterilir).
+    /// S6-3: "Windows hesabımla bağlan" seçiliyse şifre yok; Kerberos istemcisi (NTLM yalnızca bu bilgisayarın ilkesi izin verirse).
+    /// </summary>
+    private bool TryTakeAuth(out UnattendedAuth auth)
+    {
+        auth = UnattendedAuth.None;
         if (!_vm.UnattendedConnect) return true;
-        password = _vm.TakeUnattendedPassword();
-        if (password != null) return true;
+        if (_vm.DomainConnect)
+        {
+            auth = new UnattendedAuth(null, new NegotiateDomainClient { AllowNtlm = DomainPolicy.Read().DomainAuthAllowNtlm == true });
+            return true;
+        }
+        var password = _vm.TakeUnattendedPassword();
+        if (password != null)
+        {
+            auth = new UnattendedAuth(password, null);
+            return true;
+        }
         _vm.Page = MainPage.Connect;
         _vm.TargetError = "Katılımsız bağlanmak için şifreyi girin (veya seçeneği kapatın).";
         return false;
@@ -786,16 +824,16 @@ public sealed partial class AppHost : IMainActions, IDisposable
 
     public void Connect(string input)
     {
-        if (!TryTakePassword(out var password)) return;
-        ConnectWith(input, password);
+        if (!TryTakeAuth(out var auth)) return;
+        ConnectWith(input, auth);
     }
 
-    private void ConnectWith(string input, string? password)
+    private void ConnectWith(string input, UnattendedAuth auth)
     {
         _vm.ConnectError = null;
         if (_settings.IsLanMode)
         {
-            ConnectLan(input, password);
+            ConnectLan(input, auth);
             return;
         }
         var id = UiText.ParseId(input);
@@ -822,11 +860,15 @@ public sealed partial class AppHost : IMainActions, IDisposable
         var name = _settings.DisplayName;
         OpenViewer(UiText.FormatId(id), known, lan: false, address: "",
             async ct => await ViewerConnector.ConnectAsync(relay, identity, id, name, known,
-                (await Viewer.ViewerVideo.OptionsAsync()) with { UnattendedPassword = password }, ct));
+                auth.Apply(await Viewer.ViewerVideo.OptionsAsync()), ct));
     }
 
-    /// <summary>Yerel ağ: girdi 9 haneli ID (listeden adres bulunur) veya IPv4 adresi[:port] olabilir (WinForms ConnectLan).</summary>
-    private void ConnectLan(string input, string? password)
+    /// <summary>
+    /// Yerel ağ: girdi 9 haneli ID (listeden adres bulunur), IPv4 adresi[:port] veya (S6-4) bilgisayar/DNS adı olabilir.
+    /// Ad önce duyurulan adlarda aranır (aynı ad birden fazla cihazdaysa ID ile seçilmesi istenir), yoksa DNS ile çözülür.
+    /// Her durumda kimlik TLS'te doğrulanır ve türetilen ID gösterilir.
+    /// </summary>
+    private void ConnectLan(string input, UnattendedAuth auth)
     {
         var text = input.Trim();
         var devices = Discovery?.Devices ?? [];
@@ -844,29 +886,65 @@ public sealed partial class AppHost : IMainActions, IDisposable
                 _vm.TargetError = $"Bu ID ağda bulunamadı. Diğer bilgisayarda {UiText.Product}'in açık olduğundan emin olun ya da IP adresini yazın (ör. 192.168.1.20).";
                 return;
             }
-            StartLanViewer(dev.Endpoint, id, UiText.FormatId(id), password);
+            StartLanViewer(dev.Endpoint, id, UiText.FormatId(id), auth);
             return;
         }
         if (!UiText.TryParseLanEndpoint(text, out var ep, out var portGiven))
         {
-            _vm.TargetError = "9 haneli bir ID veya geçerli bir IP adresi girin.";
+            if (text.Any(char.IsAsciiLetter) && HostNames.IsValidDnsName(text))
+            {
+                ConnectLanName(text, devices, auth);
+                return;
+            }
+            _vm.TargetError = "9 haneli bir ID, geçerli bir IP adresi veya bilgisayar adı girin.";
             return;
         }
         // Duyurudan bilinen ID varsa onu da doğrula; yoksa koruma güvenlik kodu + TOFU (türetilen ID bağlanınca gösterilir).
         var known = devices.FirstOrDefault(d => d.Endpoint.Address.Equals(ep.Address) && (!portGiven || d.Endpoint.Port == ep.Port));
         if (known != null && !portGiven) ep = known.Endpoint;
-        StartLanViewer(ep, known?.Id, ep.ToString(), password);
+        StartLanViewer(ep, known?.Id, ep.ToString(), auth);
+    }
+
+    /// <summary>S6-4: ada göre bağlan (duyurulan ad → ID doğrulanır; yoksa DNS → anahtar TLS'te doğrulanır, ID gösterilir).</summary>
+    private void ConnectLanName(string name, IReadOnlyCollection<LanDevice> devices, UnattendedAuth auth)
+    {
+        switch (LanNames.Find(devices, name, out var named))
+        {
+            case LanNameMatch.One when named is not null:
+                if (named.Id == _vm.MyId)
+                {
+                    _vm.TargetError = "Bu sizin kendi bilgisayarınız. Bağlanmak istediğiniz bilgisayarın adını girin.";
+                    return;
+                }
+                StartLanViewer(named.Endpoint, named.Id, $"{named.Name} · {UiText.FormatId(named.Id)}", auth);
+                return;
+            case LanNameMatch.Ambiguous:
+                _vm.TargetError = "Bu adla ağda birden fazla cihaz var (biri adı taklit ediyor olabilir). Listeden ID'sine bakarak seçin.";
+                return;
+        }
+        StartLanNameViewer(name, null, auth);
+    }
+
+    private void StartLanNameViewer(string hostName, string? expectedId, UnattendedAuth auth)
+    {
+        var known = OpenKnownHosts();
+        if (known == null) return;
+        var identity = _identity;
+        var name = _settings.DisplayName;
+        OpenViewer(expectedId is null ? hostName : $"{hostName} · {UiText.FormatId(expectedId)}", known, lan: true, address: hostName,
+            async ct => await ViewerConnector.ConnectLanByNameAsync(hostName, expectedId, identity, name, known,
+                auth.Apply(await Viewer.ViewerVideo.OptionsAsync()), ct));
     }
 
     public void ConnectDevice(LanDeviceItem device)
     {
-        if (!TryTakePassword(out var password)) return;
-        StartLanViewer(device.Endpoint, device.Id, device.IdText, password);
+        if (!TryTakeAuth(out var auth)) return;
+        StartLanViewer(device.Endpoint, device.Id, device.Title, auth);
     }
 
     public void ConnectRecent(RecentItem item)
     {
-        if (!TryTakePassword(out var password)) return;
+        if (!TryTakeAuth(out var auth)) return;
         var d = item.Device;
         if (d.Lan != _settings.IsLanMode)
         {
@@ -878,25 +956,30 @@ public sealed partial class AppHost : IMainActions, IDisposable
         }
         if (!d.Lan)
         {
-            ConnectWith(d.Id, password);
+            ConnectWith(d.Id, auth);
             return;
         }
         var dev = (Discovery?.Devices ?? []).FirstOrDefault(x => x.Id == d.Id);
         if (dev != null)
         {
-            StartLanViewer(dev.Endpoint, d.Id, UiText.FormatId(d.Id), password);
+            StartLanViewer(dev.Endpoint, d.Id, UiText.FormatId(d.Id), auth);
             return;
         }
         if (UiText.TryParseLanEndpoint(d.Address, out var ep, out _))
         {
-            StartLanViewer(ep, d.Id, UiText.FormatId(d.Id), password); // ID TLS'te doğrulanır (LanIdMismatch)
+            StartLanViewer(ep, d.Id, UiText.FormatId(d.Id), auth); // ID TLS'te doğrulanır (LanIdMismatch)
+            return;
+        }
+        if (d.Address.Any(char.IsAsciiLetter) && HostNames.IsValidDnsName(d.Address))
+        {
+            StartLanNameViewer(d.Address, d.Id, auth); // S6-4: adla kaydedilmiş; ID yine doğrulanır
             return;
         }
         _vm.Page = MainPage.Connect;
         _vm.TargetError = "Bu cihaz şu anda ağda görünmüyor. Diğer bilgisayarda uygulamanın açık olduğundan emin olun.";
     }
 
-    private void StartLanViewer(IPEndPoint endpoint, string? expectedId, string label, string? password)
+    private void StartLanViewer(IPEndPoint endpoint, string? expectedId, string label, UnattendedAuth auth)
     {
         var known = OpenKnownHosts();
         if (known == null) return;
@@ -904,7 +987,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
         var name = _settings.DisplayName;
         OpenViewer(label, known, lan: true, address: endpoint.ToString(),
             async ct => await ViewerConnector.ConnectLanAsync(endpoint, expectedId, identity, name, known,
-                (await Viewer.ViewerVideo.OptionsAsync()) with { UnattendedPassword = password }, ct));
+                auth.Apply(await Viewer.ViewerVideo.OptionsAsync()), ct));
     }
 
     private void OpenViewer(string label, IKnownHosts known, bool lan, string address, Func<CancellationToken, Task<ViewerSession>> connect)

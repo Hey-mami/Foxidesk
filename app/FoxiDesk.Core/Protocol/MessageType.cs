@@ -52,6 +52,13 @@ internal enum MessageType : byte
     SasRequest = 0x50,
     /// <summary>S4-2: katılımsız erişim şifresi (V→H, JSON). Yalnızca viewer HELLO'da <c>caps.unattended=true</c> dediyse, bir kez.</summary>
     UnattendedAuth = 0x51,
+    /// <summary>
+    /// S6-3: H→V JSON <c>{"spn":"HOST/pc.corp.example","pkg":"Kerberos"}</c> — host domain kimliğiyle katılımsız erişimi
+    /// kabul ediyor; viewer ilk Kerberos belirtecini göndermeli (docs/protocol.md §4.1.2).
+    /// </summary>
+    DomainAuthInfo = 0x52,
+    /// <summary>S6-3: ↔ ikili Kerberos/SPNEGO belirteci (1..64 KiB). Yalnızca DOMAIN_AUTH_INFO'dan sonra, CONSENT'ten önce.</summary>
+    DomainAuthToken = 0x53,
     /// <summary>S5-1: sohbet mesajı (↔, UTF-8 düz metin). Yalnızca onaydan sonra; karşı taraf <c>caps.chat</c> dediyse gönderilir.</summary>
     Chat = 0x60,
     /// <summary>S5-1: H→V JSON <c>{"enabled":bool}</c> — host ekranda çizime izin veriyor mu (onaydan sonra ve her değişimde).</summary>
@@ -114,6 +121,12 @@ internal static class ProtocolLimits
     public const int MaxRootLabelChars = 64;
     /// <summary>S4-2: katılımsız erişim şifresinin üst sınırı (UTF-16 karakter).</summary>
     public const int MaxUnattendedPasswordChars = 256;
+    /// <summary>S6-3: DOMAIN_AUTH_TOKEN üst sınırı (çok gruplu PAC'li Kerberos biletleri 48 KB'a ulaşabilir).</summary>
+    public const int MaxDomainAuthTokenBytes = 64 * 1024;
+    /// <summary>S6-3: viewer'dan en fazla bu kadar DOMAIN_AUTH_TOKEN (Kerberos 1–2, SPNEGO en fazla 3 tur).</summary>
+    public const int MaxDomainAuthRounds = 6;
+    /// <summary>S6-3: SPN üst sınırı (<c>HOST/</c> + 253 karakter DNS adı).</summary>
+    public const int MaxSpnChars = 5 + 253;
     public const string CodecJpegTiles = "jpeg-tiles";
     public const string CodecH264 = "h264";
     /// <summary>VIDEO_CONFIG genişlik/yükseklik üst sınırı.</summary>

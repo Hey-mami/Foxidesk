@@ -123,6 +123,17 @@ public sealed class UnattendedAccess : IUnattendedAccess
         return decision;
     }
 
+    /// <summary>
+    /// S6-3: cihaz katılımsız izin listesinde mi (domain erişiminde "bilinen cihaz da gerekli" ilkesi için). Ayar dosyası
+    /// okunamazsa false.
+    /// </summary>
+    public bool IsKnownDevice(byte[] viewerSpkiSha256)
+    {
+        ArgumentNullException.ThrowIfNull(viewerSpkiSha256);
+        try { return IsAllowed(_store.Read().Unattended.AllowedDevices, viewerSpkiSha256); }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public void AllowDevice(byte[] viewerSpkiSha256, string displayName)
     {
         ArgumentNullException.ThrowIfNull(viewerSpkiSha256);

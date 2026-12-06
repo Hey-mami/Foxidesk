@@ -36,11 +36,21 @@ public interface IMainActions
     void OpenNetworkStatus();
 }
 
-/// <summary>"Bu ağdaki cihazlar" satırı: yalnızca ID + IP + son görülme (W-6; ad, baş harf, güven simgesi yok — §8 13b).</summary>
-public sealed class LanDeviceItem(string id, IPEndPoint endpoint, string ago, bool stale)
+/// <summary>
+/// "Bu ağdaki cihazlar" satırı: ID + IP + son görülme (W-6; baş harf, güven simgesi yok — §8 13b). S6-4: bilgisayar adı
+/// yalnızca yönetici ilkesi açtıysa duyurulur ve DOĞRULANMAMIŞTIR: ad her zaman ID'nin yanında gösterilir; aynı ad birden
+/// fazla cihazda görünürse uyarı.
+/// </summary>
+public sealed class LanDeviceItem(string id, IPEndPoint endpoint, string ago, bool stale, string? name = null, bool nameCollision = false)
 {
     public string Id { get; } = id;
     public string IdText { get; } = UiText.FormatId(id);
+    /// <summary>S6-4: duyurulan bilgisayar adı (yoksa null).</summary>
+    public string? Name { get; } = name;
+    /// <summary>Satır başlığı: "MUHASEBE-PC03 · 482 913 075" veya yalnızca ID.</summary>
+    public string Title { get; } = name is null ? UiText.FormatId(id) : $"{name} · {UiText.FormatId(id)}";
+    /// <summary>S6-4: bu ad ağda birden fazla cihazda (biri taklit ediyor olabilir).</summary>
+    public bool NameCollision { get; } = nameCollision;
     public IPEndPoint Endpoint { get; } = endpoint;
     public string Address { get; } = endpoint.Port == FoxiDesk.Core.Net.LanHostOptions.DefaultPort ? endpoint.Address.ToString() : endpoint.ToString();
     public string Ago { get; } = ago;
@@ -161,11 +171,30 @@ public sealed partial class MainViewModel : ObservableObject
         set => Set(ref _unattendedConnect, value);
     }
 
+    private bool _domainConnect;
+    /// <summary>S6-3: katılımsız bağlanma yöntemi "Windows hesabımla" (şifre yok; Kerberos + domain grubu).</summary>
+    public bool DomainConnect
+    {
+        get => _domainConnect;
+        set
+        {
+            if (Set(ref _domainConnect, value))
+                OnPropertyChanged(nameof(PasswordConnect));
+        }
+    }
+
+    /// <summary>Radyo düğmesi için <see cref="DomainConnect"/>'in tersi.</summary>
+    public bool PasswordConnect
+    {
+        get => !_domainConnect;
+        set => DomainConnect = !value;
+    }
+
     /// <summary>S4-2: şifre kaynağı (Bağlan sayfasındaki PasswordBox; okununca temizlenir). ViewModel şifreyi tutmaz.</summary>
     public Func<string?>? UnattendedPasswordSource { get; set; }
 
     /// <summary>"Katılımsız bağlan" seçiliyse şifreyi bir kez alır (alan temizlenir); değilse null.</summary>
-    public string? TakeUnattendedPassword() => UnattendedConnect ? UnattendedPasswordSource?.Invoke() : null;
+    public string? TakeUnattendedPassword() => UnattendedConnect && !DomainConnect ? UnattendedPasswordSource?.Invoke() : null;
 
     public string ProductName => UiText.Product;
     public string LogoLetter => UiText.Product.Length > 0 ? UiText.Product[..1] : "?";
@@ -434,7 +463,7 @@ public sealed partial class MainViewModel : ObservableObject
     public RelayCommand OpenNetworkStatusCommand { get; }
 
     // ───────────── Bağlan ─────────────
-    public string TargetPlaceholder => IsLanMode ? "ID veya IP adresi" : "123 456 789";
+    public string TargetPlaceholder => IsLanMode ? "ID, IP adresi veya bilgisayar adı" : "123 456 789";
 
     public string TargetText
     {

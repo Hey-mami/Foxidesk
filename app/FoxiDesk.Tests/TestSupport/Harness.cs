@@ -56,13 +56,15 @@ internal sealed class Harness : IAsyncDisposable
 
     /// <param name="wrapPlatform">S4-2: host'a sahte platform yerine verilecek platform (ör. servis vekili).</param>
     public Harness(IConsentPrompt consent, Timings? hostTimings = null, IUnattendedAccess? unattended = null,
-        ISecureAttention? sas = null, Func<FakePlatform, IHostPlatform>? wrapPlatform = null, bool collab = false)
+        ISecureAttention? sas = null, Func<FakePlatform, IHostPlatform>? wrapPlatform = null, bool collab = false,
+        FoxiDesk.Core.Service.DomainUnattendedAccess? domainAuth = null)
     {
         Platform = new FakePlatform(consent);
         Agent = new HostAgent(Relay.Endpoint, HostIdentity, wrapPlatform?.Invoke(Platform) ?? Platform, Audit)
         {
             Timings = hostTimings ?? TestTimings.Fast,
             Unattended = unattended,
+            DomainAuth = domainAuth, // S6-3
             Sas = sas,
             ChatEnabled = collab,          // S5-1
             AnnotationSupported = collab,
@@ -110,6 +112,11 @@ internal sealed class Harness : IAsyncDisposable
     /// <summary>S4-2: katılımsız erişim şifresiyle bağlanır.</summary>
     public Task<ViewerSession> ConnectUnattendedAsync(string password, string name = "Ali") =>
         ViewerConnector.ConnectAsync(Relay.Endpoint, ViewerIdentity, HostId, name, KnownHosts, ViewerOptions.Default with { UnattendedPassword = password },
+            TestTimings.Fast, CancellationToken.None);
+
+    /// <summary>S6-3: Windows (domain) hesabıyla katılımsız bağlanır.</summary>
+    public Task<ViewerSession> ConnectDomainAsync(IDomainAuthClient client, string name = "Ali") =>
+        ViewerConnector.ConnectAsync(Relay.Endpoint, ViewerIdentity, HostId, name, KnownHosts, ViewerOptions.Default with { DomainAuth = client },
             TestTimings.Fast, CancellationToken.None);
 
     public async ValueTask DisposeAsync()

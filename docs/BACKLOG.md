@@ -85,10 +85,10 @@ Olay Günlüğü + bilgisayar adıyla bağlanma. WiX (MSI aracı) eklenmesi onay
 | ID | İş | Durum |
 |---|---|---|
 | S6-0 | **İstemci hata avı**: bağımsız kod incelemesi (Core + Windows + Desktop) + güvenlik incelemesi, bulguların düzeltilmesi | atandı |
-| S6-1 | **MSI paketi (WiX)** — sessiz kurulum (GPO/Intune/SCCM), servis + güvenlik duvarı kuralı, temiz kaldırma; ADR | incelemede (faz/ci-s6-msi) |
-| S6-2 | **Grup İlkesi (ADMX/ADML)** — HKLM\Software\Policies altında kilitli ayarlar (katılımsız, dosya alma, en fazla bağlantı, sohbet/çizim, yeniden başlatma, bilgisayar adı yayını) | incelemede (faz/ci-s6-msi) |
-| S6-3 | **Domain grubuyla katılımsız yetki** — teknisyen kendi AD hesabıyla doğrulanır, yalnızca izinli grup (ör. IT-Destek); ortak şifreye alternatif | atandı |
-| S6-4 | **Windows Olay Günlüğü** denetim kaydı + **bilgisayar adıyla bağlanma** (yalnızca GPO ile açılır) | atandı |
+| S6-1 | **MSI paketi (WiX)** — sessiz kurulum (GPO/Intune/SCCM), servis + güvenlik duvarı kuralı, temiz kaldırma; ADR | bitti (faz/3-urun'da; CI duman testi yeşil; Olay Günlüğü kaynağını da kaydeder) |
+| S6-2 | **Grup İlkesi (ADMX/ADML)** — HKLM\Software\Policies altında kilitli ayarlar (katılımsız, dosya alma, en fazla bağlantı, sohbet/çizim, yeniden başlatma, bilgisayar adı yayını) | bitti (faz/3-urun'da; S6-3/S6-4 ilkeleri de ADMX'te) |
+| S6-3 | **Domain grubuyla katılımsız yetki** — teknisyen kendi AD hesabıyla doğrulanır, yalnızca izinli grup (ör. IT-Destek); ortak şifreye alternatif | bitti (faz/3-urun'da; gerçek domain testi bekliyor: SERVIS-TEST §6) |
+| S6-4 | **Windows Olay Günlüğü** denetim kaydı + **bilgisayar adıyla bağlanma** (yalnızca GPO ile açılır) | bitti (faz/3-urun'da; gerçek makine testi bekliyor: SERVIS-TEST §7) |
 | S6-5 | Terminal Server oturum seçimi, kod imzası (sertifika ürün sahibinden) | bekliyor |
 
 ## Sprint 7 — Hız ve akıcılık (docs/arge/hiz-akicilik.md)

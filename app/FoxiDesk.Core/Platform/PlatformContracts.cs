@@ -186,7 +186,14 @@ public enum UnattendedOutcome
 
 /// <param name="Permissions">Granted ise oturumun izinleri; aksi hâlde <see cref="Permissions.None"/>.</param>
 /// <param name="Detail">Denetim logu için kısa kod (ör. "ok", "disabled", "denied", "locked"); şifre içermez.</param>
-public sealed record UnattendedDecision(UnattendedOutcome Outcome, Permissions Permissions, string Detail);
+public sealed record UnattendedDecision(UnattendedOutcome Outcome, Permissions Permissions, string Detail)
+{
+    /// <summary>S6-3: domain kimliğiyle doğrulanan kullanıcı (<c>ALAN\kullanıcı</c>); şifre yolunda null.</summary>
+    public string? User { get; init; }
+
+    /// <summary>S6-3: doğrulanan kullanıcının SID'i (<c>S-1-5-21-…</c>); şifre yolunda null.</summary>
+    public string? UserSid { get; init; }
+}
 
 /// <summary>
 /// S4-2: katılımsız erişim (PLAN.md §5 kural 2: varsayılan kapalı, yalnızca makine sahibi yönetici yetkisiyle açar).

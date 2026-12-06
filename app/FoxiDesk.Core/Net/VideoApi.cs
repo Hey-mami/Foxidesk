@@ -32,4 +32,12 @@ public sealed record ViewerOptions
     /// sağlanmazsa oturum <c>"unattended_denied"</c> ile kapanır. 1–256 karakter. Saklanmaz.
     /// </summary>
     public string? UnattendedPassword { get; init; }
+
+    /// <summary>
+    /// S6-3: "Windows hesabımla bağlan" — katılımsız erişimi şifre yerine oturum açmış kullanıcının domain (Kerberos)
+    /// kimliğiyle ister (null = kullanılmaz). Verilirse HELLO'da <c>caps.unattended</c> + <c>caps.domainAuth</c>; host
+    /// DOMAIN_AUTH_INFO gönderir, belirteçler iç TLS kanal bağıyla üretilir. <see cref="UnattendedPassword"/> ile birlikte
+    /// verilemez. Gerçek uygulama: <see cref="NegotiateDomainClient"/>.
+    /// </summary>
+    public Platform.IDomainAuthClient? DomainAuth { get; init; }
 }

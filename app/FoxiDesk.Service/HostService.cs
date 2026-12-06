@@ -1,9 +1,12 @@
+using FoxiDesk.Core.Diagnostics;
 using FoxiDesk.Core.Identity;
 using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Protocol;
 using FoxiDesk.Core.Service;
+using FoxiDesk.Windows.Audit;
 using FoxiDesk.Windows.Identity;
-using FoxiDesk.Windows.Imaging;
 using FoxiDesk.Windows.Policy;
+using FoxiDesk.Windows.Imaging;
 using FoxiDesk.Windows.Service;
 using FoxiDesk.Windows.Tools;
 using Microsoft.Extensions.Hosting;
@@ -49,7 +52,17 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
         using var identity = new CngDeviceIdentity(ServicePaths.DeviceCertFile, machineKey: true);
         var unattended = new UnattendedAccess(store);
         var sas = new SasSender();
-        var audit = new JsonLinesAuditLog(ServicePaths.AuditFile);
+        // S6-3/S6-4: Grup İlkesi (HKLM\Software\Policies\<Ürün>) her denemede/turda okunur: değişiklik yeniden başlatmasız geçerli.
+        var policy = new ManagedPolicyRegistrySource();
+        // S6-4: denetim kaydı hem dosyaya hem Windows Olay Günlüğü'ne (kaynak MSI'da kayıtlı; yoksa SYSTEM oluşturur).
+        if (!EventLogAuditLog.EnsureSource())
+            ServiceLog.Write("event log source unavailable");
+        var eventLog = new EventLogAuditLog(() => policy.Read().WriteEventLog);
+        var audit = new CompositeAuditLog(new JsonLinesAuditLog(ServicePaths.AuditFile), eventLog);
+        eventLog.Write(AuditEventIds.ServiceStarted, AuditLevel.Information, $"{FoxiDesk.Core.Brand.ProductName} servisi başladı.\nevent=service_start\n");
+        // S6-3: domain grubuyla katılımsız erişim (varsayılan kapalı; ilke veya yönetici ayarı açar).
+        var domainAuth = new DomainUnattendedAccess(new NegotiateDomainAuthenticator(),
+            () => DomainAuthPolicy.Effective(store.Read(), policy.Read()), unattended.IsKnownDevice);
         AgentManager? agents = null;
         // S4-4: H.264 servis sürecinde kodlanır (yakalama ajanından gelen BGRA farkları birleştirilir); kodlayıcı yoksa JPEG.
         using var hub = new AgentHub(() => agents?.UserLoggedOn == true, "", new GdiJpegEncoder(), VideoFactory());
@@ -57,7 +70,7 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
         hub.BannerUnavailable += () => ServiceLog.Write("session ended: banner (ui agent) unavailable");
         agents = new AgentManager(hub, changes);
         var agentsTask = agents.RunAsync(stop);
-        using var status = new StatusWriter(store, sas, hub);
+        using var status = new StatusWriter(store, sas, hub, policy);
         unattended.Changed += status.Poke;
 
         try
@@ -87,8 +100,8 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
                 var platform = hub.ReplacePlatform(config.DisplayName);
                 // S5-4: servis modu tek oturum (yakalama ajanı tek yakalayıcı açar, bant IPC'si tek oturum bildirir).
                 await using var agent = config.IsLanMode
-                    ? new HostAgent(new LanHostOptions(), identity, platform, audit) { Unattended = unattended, Sas = sas, MaxSessions = 1 }
-                    : new HostAgent(config.ToEndpoint(), identity, platform, audit) { Unattended = unattended, Sas = sas, MaxSessions = 1 };
+                    ? new HostAgent(new LanHostOptions(), identity, platform, audit) { Unattended = unattended, DomainAuth = domainAuth, Sas = sas, MaxSessions = 1 }
+                    : new HostAgent(config.ToEndpoint(), identity, platform, audit) { Unattended = unattended, DomainAuth = domainAuth, Sas = sas, MaxSessions = 1 };
                 // S5-3: oturum araçları; onay/kilit arayüz ajanında, katılımsız yeniden başlatma yalnızca servis ayarıyla.
                 agent.Tools = new WindowsSessionTools(() => AgentToolsUi.For(hub), () => UnattendedRestartAllowed(store), serviceMode: true);
                 agent.Policy = HostPolicyReader.Current; // S6-2: Grup İlkesi her bağlantıda yeniden okunur
@@ -110,6 +123,7 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
                     {
                         // S6-2: ilke gelen bağlantıları kapattıysa ID duyurulmaz (bağlanmaya çalışan reddedilirdi zaten).
                         bool announce = (agent.Status is HostAgentStatus.Online or HostAgentStatus.InSession) && HostPolicyReader.Current().IncomingAllowed;
+                        discovery?.SetAnnounceName(AnnouncedName(policy)); // S6-4: yalnızca ilke açtıysa
                         discovery?.SetAnnounce(announce ? agent.LanPort : null);
                         return agent;
                     }, stop).ConfigureAwait(false);
@@ -130,8 +144,21 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
             try { await agentsTask.ConfigureAwait(false); }
             catch (OperationCanceledException) { }
             agents.Dispose();
+            eventLog.Write(AuditEventIds.ServiceStopped, AuditLevel.Information, $"{FoxiDesk.Core.Brand.ProductName} servisi durdu.\nevent=service_stop\n");
             ServiceLog.Write("service stopped");
         }
+    }
+
+    /// <summary>
+    /// S6-4: yerel ağ duyurusundaki bilgisayar adı — yalnızca Grup İlkesi <c>AllowLanNameBroadcast=1</c> ise
+    /// (varsayılan: ad yok, W-6). Ad geçersizse (ör. alt çizgi) yayınlanmaz.
+    /// </summary>
+    internal static string? AnnouncedName(ManagedPolicyRegistrySource policy)
+    {
+        if (!policy.Read().AnnounceComputerName)
+            return null;
+        string name = Environment.MachineName;
+        return HostNames.IsValidComputerName(name) ? name : null;
     }
 
     /// <summary>S5-3: katılımsız oturumda uzaktan yeniden başlatma (varsayılan kapalı; yönetici penceresinden açılır).</summary>
@@ -171,7 +198,7 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
     }
 
     /// <summary>Durum dosyası (herkes okur; sır yok).</summary>
-    private sealed class StatusWriter(ServiceConfigStore store, SasSender sas, AgentHub hub) : IDisposable
+    private sealed class StatusWriter(ServiceConfigStore store, SasSender sas, AgentHub hub, ManagedPolicyRegistrySource policy) : IDisposable
     {
         private readonly SemaphoreSlim _poke = new(0, int.MaxValue);
         private HostAgent? _last;
@@ -198,6 +225,9 @@ internal sealed class HostService(SessionChanges changes) : BackgroundService
                 s.PasswordSet = c.Unattended.Password is not null;
                 s.LockedUntil = c.Unattended.Lockout.LockedUntil;
                 s.AllowedDevices = [.. c.Unattended.AllowedDevices.Select(d => new AllowedDeviceStatus { Spki = d.Spki, Name = d.Name, Added = d.Added })];
+                var dp = DomainAuthPolicy.Effective(c, policy.Read()); // S6-3
+                s.DomainAuthEnabled = dp.Enabled;
+                s.DomainAuthByPolicy = dp.ByPolicy;
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {

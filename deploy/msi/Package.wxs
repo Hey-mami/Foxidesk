@@ -80,6 +80,9 @@
         <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
                             RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
       </ServiceInstall>
+      <!-- S6-4: Olay Günlüğü kaynağı (Application/<Ürün>); .NET'in serbest metin ileti dosyası. Kaldırmada silinir. -->
+      <util:EventSource Log="Application" Name="$(ProductName)"
+                        EventMessageFile="[WindowsFolder]Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" />
       <ServiceControl Id="HostServiceControl" Name="$(ServiceName)" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
     </Component>
   </Fragment>

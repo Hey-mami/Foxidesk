@@ -18,13 +18,21 @@
 - Her push'ta indirilebilir `FoxiDesk-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
 - Güvenlik: `docs/threat-model.md`, `docs/security-checklist.md` (tek açık ❌: B-1, ürün sahibi kararıyla v0.1'de kabul).
 
-## S6-0 bağımsız inceleme düzeltmeleri (dal `faz/ci-s6-fix`, `faz/3-urun`'a henüz birleştirilmedi)
+## S6-0 bağımsız inceleme düzeltmeleri (`faz/3-urun`'da)
 - 8 bulgu kapatıldı (CHANGELOG "Düzeltildi (S6-0)"). Güvenlik özeti: çizim kaplaması tek grup saydamlığı ≤ %50 + en fazla
   12 px + yalnızca kontrol izinli oturum → gizlilik perdesi olarak kullanılamaz; GDI yakalama `CAPTUREBLT` (viewer kaplamayı
   görür); oturum başına tuş bırakma; sohbet/çizim tamponu sınırlı (50/oturum, 16 oturum) ve oturum bitince atılır.
 - Gerçek makinede bakılacaklar: çok sayıda üst üste çizimde ekranın yarı görünür kalması, GDI yedeğinde (DXGI yoksa)
   kaplamanın viewer'da görünmesi ve imleç titremesi (CAPTUREBLT bazı sistemlerde imleci titretebilir), bantta ikinci
   izleyicinin klasör menüsü.
+
+## Domain kimliği + Olay Günlüğü + adla bağlanma (S6-3/S6-4, `faz/3-urun`'da)
+- Devir notu: `docs/devir/s6-ad.md`. Kurumsal ayarlar/olay kimlikleri: `docs/kurumsal-dagitim.md`. ADR-009.
+- Karar: yalnızca Kerberos (NTLM yalnızca iki tarafta GPO ile); kapsam müşteri domain'i/VPN içi teknisyenler.
+- Gerçek domain'de bakılacaklar: `docs/SERVIS-TEST.md` §6–7 (Kerberos bileti, iç içe grup, devre dışı hesap, DC'siz
+  ret, Olay Görüntüleyicisi).
+- Açık: yönetici penceresinde domain ayarı arayüzü yok (yalnızca GPO); (ADMX ve MSI olay kaynağı birleştirmede hizalandı);
+  teknisyen sertifikaları (internet/başka domain).
 
 ## Sohbet + ekranda çizim (S5-1, dal `faz/ci-s5-1`)
 - Protokol §4.4 (0x60–0x62; 0x63–0x6F ayrılmış), API `docs/core-api.md` sonu. Durum oturum başına (S5-4 çoklu viewer için hazır:

@@ -20,6 +20,8 @@ internal static class CloseReasons
     public const string Stopped = "stopped";
     /// <summary>S4-2: katılımsız erişim reddedildi (kapalı, cihaz izinli değil, şifre yanlış veya kilitli — ayrım yapılmaz).</summary>
     public const string UnattendedDenied = "unattended_denied";
+    /// <summary>S6-3 (yalnızca viewer, yerel): Windows hesabıyla Kerberos belirteci üretilemedi veya host'u doğrulayamadı.</summary>
+    public const string DomainAuthFailed = "domain_auth_failed";
 
     /// <summary>Taşıma hatası nedeni (connection_lost/timeout), karşı tarafın açıkça bildirdiği nedene yenilir.</summary>
     public static string PreferPeer(string local, string? peer) =>

@@ -102,7 +102,9 @@ public static class SessionUiMode
             _banners.Show();
             // Bildirim alanı simgesi yalnızca bağlantıyı kesmek için (ana pencere yok).
             _tray = new TrayIcon($"{UiText.Product}: {vm.PeerName} bağlı", () => DisconnectRequested?.Invoke(), () => { });
-            _tray.Balloon(session.Unattended
+            _tray.Balloon(session.DomainUser is not null
+                ? $"{vm.PeerName} Windows hesabıyla (katılımsız erişim) bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz."
+                : session.Unattended
                 ? $"{vm.PeerName} katılımsız erişimle bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz."
                 : $"{vm.PeerName} bu bilgisayara bağlandı. Bağlantıyı istediğiniz an üstteki banttan kesebilirsiniz.", warning: true);
         }

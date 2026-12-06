@@ -460,7 +460,8 @@ public sealed class SessionHistoryRecorder { Use(string feature); SessionRecord?
 // FoxiDesk.Core.Policy
 public interface IPolicySource { int? GetInt(string name); string? GetString(string name); } // null = yapılandırılmamış
 public static class PolicyNames { DisableIncoming, AllowUnattended, AllowFileTransfer, AllowFileRead, MaxViewers, AllowChat,
-    AllowAnnotation, AllowSessionTools, AllowRemoteRestart, AllowLanNameBroadcast; string RegistrySubKey /* Software\Policies\<Ürün> */ }
+    AllowAnnotation, AllowSessionTools, AllowRemoteRestart, AllowLanNameBroadcast,
+    DomainAuthEnabled, DomainAuthGroups, DomainAuthRequireKnownDevice, DomainAuthAllowNtlm, EventLogEnabled /* S6-3/S6-4 */; string RegistrySubKey /* Software\Policies\<Ürün> */ }
 public sealed record HostPolicy {
     static HostPolicy None; static HostPolicy Read(IPolicySource?);      // okuma hatası → o değer yok sayılır
     bool? DisableIncoming, AllowUnattended, AllowFileTransfer, AllowFileRead, AllowChat, AllowAnnotation,
@@ -486,4 +487,54 @@ bool OfferFileTransfer = true   // false: onay panelinde "Dosya gönderebilir" g
 // FoxiDesk.Windows.Policy
 public sealed class RegistryPolicySource : IPolicySource   // HKLM (64 bit) + PolicyNames.RegistrySubKey; REG_DWORD / REG_SZ
 public static class HostPolicyReader { static HostPolicy Current(); }
+```
+
+## S6-3: domain kimliğiyle katılımsız erişim (protocol.md §4.1.2, ADR-009)
+
+```csharp
+// FoxiDesk.Core.Platform — SSPI soyutlaması (Windows: FoxiDesk.Windows.Identity.NegotiateDomainAuthenticator)
+public enum DomainAuthStatus { Continue, Completed, Failed }
+public sealed record DomainAuthStep(DomainAuthStatus Status, byte[]? Output, string? Error = null);
+public sealed record DomainPrincipal(string UserName, string UserSid, string Package, bool IsAnonymousOrGuest);
+public interface IDomainAuthContext : IDisposable { DomainAuthStep Step(ReadOnlySpan<byte> incoming); }
+public interface IDomainAuthServerContext : IDomainAuthContext { DomainPrincipal? Principal { get; } bool IsMember(string groupSid); }
+public interface IDomainAuthenticator { string? ServicePrincipalName { get; } string Package { get; }
+    IDomainAuthServerContext Begin(ChannelBinding? binding, string package); }        // binding null → asla
+public interface IDomainAuthClient { IDomainAuthContext Begin(string spn, string package, ChannelBinding? binding); }
+
+// FoxiDesk.Core.Net — viewer
+public sealed class NegotiateDomainClient : IDomainAuthClient { bool AllowNtlm { init; } } // yalnızca Kerberos; AllowNtlm = teknisyen GPO'su
+ViewerOptions.DomainAuth   // IDomainAuthClient?; UnattendedPassword ile birlikte verilemez
+ViewerSession.DomainAuthRequested / DomainAuthTarget       // hedef bilgisayar (SPN'in host kısmı)
+
+// FoxiDesk.Core.Service — host
+public sealed record ManagedPolicy { bool? DomainAuthEnabled; IReadOnlyList<string>? DomainAuthGroups; bool? DomainAuthRequireKnownDevice;
+    bool? DomainAuthAllowNtlm; bool? LanAnnounceComputerName /* değer adı AllowLanNameBroadcast */; bool? EventLogEnabled; bool AnnounceComputerName; bool WriteEventLog; }
+public interface IManagedPolicySource { ManagedPolicy Read(); }        // Windows: FoxiDesk.Windows.Policy.ManagedPolicyRegistrySource
+public sealed record DomainAuthPolicy(bool Enabled, IReadOnlyList<string> AllowedGroupSids, bool RequireKnownDevice, bool ByPolicy, bool AllowNtlm = false)
+{ static DomainAuthPolicy Effective(ServiceConfig config, ManagedPolicy policy); }  // ilke ezer; yerel ayar NTLM açamaz
+public sealed class DomainUnattendedAccess(IDomainAuthenticator, Func<DomainAuthPolicy>, Func<byte[], bool>? isKnownDevice, TimeProvider?);
+HostAgent.DomainAuth       // DomainUnattendedAccess? (init); S6-2 AllowUnattended=0 ise oturuma verilmez
+SessionInfo.DomainUser     // doğrulanan ALAN\kullanıcı (bant gösterir)
+AuditEvent.User / UserSid  // denetim kaydında; belirteç asla
+```
+
+## S6-4: Olay Günlüğü ve adla bağlanma
+
+```csharp
+// FoxiDesk.Core.Diagnostics
+public enum AuditLevel { Information, Warning }
+public static class AuditEventIds { const int ServiceStarted = 1000, ServiceStopped = 1001, Other = 1199;
+    static (int Id, AuditLevel Level) For(string eventName); static string Format(AuditEvent e); } // kimlikler: kurumsal-dagitim.md
+public sealed class CompositeAuditLog(params IAuditLog[] targets) : IAuditLog;   // hedef hatası diğerini durdurmaz
+// FoxiDesk.Windows.Audit.EventLogAuditLog(Func<bool>? enabled) : IAuditLog   — Application, kaynak = Brand.ProductName
+
+// FoxiDesk.Core.Net / Protocol
+LanDevice.Name                                   // duyurulan ad (doğrulanmamış), yoksa null
+LanDiscovery.SetAnnounceName(string? name)       // yalnızca ilke açtıysa
+public enum LanNameMatch { None, One, Ambiguous }
+public static class LanNames { static LanNameMatch Find(IEnumerable<LanDevice>, string name, out LanDevice?); static bool IsDuplicated(...); }
+public static class HostNames { static bool IsValidComputerName(string); static bool IsValidDnsName(string); }
+ViewerConnector.ConnectLanByNameAsync(string hostName, string? expectedId, IDeviceIdentity, string localName,
+    IKnownHosts, ViewerOptions, CancellationToken)   // DNS (IPv4) + 45000–45009; hatalar bad_request / lan_name_not_found / unreachable
 ```

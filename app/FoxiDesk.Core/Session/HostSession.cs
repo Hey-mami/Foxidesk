@@ -51,6 +51,14 @@ internal sealed partial class HostSession
     private bool _unattendedGranted;
     private long _lastSasTicks = long.MinValue / 2;
     private readonly TaskCompletionSource<string> _unattendedAuth = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>S6-3: viewer HELLO'da <c>caps.unattended</c> + <c>caps.domainAuth</c> dedi (okuma döngüsünden önce yazılır).</summary>
+    private bool _viewerDomainAuth;
+    /// <summary>S6-3: DOMAIN_AUTH_INFO gönderildi; ancak bundan sonra (ve karar verilene kadar) DOMAIN_AUTH_TOKEN kabul edilir.</summary>
+    private volatile bool _domainInfoSent, _domainDone;
+    private int _domainTokensReceived;
+    private readonly Channel<byte[]> _domainTokens = Channel.CreateBounded<byte[]>(1);
+    /// <summary>S6-3: doğrulanmış domain kullanıcısı (denetim kaydına eklenir). Belirteç saklanmaz.</summary>
+    private volatile string? _domainUser, _domainSid;
 
     public HostSession(
         PeerConnection conn, SecureChannelResult channel, string sessionId, IHostPlatform platform,
@@ -81,6 +89,9 @@ internal sealed partial class HostSession
 
     /// <summary>S4-2: katılımsız erişim (yalnızca servis modunda). null: UNATTENDED_AUTH her zaman reddedilir.</summary>
     public IUnattendedAccess? Unattended { get; init; }
+
+    /// <summary>S6-3: domain grubuyla katılımsız erişim (yalnızca servis modu). null: <c>caps.domainAuth</c> her zaman reddedilir.</summary>
+    public Service.DomainUnattendedAccess? DomainAuth { get; init; }
 
     /// <summary>S4-2: Ctrl+Alt+Del. null veya kullanılamıyorsa HELLO'da <c>caps.sas</c> bildirilmez, SAS_REQ yok sayılır.</summary>
     public ISecureAttention? Sas { get; init; }
@@ -138,8 +149,9 @@ internal sealed partial class HostSession
             _peerName = hello.Name;
             _codec = VideoMessages.Negotiate(hello.Codecs, _hostCodecs) ?? ProtocolLimits.CodecJpegTiles;
             _viewerUnattended = hello.Unattended;
+            _viewerDomainAuth = hello.Unattended && hello.DomainAuth; // S6-3
             SetViewerCaps(hello); // S5-1
-            Audit(_viewerUnattended ? "unattended_request" : "request");
+            Audit(_viewerUnattended ? "unattended_request" : "request", detail: _viewerDomainAuth ? "domain" : null);
 
             reader = ReadLoopAsync();
             pinger = _conn.PingLoopAsync(ct);
@@ -154,6 +166,8 @@ internal sealed partial class HostSession
                 (reject, policyReject) = (CloseReasons.Rejected, true); // S6-2: kurum gelen bağlantıları kapatmış; onay sorulmaz
             else if (!hello.Codecs.Contains(ProtocolLimits.CodecJpegTiles))
                 reject = CloseReasons.Unsupported;
+            else if (_viewerDomainAuth)
+                (consent, reject, endedBy) = await DomainConsentAsync(reader, pinger, ct).ConfigureAwait(false); // S6-3
             else if (_viewerUnattended)
                 (consent, reject, endedBy) = await UnattendedConsentAsync(reader, pinger, ct).ConfigureAwait(false);
             else
@@ -188,9 +202,10 @@ internal sealed partial class HostSession
             info = new SessionInfo(_sessionId, _peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, perms, DateTimeOffset.UtcNow)
             {
                 Unattended = _unattendedGranted,
+                DomainUser = _unattendedGranted ? _domainUser : null, // S6-3: bant bunu gösterir
             };
             _info = info; // S5-1: CONSENT'ten hemen sonra gelen sohbet atılmasın
-            Audit("accept", perms, detail: _unattendedGranted ? "unattended" : null);
+            Audit("accept", perms, detail: !_unattendedGranted ? null : _domainUser is not null ? "unattended_domain" : "unattended");
             if (consent.AllowUnattended && !_unattendedGranted && Unattended is { } ua)
                 AllowUnattendedDevice(ua);
             Audit("start", perms);
@@ -327,7 +342,8 @@ internal sealed partial class HostSession
     private void HandleUnattendedAuth(ReadOnlySpan<byte> payload)
     {
         // Yalnızca HELLO'da duyurulduysa ve yalnızca bir kez; aksi protokol ihlalidir (bağlantı kapanır).
-        if (!_viewerUnattended || Interlocked.Exchange(ref _authReceived, 1) != 0)
+        // S6-3: domain kimliği istendiyse şifre gönderilemez.
+        if (!_viewerUnattended || _viewerDomainAuth || Interlocked.Exchange(ref _authReceived, 1) != 0)
             throw new ProtocolException("Beklenmeyen UNATTENDED_AUTH.");
         _unattendedAuth.TrySetResult(Messages.DecodeUnattendedAuth(payload));
     }
@@ -438,6 +454,8 @@ internal sealed partial class HostSession
                 return _peerReason = Messages.DecodeClose(f.Payload);
             if (f.Type == MessageType.UnattendedAuth)
                 HandleUnattendedAuth(f.Payload);
+            else if (f.Type == MessageType.DomainAuthToken)
+                HandleDomainAuthToken(f.Payload); // S6-3
             else if (f.Type is MessageType.FileOffer or MessageType.FileChunk or MessageType.FileDone or MessageType.FileCancel)
                 await _files.HandleAsync(f, _perms).ConfigureAwait(false); // izin denetimi içeride (no_permission)
             else if (f.Type is MessageType.Chat or MessageType.Annotate or MessageType.AnnotateState)
@@ -520,6 +538,7 @@ internal sealed partial class HostSession
             case MessageType.FileAccept:
             case MessageType.FileResult:
             case MessageType.FileAck:
+            case MessageType.DomainAuthInfo: // S6-3: yalnızca host → viewer
                 throw new ProtocolException("Viewer'dan beklenmeyen mesaj türü.");
             default:
                 // İleriye dönük uyumluluk: bilinmeyen türler yok sayılır.
@@ -766,5 +785,7 @@ internal sealed partial class HostSession
         _audit(new AuditEvent(DateTimeOffset.UtcNow, evt, _peerName, _channel.PeerFingerprintHex, perms, duration, detail)
         {
             SessionId = _sessionId,
+            User = _domainUser,   // S6-3: domain kimliği doğrulandıysa (veya denenip üye çıkmadıysa) her olayda
+            UserSid = _domainSid,
         });
 }

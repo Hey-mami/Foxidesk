@@ -83,6 +83,12 @@ public sealed partial class HostAgent : IAsyncDisposable
     /// </summary>
     public IUnattendedAccess? Unattended { get; init; }
 
+    /// <summary>
+    /// S6-3: domain grubuyla katılımsız erişim (yalnızca servis modu; varsayılan kapalı). null: viewer
+    /// <c>caps.domainAuth</c> isterse <c>unattended_denied</c>.
+    /// </summary>
+    public Service.DomainUnattendedAccess? DomainAuth { get; init; }
+
     /// <summary>S4-2: Ctrl+Alt+Del (yalnızca servis modu). null: HELLO'da <c>caps.sas</c> bildirilmez.</summary>
     public ISecureAttention? Sas { get; init; }
 
@@ -385,6 +391,7 @@ public sealed partial class HostAgent : IAsyncDisposable
                 Ended = busy ? null : OnSessionEnded,
                 Policy = policy, // S6-2
                 Unattended = busy || !policy.UnattendedAllowed ? null : Unattended,
+                DomainAuth = busy || !policy.UnattendedAllowed ? null : DomainAuth, // S6-3 (katılımsız erişimin bir biçimi; S6-2 ilkesi kapatırsa yok)
                 Sas = Sas,
                 Screens = busy ? null : Screens,
                 ChatEnabled = ChatEnabled && !busy && policy.ChatAllowed,       // S5-1, S6-2

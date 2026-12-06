@@ -1,4 +1,5 @@
 using FoxiDesk.Core.Net;
+using FoxiDesk.Core.Protocol;
 using FoxiDesk.Desktop.Services;
 
 namespace FoxiDesk.Desktop.Views.Logic;
@@ -13,6 +14,8 @@ public static class IdInputLogic
     public static string CleanPaste(string text, bool allowIp)
     {
         text = text.Trim();
+        // S6-4: yerel ağda bilgisayar/DNS adı (ör. MUHASEBE-PC03, pc03.corp.example) olduğu gibi kalır.
+        if (allowIp && text.Any(char.IsAsciiLetter) && HostNames.IsValidDnsName(text)) return text;
         var digits = new string(text.Where(char.IsAsciiDigit).ToArray());
         var idLike = text.All(c => char.IsAsciiDigit(c) || c is ' ' or '-' or '.' or ' ')
                      && (!text.Contains('.', StringComparison.Ordinal) || text.Split('.').Length <= 3);
@@ -28,6 +31,7 @@ public static class IdInputLogic
     public static (string Text, int Caret)? Reformat(string text, int caret)
     {
         if (text.Contains('.', StringComparison.Ordinal) || text.Contains(':', StringComparison.Ordinal)) return null;
+        if (text.Any(c => char.IsAsciiLetter(c) || c == '-')) return null; // S6-4: ad yazılıyor, gruplanmaz
         caret = Math.Clamp(caret, 0, text.Length);
         var digitsBefore = text[..caret].Count(char.IsAsciiDigit);
         var formatted = UiText.GroupDigits(text);
@@ -52,16 +56,19 @@ public static class LanDeviceList
     public static readonly TimeSpan FadeAfter = TimeSpan.FromSeconds(8);
     public static readonly TimeSpan ExpireAfter = TimeSpan.FromSeconds(30);
 
-    public static List<LanDeviceItem> Build(IEnumerable<LanDevice> devices, DateTimeOffset now, string? ownId = null) =>
-        devices
-            .Where(d => d.Id != ownId && now - d.LastSeen < ExpireAfter)
+    public static List<LanDeviceItem> Build(IEnumerable<LanDevice> devices, DateTimeOffset now, string? ownId = null)
+    {
+        var live = devices.Where(d => d.Id != ownId && now - d.LastSeen < ExpireAfter).ToList();
+        return live
             .OrderBy(d => d.Id, StringComparer.Ordinal)
             .Select(d =>
             {
                 var age = now - d.LastSeen;
-                return new LanDeviceItem(d.Id, d.Endpoint, UiText.Ago(age), age > FadeAfter);
+                // S6-4: ad doğrulanmaz; aynı ad iki cihazda → uyarı (ID ile seçilmeli).
+                return new LanDeviceItem(d.Id, d.Endpoint, UiText.Ago(age), age > FadeAfter, d.Name, LanNames.IsDuplicated(live, d));
             })
             .ToList();
+    }
 }
 
 /// <summary>

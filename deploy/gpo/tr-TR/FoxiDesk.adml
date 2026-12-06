@@ -63,10 +63,30 @@ Devre dışı bırakılırsa bu araçların hiçbiri kullanılamaz.</string>
       <string id="AllowRemoteRestart_Help">Devre dışı bırakılırsa bağlanan kişi bilgisayarı yeniden başlatamaz (kullanıcıya sorulmaz bile).
 
 Etkinleştirilirse veya yapılandırılmazsa yeniden başlatma her seferinde kullanıcıya sorulur; katılımsız oturumda yalnızca yerel yönetici ayarı izin veriyorsa çalışır. "Oturum araçlarına izin ver" kapalıysa bu ilke etkisizdir.</string>
+      <string id="Cat_Domain">Domain kimliği (katılımsız)</string>
+      <string id="DomainAuthEnabled">Domain grubuyla katılımsız erişim</string>
+      <string id="DomainAuthEnabled_Help">Etkinleştirilirse "İzinli domain grupları" ilkesindeki bir grubun üyesi olan teknisyen, kendi Windows (Kerberos) hesabıyla onay sorulmadan bağlanabilir. Bu bilgisayarda servis kurulu ve bilgisayar domain üyesi olmalıdır.
+
+Devre dışı bırakılırsa yerel yönetici açmış olsa bile kapalıdır. Yapılandırılmazsa yerel ayar geçerlidir (varsayılan kapalı). "Katılımsız erişime izin ver" devre dışıysa bu ilke de çalışmaz.</string>
+      <string id="DomainAuthGroups">İzinli domain grupları</string>
+      <string id="DomainAuthGroups_Help">Katılımsız bağlanabilecek grupların SID'leri (S-1-5-21-...) veya ALAN\Grup adları, her satıra bir tane (en fazla 32). Domain Users, Domain Computers, Everyone, Authenticated Users gibi geniş gruplar yok sayılır. İç içe gruplar da yetki alır; grubu küçük tutun.
+
+Yapılandırılırsa yerel listeyi tamamen ezer. Liste boşsa kimse bağlanamaz.</string>
+      <string id="DomainAuthRequireKnownDevice">Domain erişiminde ayrıca bilinen cihaz iste</string>
+      <string id="DomainAuthRequireKnownDevice_Help">Etkinleştirilirse teknisyenin bilgisayarı ayrıca katılımsız izin listesinde olmalıdır (hesap + cihaz).</string>
+      <string id="DomainAuthAllowNtlm">Kerberos yoksa NTLM kabul et (önerilmez)</string>
+      <string id="DomainAuthAllowNtlm_Help">Varsayılan olarak yalnızca Kerberos kullanılır. Etkinleştirilirse Kerberos bileti alınamadığında NTLM'e düşülebilir. Hem bu bilgisayarda hem teknisyen bilgisayarında ayrı ayrı açılmalıdır. NTLM daha zayıftır; yalnızca geçici sorun giderme için açın.</string>
+      <string id="EventLogEnabled">Windows Olay Günlüğü'ne denetim kaydı yaz</string>
+      <string id="EventLogEnabled_Help">Bağlantı istekleri, kabul/ret, oturum başlangıç/bitiş ve katılımsız denemeler Uygulama günlüğüne (kaynak: FoxiDesk, olay kimlikleri 1000–1199) yazılır. Yalnızca meta veri; ekran, tuş veya dosya içeriği yazılmaz.
+
+Devre dışı bırakılırsa Olay Günlüğü'ne yazılmaz (dosyadaki denetim kaydı sürer). Yapılandırılmazsa açıktır.</string>
     </stringTable>
     <presentationTable>
       <presentation id="MaxViewers">
         <decimalTextBox refId="MaxViewersValue" defaultValue="1" spinStep="1">En fazla kişi (1–4):</decimalTextBox>
+      </presentation>
+      <presentation id="DomainAuthGroups">
+        <multiTextBox refId="DomainAuthGroupsValue">İzinli gruplar (SID veya ALAN\Grup, satır başına bir):</multiTextBox>
       </presentation>
     </presentationTable>
   </resources>

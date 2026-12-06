@@ -54,6 +54,21 @@ public static class PolicyNames
     /// <summary>1: yerel ağ duyurusunda bilgisayar adı yayınlanır (S6-4; varsayılan KAPALI).</summary>
     public const string AllowLanNameBroadcast = "AllowLanNameBroadcast";
 
+    /// <summary>S6-3: 1 = domain grubuyla katılımsız erişim açık, 0 = kapalı (yerel ayarı ezer). Okuyan: <c>ManagedPolicy</c>.</summary>
+    public const string DomainAuthEnabled = "DomainAuthEnabled";
+
+    /// <summary>S6-3: izinli grupların SID'leri veya <c>ALAN\Grup</c> adları (REG_MULTI_SZ; ADMX'te liste).</summary>
+    public const string DomainAuthGroups = "DomainAuthGroups";
+
+    /// <summary>S6-3: 1 = teknisyen cihazı ayrıca izin listesinde olmalı.</summary>
+    public const string DomainAuthRequireKnownDevice = "DomainAuthRequireKnownDevice";
+
+    /// <summary>S6-3: 1 = Kerberos yoksa NTLM'e düşülebilir (varsayılan KAPALI, ADR-009; iki uçta ayrı ayrı açılır).</summary>
+    public const string DomainAuthAllowNtlm = "DomainAuthAllowNtlm";
+
+    /// <summary>S6-4: 0 = Windows Olay Günlüğü'ne denetim kaydı yazılmaz (varsayılan açık).</summary>
+    public const string EventLogEnabled = "EventLogEnabled";
+
     /// <summary>Kayıt defteri alt anahtarı (HKLM altında): <c>Software\Policies\&lt;Ürün&gt;</c>.</summary>
     public static string RegistrySubKey => $@"Software\Policies\{Brand.ProductName}";
 }

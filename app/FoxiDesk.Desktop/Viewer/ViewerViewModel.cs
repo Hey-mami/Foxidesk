@@ -668,7 +668,7 @@ public sealed partial class ViewerViewModel : ObservableObject
         if (a.Ended || a.Session == null) return;
         if (!r.Accepted)
         {
-            var why = a.Session.UnattendedRequested ? "unattended_denied" : "rejected";
+            var why = a.Session.DomainAuthRequested ? "domain_denied" : a.Session.UnattendedRequested ? "unattended_denied" : "rejected";
             Fail(a, ViewerText.EndTitle(why), ViewerText.EndReason(why), null, canRetry: true, error: false, rejected: true);
             return;
         }

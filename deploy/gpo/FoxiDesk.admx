@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  S6-2: FoxiDesk Grup İlkesi şablonu (ADMX). Tüm ilkeler BİLGİSAYAR ilkesidir ve
+  S6-2 (+ S6-3/S6-4 domain ve Olay Günlüğü): FoxiDesk Grup İlkesi şablonu (ADMX). Tüm ilkeler BİLGİSAYAR ilkesidir ve
   HKLM\Software\Policies\FoxiDesk altına yazılır. Değer adları app/FoxiDesk.Core/Policy/HostPolicy.cs
   (PolicyNames) ile birebir aynıdır; PolicyTests bunu denetler. "Yapılandırılmadı" = kullanıcının/yerel
   yöneticinin ayarı geçerli. İlkeler yalnızca kısıtlar; hiçbiri onay penceresini atlatmaz (PLAN.md §5).
@@ -21,6 +21,9 @@
   <categories>
     <category name="Cat_FoxiDesk" displayName="$(string.Cat_FoxiDesk)"/>
     <category name="Cat_Session" displayName="$(string.Cat_Session)">
+      <parentCategory ref="Cat_FoxiDesk"/>
+    </category>
+    <category name="Cat_Domain" displayName="$(string.Cat_Domain)">
       <parentCategory ref="Cat_FoxiDesk"/>
     </category>
   </categories>
@@ -92,6 +95,42 @@
     <policy name="AllowRemoteRestart" class="Machine" displayName="$(string.AllowRemoteRestart)" explainText="$(string.AllowRemoteRestart_Help)"
             key="Software\Policies\FoxiDesk" valueName="AllowRemoteRestart">
       <parentCategory ref="Cat_Session"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DomainAuthEnabled" class="Machine" displayName="$(string.DomainAuthEnabled)" explainText="$(string.DomainAuthEnabled_Help)"
+            key="Software\Policies\FoxiDesk" valueName="DomainAuthEnabled">
+      <parentCategory ref="Cat_Domain"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DomainAuthGroups" class="Machine" displayName="$(string.DomainAuthGroups)" explainText="$(string.DomainAuthGroups_Help)"
+            presentation="$(presentation.DomainAuthGroups)" key="Software\Policies\FoxiDesk">
+      <parentCategory ref="Cat_Domain"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <elements>
+        <multiText id="DomainAuthGroupsValue" valueName="DomainAuthGroups" required="true" maxStrings="32"/>
+      </elements>
+    </policy>
+    <policy name="DomainAuthRequireKnownDevice" class="Machine" displayName="$(string.DomainAuthRequireKnownDevice)" explainText="$(string.DomainAuthRequireKnownDevice_Help)"
+            key="Software\Policies\FoxiDesk" valueName="DomainAuthRequireKnownDevice">
+      <parentCategory ref="Cat_Domain"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DomainAuthAllowNtlm" class="Machine" displayName="$(string.DomainAuthAllowNtlm)" explainText="$(string.DomainAuthAllowNtlm_Help)"
+            key="Software\Policies\FoxiDesk" valueName="DomainAuthAllowNtlm">
+      <parentCategory ref="Cat_Domain"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="EventLogEnabled" class="Machine" displayName="$(string.EventLogEnabled)" explainText="$(string.EventLogEnabled_Help)"
+            key="Software\Policies\FoxiDesk" valueName="EventLogEnabled">
+      <parentCategory ref="Cat_FoxiDesk"/>
       <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
       <enabledValue><decimal value="1"/></enabledValue>
       <disabledValue><decimal value="0"/></disabledValue>

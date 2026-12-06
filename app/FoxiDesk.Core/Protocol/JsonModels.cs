@@ -26,6 +26,15 @@ internal sealed class CapsDto
     public bool? Chat { get; set; }
     /// <summary>S5-1 — host: ekranda çizim kaplaması var; viewer: ANNOTATE_STATE'i anlıyor, ANNOTATE gönderebilir.</summary>
     public bool? Annotate { get; set; }
+    /// <summary>S6-3 (viewer): katılımsız erişimi şifre yerine domain (Kerberos) kimliğiyle isteyecek (§4.1.2).</summary>
+    public bool? DomainAuth { get; set; }
+}
+
+/// <summary>S6-3: DOMAIN_AUTH_INFO (0x52) yükü.</summary>
+internal sealed class DomainAuthInfoDto
+{
+    public string? Spn { get; set; }
+    public string? Pkg { get; set; }
 }
 
 /// <summary>S5-1: ANNOTATE_STATE (0x61) yükü.</summary>
@@ -212,6 +221,9 @@ internal sealed class AuditLineDto
     public string? Detail { get; set; }
     /// <summary>S5-4: oturum kimliği (eşzamanlı oturumların olayları ayrılsın).</summary>
     public string? Session { get; set; }
+    /// <summary>S6-3: domain kullanıcısı (ALAN\ad) ve SID'i.</summary>
+    public string? User { get; set; }
+    public string? UserSid { get; set; }
 }
 
 [JsonSourceGenerationOptions(
@@ -226,6 +238,7 @@ internal sealed class AuditLineDto
 [JsonSerializable(typeof(CloseDto))]
 [JsonSerializable(typeof(VideoConfigDto))]
 [JsonSerializable(typeof(UnattendedAuthDto))]
+[JsonSerializable(typeof(DomainAuthInfoDto))]
 [JsonSerializable(typeof(AnnotateStateDto))]
 [JsonSerializable(typeof(FileOfferDto))]
 [JsonSerializable(typeof(FileOffsetDto))]

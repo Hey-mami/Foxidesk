@@ -63,10 +63,30 @@ If disabled, none of these tools can be used.</string>
       <string id="AllowRemoteRestart_Help">If disabled, the connected person cannot restart the computer (the user is not even asked).
 
 If enabled or not configured, every restart is confirmed by the user; in an unattended session it works only if the local administrator setting allows it. Has no effect when "Allow session tools" is disabled.</string>
+      <string id="Cat_Domain">Domain identity (unattended)</string>
+      <string id="DomainAuthEnabled">Unattended access with a domain group</string>
+      <string id="DomainAuthEnabled_Help">If enabled, a technician who is a member of a group listed in "Allowed domain groups" can connect without a prompt using their own Windows (Kerberos) account. The service must be installed and the computer must be a domain member.
+
+If disabled, it is off even if a local administrator turned it on. If not configured, the local setting applies (default off). Has no effect while "Allow unattended access" is disabled.</string>
+      <string id="DomainAuthGroups">Allowed domain groups</string>
+      <string id="DomainAuthGroups_Help">SIDs (S-1-5-21-...) or DOMAIN\Group names of the groups that may connect unattended, one per line (at most 32). Broad groups such as Domain Users, Domain Computers, Everyone and Authenticated Users are ignored. Nested groups are honored; keep the group small.
+
+If configured, replaces the local list entirely. An empty list allows nobody.</string>
+      <string id="DomainAuthRequireKnownDevice">Also require a known device for domain access</string>
+      <string id="DomainAuthRequireKnownDevice_Help">If enabled, the technician computer must also be on the unattended allow list (account + device).</string>
+      <string id="DomainAuthAllowNtlm">Accept NTLM when Kerberos is unavailable (not recommended)</string>
+      <string id="DomainAuthAllowNtlm_Help">Only Kerberos is used by default. If enabled, NTLM may be used when no Kerberos ticket can be obtained. Must be enabled separately on this computer and on the technician computer. NTLM is weaker; enable only for temporary troubleshooting.</string>
+      <string id="EventLogEnabled">Write audit records to the Windows Event Log</string>
+      <string id="EventLogEnabled_Help">Connection requests, accept/reject, session start/end and unattended attempts are written to the Application log (source: FoxiDesk, event IDs 1000–1199). Metadata only; no screen, keystroke or file content.
+
+If disabled, nothing is written to the Event Log (the audit file continues). If not configured, it is on.</string>
     </stringTable>
     <presentationTable>
       <presentation id="MaxViewers">
         <decimalTextBox refId="MaxViewersValue" defaultValue="1" spinStep="1">Maximum people (1-4):</decimalTextBox>
+      </presentation>
+      <presentation id="DomainAuthGroups">
+        <multiTextBox refId="DomainAuthGroupsValue">Allowed groups (SID or DOMAIN\Group, one per line):</multiTextBox>
       </presentation>
     </presentationTable>
   </resources>
