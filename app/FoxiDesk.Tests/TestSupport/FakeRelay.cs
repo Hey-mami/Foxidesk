@@ -8,6 +8,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using FoxiDesk.Core.Net;
 
 namespace FoxiDesk.Tests.TestSupport;
@@ -66,6 +67,8 @@ internal sealed class FakeRelay : IAsyncDisposable
     /// <summary>connect isteklerine bu hata kodu döner (null = normal).</summary>
     public string? ForceConnectError { get; set; }
     public TimeSpan PairTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    /// <summary>S7 (P5): eşleşmiş oturumlarda her yönde eklenen gecikme (RTT ≈ 2 ×). Sıra korunur.</summary>
+    public TimeSpan ForwardDelay { get; set; }
     public int Registrations;
     public ConcurrentQueue<string> Errors { get; } = new();
 
@@ -204,8 +207,9 @@ internal sealed class FakeRelay : IAsyncDisposable
             }
             await WriteLineAsync(hostData, new JsonObject { ["t"] = "paired" });
             await WriteLineAsync(viewer, new JsonObject { ["t"] = "paired" });
-            var a = viewer.CopyToAsync(hostData);
-            var b = hostData.CopyToAsync(viewer);
+            var delay = ForwardDelay;
+            var a = delay > TimeSpan.Zero ? DelayedCopyAsync(viewer, hostData, delay) : viewer.CopyToAsync(hostData);
+            var b = delay > TimeSpan.Zero ? DelayedCopyAsync(hostData, viewer, delay) : hostData.CopyToAsync(viewer);
             await Task.WhenAny(a, b);
             hostData.Dispose();
             viewer.Dispose();
@@ -228,6 +232,36 @@ internal sealed class FakeRelay : IAsyncDisposable
         }
         await pending.Done.Task;
         return false;
+    }
+
+    /// <summary>Gecikmeli aktarım: okunan her parça <paramref name="delay"/> sonra (sırayla) yazılır.</summary>
+    private static async Task DelayedCopyAsync(Stream src, Stream dst, TimeSpan delay)
+    {
+        var queue = Channel.CreateUnbounded<(long Due, byte[] Data)>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        var writer = Task.Run(async () =>
+        {
+            await foreach (var (due, data) in queue.Reader.ReadAllAsync())
+            {
+                long wait = due - Environment.TickCount64;
+                if (wait > 0)
+                    await Task.Delay((int)wait);
+                await dst.WriteAsync(data);
+                await dst.FlushAsync();
+            }
+        });
+        try
+        {
+            var buf = new byte[64 * 1024];
+            int n;
+            while ((n = await src.ReadAsync(buf)) > 0)
+                queue.Writer.TryWrite((Environment.TickCount64 + (long)delay.TotalMilliseconds, buf.AsSpan(0, n).ToArray()));
+        }
+        finally
+        {
+            queue.Writer.TryComplete();
+        }
+        try { await writer; }
+        catch (Exception) { }
     }
 
     private static async Task<JsonNode?> ReadLineAsync(Stream s)

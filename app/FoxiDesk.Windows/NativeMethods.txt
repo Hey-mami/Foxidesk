@@ -130,3 +130,13 @@ MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS
 VARIANT
 MF_MT_MPEG_SEQUENCE_HEADER
 COINIT
+
+// S7 (P4): olay tabanlı asenkron MFT beklemesi, düşük gecikme ayarları, oturum süresince zamanlayıcı çözünürlüğü
+IMFShutdown
+MF_E_SHUTDOWN
+CODECAPI_AVEncCommonBufferSize
+CODECAPI_AVScenarioInfo
+eAVScenarioInfo
+timeBeginPeriod
+timeEndPeriod
+TIMERR_NOERROR

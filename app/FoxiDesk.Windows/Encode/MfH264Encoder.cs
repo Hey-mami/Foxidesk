@@ -1,5 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
+using System.Globalization;
 using System.Runtime.Versioning;
 using FoxiDesk.Core.Platform;
 using FoxiDesk.Core.Screen;
@@ -10,18 +11,28 @@ using Windows.Win32.Media.MediaFoundation;
 namespace FoxiDesk.Windows.Encode;
 
 /// <summary>
-/// Media Foundation H.264 kodlayıcı MFT'si (Faz 7, YOL-HARITASI §7.1). Girdi: BGRA → NV12 (CPU, <see cref="Nv12Converter"/>).
-/// Ayarlar: düşük gecikme (CODECAPI_AVLowLatencyMode, VT_BOOL), CBR, ortalama bit hızı, GOP ≈ 2 sn, B-kare yok,
-/// main (olmazsa baseline) profil. Donanım MFT'leri asenkrondur: MF_TRANSFORM_ASYNC_UNLOCK ile açılır,
-/// METransformNeedInput / METransformHaveOutput olayları beklenir (eşzamanlı bir sarmalayıcıyla: Encode çağrısı
-/// çıktıyı en fazla <see cref="AsyncOutputWaitMs"/> bekler). Anahtar karede SPS/PPS yoksa çıktı türünün dizi başlığı eklenir.
-/// Yalnızca tek iş parçacığından (host yakalama döngüsü) kullanılır.
+/// Media Foundation H.264 kodlayıcı MFT'si (Faz 7, YOL-HARITASI §7.1). Girdi: BGRA → NV12 (CPU, <see cref="Nv12Frame"/>:
+/// S7 P7 — kalıcı tampon, yalnızca değişen bölgeler dönüştürülür; <see cref="Stage"/> ekran kilidi altında,
+/// <see cref="EncodeStaged"/> kilit dışında).
+/// Ayarlar: düşük gecikme (CODECAPI_AVLowLatencyMode, VT_BOOL), CBR, ortalama bit hızı, B-kare yok, main (olmazsa
+/// baseline) profil. S7 (P4): GOP 600 sn (≈ sonsuz; reddedilirse 60/10 sn) — anahtar kare yalnızca başlangıçta ve
+/// istek üzerine; "varsa" CODECAPI_AVScenarioInfo = DisplayRemoting ve CODECAPI_AVEncCommonBufferSize ≈ 100 ms
+/// (reddedilirse sessizce geçilir, <see cref="Tuning"/>); kodlayıcı ömrü boyunca timeBeginPeriod(1) (Dispose'ta
+/// timeEndPeriod, dengeli). Kare hızı tavanı: donanım 60, yazılım 30 (S7 P7).
+/// <para>Donanım MFT'leri asenkrondur: MF_TRANSFORM_ASYNC_UNLOCK ile açılır, METransformNeedInput /
+/// METransformHaveOutput olayları ayrı bir olay iş parçacığında engelleyici <c>GetEvent</c> ile alınır; kodlama iş
+/// parçacığı bir olay tutamacında bekler (Sleep yok; Encode çıktıyı en fazla <see cref="AsyncOutputWaitMs"/> bekler).
+/// MFT IMFShutdown sunmuyorsa (engelleyici bekleme sonlandırılamaz) 1 ms'lik yoklamaya düşülür. Eşzamanlı (yazılım)
+/// MFT'de bekleme yoktur: ProcessInput/ProcessOutput doğrudan çağrılır.</para>
+/// Anahtar karede SPS/PPS yoksa çıktı türünün dizi başlığı eklenir. Yalnızca tek iş parçacığından (host oturum döngüsü)
+/// kullanılır.
 /// </summary>
 [SupportedOSPlatform("windows8.0")]
 internal sealed unsafe class MfH264Encoder : IVideoEncoder
 {
     private const int AsyncOutputWaitMs = 500;
     private const int AsyncInputWaitMs = 500;
+    private const int PumpJoinMs = 2000;
 
     private readonly MftCandidate _candidate;
     private IMFTransform* _mft;
@@ -33,11 +44,20 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
     private readonly bool _providesSamples;
     private readonly uint _outputSize;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Nv12Frame _nv12;
     private byte[]? _sequenceHeader;
     private int _pendingNeedInput;
     private readonly List<byte[]> _pendingOutput = [];
     private int _outputWaitMs = AsyncOutputWaitMs;
     private bool _disposed;
+    private int _timerPeriod; // 1: timeBeginPeriod(1) başarılı → Dispose'ta timeEndPeriod(1)
+    // Asenkron MFT olay iş parçacığı: yalnızca GetEvent çağırır; MFT'nin diğer yöntemleri kodlama iş parçacığında.
+    private IMFShutdown* _shutdown;
+    private Thread? _pump;
+    private volatile bool _pumpStop;
+    private volatile Exception? _pumpError;
+    private readonly ConcurrentQueue<uint> _eventQueue = new();
+    private readonly AutoResetEvent _eventSignal = new(false);
 
     public string Codec => VideoCodecs.H264;
     public bool IsHardware { get; }
@@ -46,6 +66,10 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
     public int Width { get; }
     public int Height { get; }
     public int BitrateBps { get; private set; }
+    /// <summary>Kare hızı (MF_MT_FRAME_RATE): donanım ≤ 60, yazılım ≤ 30.</summary>
+    public int Fps => _fps;
+    /// <summary>Uygulanan isteğe bağlı ayarlar (tanılama; ör. "scenario=ok vbv=no gop=600s events=thread").</summary>
+    public string Tuning { get; } = "";
 
     /// <exception cref="VideoCodecException">MFT bu ayarlarla yapılandırılamadı.</exception>
     public MfH264Encoder(MftCandidate candidate, VideoEncoderSettings s, bool align16)
@@ -54,12 +78,13 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
         IsHardware = candidate.Hardware;
         Width = s.Width;
         Height = s.Height;
-        _fps = Math.Clamp(s.Fps, 1, 60);
+        _fps = Math.Clamp(s.Fps, 1, candidate.Hardware ? 60 : 30);
         _frameDuration = 10_000_000L / _fps;
         int align = align16 ? 16 : 2;
         _encW = (s.Width + align - 1) / align * align;
         _encH = (s.Height + align - 1) / align * align;
         BitrateBps = Math.Max(100_000, s.BitrateBps);
+        _nv12 = new Nv12Frame(s.Width, s.Height, _encW, _encH);
 
         _mft = candidate.Activate();
         if (_mft == null)
@@ -93,11 +118,16 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
             }
 
             _codecApi = MfCommon.QueryInterface<ICodecAPI>(_mft, typeof(ICodecAPI).GUID);
+            var tuning = new List<string>(4);
+            // S7 (P4): senaryo ipucu önce (bazı sürücüler diğer varsayılanları buna göre seçer). Desteklenmezse geçilir.
+            tuning.Add("scenario=" + (MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVScenarioInfo).GUID,
+                (uint)eAVScenarioInfo.eAVScenarioInfo_DisplayRemoting) ? "ok" : "no"));
             MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonRateControlMode).GUID, MfCommon.RateControlCbr);
             MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonMeanBitRate).GUID, (uint)BitrateBps);
+            tuning.Add("vbv=" + (MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonBufferSize).GUID,
+                VbvBits(BitrateBps)) ? "ok" : "no"));
             MfCommon.SetCodecBool(_codecApi, typeof(CODECAPI_AVLowLatencyMode).GUID, true);
-            MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncMPVGOPSize).GUID,
-                (uint)Math.Max(1, (int)Math.Round(_fps * Math.Clamp(s.GopSeconds, 0.5, 10))));
+            tuning.Add("gop=" + SetGop(s.GopSeconds));
             MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncMPVDefaultBPictureCount).GUID, 0);
             // 0 = en hızlı … 100 = en kaliteli. Ekran paylaşımı: gecikme önemli.
             MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonQualityVsSpeed).GUID, 33);
@@ -117,6 +147,12 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
             _mft->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
             _mft->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
             _sequenceHeader = ReadSequenceHeader();
+            if (_async)
+                tuning.Add("events=" + (StartEventPump() ? "thread" : "poll"));
+            // S7 (P4): 1 ms zamanlayıcı çözünürlüğü yalnızca kodlayıcı (= video oturumu) yaşadıkça; Dispose'ta geri alınır.
+            if (PInvoke.timeBeginPeriod(1) == PInvoke.TIMERR_NOERROR)
+                _timerPeriod = 1;
+            Tuning = string.Join(' ', tuning);
             ok = true;
         }
         catch (Exception e) when (MfCommon.IsComError(e))
@@ -127,6 +163,24 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
         {
             if (!ok) ReleaseAll();
         }
+    }
+
+    /// <summary>Kodlayıcı tamponu (VBV, bit) ≈ 100 ms veri: kare boyutları düzgün kalır, kuyruk gecikmesi azalır.</summary>
+    private static uint VbvBits(int bitrateBps) => (uint)Math.Max(64_000, bitrateBps / 10);
+
+    /// <summary>GOP'u önce istenen değerle (600 sn ≈ sonsuz), reddedilirse 60 ve 10 sn ile dener. Sonuç tanılama metni.</summary>
+    private string SetGop(double gopSeconds)
+    {
+        double want = Math.Max(0.5, gopSeconds);
+        foreach (double secs in new[] { want, 60.0, 10.0 })
+        {
+            if (secs > want)
+                continue;
+            long frames = Math.Clamp((long)Math.Round(_fps * secs), 1, int.MaxValue);
+            if (MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncMPVGOPSize).GUID, (uint)frames))
+                return secs.ToString("0.#", CultureInfo.InvariantCulture) + "s";
+        }
+        return "default";
     }
 
     private bool SetOutputType(uint profile)
@@ -199,7 +253,10 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
         if (bitrateBps == BitrateBps) return;
         // Çalışırken değiştirilebilir (MS kodlayıcı ve çoğu donanım kodlayıcı); olmazsa eski değer kalır.
         if (MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonMeanBitRate).GUID, (uint)bitrateBps))
+        {
             BitrateBps = bitrateBps;
+            MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonBufferSize).GUID, VbvBits(bitrateBps)); // isteğe bağlı
+        }
     }
 
     /// <summary>Fabrikanın deneme karesi: asenkron kodlayıcının ilk çıktısı (başlatma) daha uzun beklenir.</summary>
@@ -212,11 +269,32 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
 
     public EncodedVideo? Encode(ReadOnlySpan<byte> bgra, int stride, bool forceKeyframe)
     {
+        Stage(bgra, stride, null);
+        return EncodeStaged(forceKeyframe);
+    }
+
+    public void Stage(ReadOnlySpan<byte> bgra, int stride, IReadOnlyList<PixelRect>? dirty)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        try
+        {
+            _nv12.Stage(bgra, stride, dirty);
+        }
+        catch (ArgumentException e)
+        {
+            throw new VideoCodecException("Kare kodlayıcıya hazırlanamadı.", e);
+        }
+    }
+
+    public EncodedVideo? EncodeStaged(bool forceKeyframe)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_nv12.HasFrame)
+            throw new VideoCodecException("Kodlanacak kare hazırlanmadı.");
         MfCommon.Startup();
         try
         {
-            IMFSample* sample = CreateInputSample(bgra, stride);
+            IMFSample* sample = CreateInputSample();
             try
             {
                 if (forceKeyframe)
@@ -238,9 +316,10 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
         return TakeOutput();
     }
 
-    private IMFSample* CreateInputSample(ReadOnlySpan<byte> bgra, int stride)
+    /// <summary>Hazırlanan NV12'yi yeni bir MF örneğine kopyalar (asenkron MFT girdiyi çıktıya kadar tutabilir).</summary>
+    private IMFSample* CreateInputSample()
     {
-        int size = Nv12Converter.BufferSize(_encW, _encH);
+        int size = _nv12.Buffer.Length;
         MfCommon.CreateEmptySample((uint)size, out var sample, out var buffer);
         try
         {
@@ -249,7 +328,9 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
             buffer->Lock(&p, &max, null);
             try
             {
-                Nv12Converter.FromBgra(bgra, stride, Width, Height, new Span<byte>(p, (int)max), _encW, _encW, _encH);
+                if (max < (uint)size)
+                    throw new VideoCodecException("MF girdi tamponu küçük.");
+                _nv12.Buffer.AsSpan().CopyTo(new Span<byte>(p, size));
             }
             finally
             {
@@ -287,14 +368,14 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
     {
         // Girdi isteği gelene kadar bekle (bu arada gelen çıktıları topla).
         var sw = Stopwatch.StartNew();
+        ProcessEvents();
         while (_pendingNeedInput == 0)
         {
-            if (!PumpEvent())
-            {
-                if (sw.ElapsedMilliseconds > AsyncInputWaitMs)
-                    return; // kodlayıcı girdi istemiyor: bu kare atlanır (çağıran null alır ve tekrar dener)
-                Thread.Sleep(1);
-            }
+            long left = AsyncInputWaitMs - sw.ElapsedMilliseconds;
+            if (left <= 0)
+                return; // kodlayıcı girdi istemiyor: bu kare atlanır (çağıran null alır ve tekrar dener)
+            WaitForEvent((int)left);
+            ProcessEvents();
         }
         var hr = _mft->ProcessInput(0, sample, 0);
         if (hr.Failed)
@@ -302,16 +383,111 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
         _pendingNeedInput--;
         // Bu girdinin çıktısını bekle.
         sw.Restart();
-        while (_pendingOutput.Count == 0 && sw.ElapsedMilliseconds < _outputWaitMs)
+        ProcessEvents();
+        while (_pendingOutput.Count == 0)
         {
-            if (!PumpEvent())
-                Thread.Sleep(1);
+            long left = _outputWaitMs - sw.ElapsedMilliseconds;
+            if (left <= 0)
+                break;
+            WaitForEvent((int)left);
+            ProcessEvents();
         }
-        while (PumpEvent()) { }
     }
 
-    /// <summary>Bir olay işler; olay yoksa false.</summary>
-    private bool PumpEvent()
+    /// <summary>
+    /// Asenkron MFT olay iş parçacığını başlatır. Engelleyici GetEvent yalnızca IMFShutdown ile sonlandırılabildiğinden,
+    /// MFT bunu sunmuyorsa false (yoklama kullanılır).
+    /// </summary>
+    private bool StartEventPump()
+    {
+        _shutdown = MfCommon.QueryInterface<IMFShutdown>(_mft, typeof(IMFShutdown).GUID);
+        if (_shutdown == null)
+            return false;
+        try
+        {
+            var t = new Thread(PumpLoop) { IsBackground = true, Name = "FoxiDesk MFT events" };
+            t.Start();
+            _pump = t;
+            return true;
+        }
+        catch (Exception e) when (e is OutOfMemoryException or ThreadStartException)
+        {
+            MfCommon.Release(ref _shutdown);
+            return false;
+        }
+    }
+
+    /// <summary>Olay iş parçacığı: engelleyici GetEvent → olay türü kuyruğa, kodlama iş parçacığı uyandırılır.</summary>
+    private void PumpLoop()
+    {
+        try
+        {
+            MfCommon.Startup();
+            while (!_pumpStop)
+            {
+                IMFMediaEvent* evt = null;
+                var hr = _events->GetEvent(0, &evt);
+                if (hr.Failed || evt == null)
+                {
+                    if (!_pumpStop && hr != HRESULT.MF_E_SHUTDOWN)
+                        _pumpError = new VideoCodecException($"GetEvent 0x{hr.Value:X8}");
+                    break;
+                }
+                try
+                {
+                    uint type;
+                    evt->GetType(&type);
+                    _eventQueue.Enqueue(type);
+                }
+                finally
+                {
+                    MfCommon.Release(ref evt);
+                }
+                _eventSignal.Set();
+            }
+        }
+        catch (Exception e)
+        {
+            if (!_pumpStop)
+                _pumpError = e;
+        }
+        finally
+        {
+            try { _eventSignal.Set(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    /// <summary>Yeni olay gelene (veya süre dolana) kadar bekler. Olay iş parçacığı yoksa 1 ms'lik yoklama.</summary>
+    private void WaitForEvent(int timeoutMs)
+    {
+        if (_pumpError is { } err)
+            throw new VideoCodecException("Kodlayıcı olay akışı kesildi.", err);
+        _eventSignal.WaitOne(_pump is null ? Math.Min(timeoutMs, 1) : timeoutMs);
+    }
+
+    /// <summary>Bekleyen tüm olayları işler (olay iş parçacığının kuyruğu ya da yoklama).</summary>
+    private void ProcessEvents()
+    {
+        if (_pump is null)
+        {
+            while (PollEvent()) { }
+            return;
+        }
+        while (_eventQueue.TryDequeue(out uint type))
+            HandleEvent(type);
+    }
+
+    private void HandleEvent(uint type)
+    {
+        if (type == MfCommon.METransformNeedInput)
+            _pendingNeedInput++;
+        else if (type == MfCommon.METransformHaveOutput)
+            DrainOutput(single: true);
+    }
+
+    /// <summary>Yoklama (IMFShutdown yoksa): bir olay işler; olay yoksa false.</summary>
+    private bool PollEvent()
     {
         IMFMediaEvent* evt = null;
         var hr = _events->GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS.MF_EVENT_FLAG_NO_WAIT, &evt);
@@ -319,19 +495,16 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
             return false;
         if (hr.Failed)
             throw new VideoCodecException($"GetEvent 0x{hr.Value:X8}");
+        uint type;
         try
         {
-            uint type;
             evt->GetType(&type);
-            if (type == MfCommon.METransformNeedInput)
-                _pendingNeedInput++;
-            else if (type == MfCommon.METransformHaveOutput)
-                DrainOutput(single: true);
         }
         finally
         {
             MfCommon.Release(ref evt);
         }
+        HandleEvent(type);
         return true;
     }
 
@@ -417,10 +590,40 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
             try { _mft->ProcessMessage(MFT_MESSAGE_TYPE.MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0); }
             catch (Exception e) when (MfCommon.IsComError(e)) { }
         }
-        MfCommon.Release(ref _events);
+        bool pumpStopped = StopEventPump();
+        if (Interlocked.Exchange(ref _timerPeriod, 0) == 1)
+            _ = PInvoke.timeEndPeriod(1);
+        if (pumpStopped)
+            MfCommon.Release(ref _events);
+        else
+            _events = null; // olay iş parçacığı hâlâ GetEvent içinde: işaretçi bırakılmaz (sızıntı, çökme değil)
         MfCommon.Release(ref _codecApi);
         MfCommon.Release(ref _mft);
         _candidate.Release(shutdown: true);
+    }
+
+    /// <summary>Olay iş parçacığını IMFShutdown ile uyandırıp bekler. İş parçacığı bitmediyse false.</summary>
+    private bool StopEventPump()
+    {
+        var pump = _pump;
+        _pumpStop = true;
+        if (_shutdown != null)
+        {
+            try { _shutdown->Shutdown(); }
+            catch (Exception e) when (MfCommon.IsComError(e)) { }
+        }
+        bool stopped = pump is null || pump.Join(PumpJoinMs);
+        if (stopped)
+        {
+            MfCommon.Release(ref _shutdown);
+            _eventSignal.Dispose();
+        }
+        else
+        {
+            _shutdown = null; // iş parçacığı yaşıyor: MFT'ye dokunan işaretçiler bırakılmaz
+        }
+        _pump = null;
+        return stopped;
     }
 
     public void Dispose()

@@ -13,7 +13,10 @@ internal sealed record AdaptiveLimits
     /// <summary>Toplamsal artış adımı (bit/sn), her <see cref="IncreaseInterval"/>'da bir.</summary>
     public int BitrateStep { get; init; } = 1_000_000;
     public int MinFps { get; init; } = 5;
+    /// <summary>Kare hızı tavanı: yazılım kodlayıcı ve JPEG karolar (S7 P7).</summary>
     public int MaxFps { get; init; } = 30;
+    /// <summary>S7 (P7): donanım H.264 kodlayıcıda kare hızı tavanı.</summary>
+    public int HardwareMaxFps { get; init; } = 60;
     public int FpsStep { get; init; } = 5;
     public int MinJpegQuality { get; init; } = 40;
     public int MaxJpegQuality { get; init; } = 85;
@@ -57,6 +60,8 @@ internal sealed class AdaptiveQuality
     private int _decreases, _increases;
     // S5-3: hız/kalite tercihinin uyguladığı etkin sınırlar (varsayılan: _l).
     private int _minBitrate, _maxBitrate, _maxFps, _minJpeg, _maxJpeg;
+    // S7 (P7): kodlayıcıya göre kare hızı tavanı (donanım 60, yazılım/JPEG 30); tercih (preset) bunun altında daraltır.
+    private int _fpsCeiling;
     private QualityPreset _preset = QualityPreset.Balanced;
 
     public AdaptiveQuality(AdaptiveLimits? limits = null, Func<long>? clockMs = null)
@@ -65,6 +70,7 @@ internal sealed class AdaptiveQuality
         _clock = clockMs ?? (() => Environment.TickCount64);
         _minBitrate = _l.MinBitrate;
         _maxBitrate = _l.MaxBitrate;
+        _fpsCeiling = _l.MaxFps;
         _maxFps = _l.MaxFps;
         _minJpeg = _l.MinJpegQuality;
         _maxJpeg = _l.MaxJpegQuality;
@@ -108,26 +114,54 @@ internal sealed class AdaptiveQuality
                     _maxJpeg = Math.Max(_minJpeg, Math.Max(_l.MaxJpegQuality, 90));
                     _minBitrate = Math.Min(_l.MaxBitrate, Math.Max(_l.MinBitrate, _l.MaxBitrate / 4));
                     _maxBitrate = _l.MaxBitrate;
-                    _maxFps = _l.MaxFps;
                     break;
                 case QualityPreset.Fastest:
                     _minJpeg = Math.Min(_l.MinJpegQuality, 30);
                     _maxJpeg = Math.Max(_minJpeg, Math.Min(_l.MaxJpegQuality, 55));
                     _minBitrate = Math.Min(_l.MinBitrate, 500_000);
                     _maxBitrate = Math.Max(_minBitrate, Math.Min(_l.MaxBitrate, 4_000_000));
-                    _maxFps = Math.Max(_l.MinFps, Math.Min(_l.MaxFps, 20));
                     break;
                 default:
                     _minJpeg = _l.MinJpegQuality;
                     _maxJpeg = _l.MaxJpegQuality;
                     _minBitrate = _l.MinBitrate;
                     _maxBitrate = _l.MaxBitrate;
-                    _maxFps = _l.MaxFps;
                     break;
             }
+            _maxFps = MaxFpsFor(_fpsCeiling, preset);
             _bitrate = Math.Clamp(_bitrate, _minBitrate, _maxBitrate);
             _fps = Math.Clamp(_fps, _l.MinFps, _maxFps);
             _jpeg = Math.Clamp(_jpeg, _minJpeg, _maxJpeg);
+        }
+    }
+
+    /// <summary>Tercihin (En hızlı: ≤ 20) uygulandığı kare hızı tavanı.</summary>
+    private int MaxFpsFor(int ceiling, QualityPreset preset) =>
+        preset == QualityPreset.Fastest ? Math.Max(_l.MinFps, Math.Min(ceiling, 20)) : Math.Max(_l.MinFps, ceiling);
+
+    /// <summary>S7 (P7): verilen tavanın, o anki tercihle daraltılmış hâli (ör. kodlayıcıya bildirilecek kare hızı).</summary>
+    public int MaxFpsFor(int ceiling)
+    {
+        lock (_lock)
+            return MaxFpsFor(ceiling, _preset);
+    }
+
+    /// <summary>
+    /// S7 (P7): kodlayıcıya göre kare hızı tavanı (donanım H.264: <see cref="AdaptiveLimits.HardwareMaxFps"/>, yazılım ve
+    /// JPEG: <see cref="AdaptiveLimits.MaxFps"/>). Tıkanıklıkla düşürülmemiş kare hızı yeni tavana hemen çıkar; düşürülmüşse
+    /// AIMD adım adım artırır. Tavan inerse kare hızı kırpılır.
+    /// </summary>
+    public void SetFpsCeiling(int ceiling)
+    {
+        lock (_lock)
+        {
+            ceiling = Math.Max(_l.MinFps, ceiling);
+            if (ceiling == _fpsCeiling)
+                return;
+            bool atMax = _fps >= _maxFps;
+            _fpsCeiling = ceiling;
+            _maxFps = MaxFpsFor(ceiling, _preset);
+            _fps = atMax ? _maxFps : Math.Min(_fps, _maxFps);
         }
     }
 
