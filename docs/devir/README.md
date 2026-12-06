@@ -24,10 +24,15 @@ Son güncelleme: 2026-12-06 (2. oturum). Bu dosya, işi başka bir oturumun kald
 ## Dallar
 | Dal | Durum |
 |---|---|
-| `faz/3-urun` | Entegrasyon dalı. Sprint 5 + S6-0 + **S6-1/S6-2 (MSI, GPO) + S6-3/S6-4 (domain, Olay Günlüğü) birleşti**. Exe: Actions → son yeşil koşu → `FoxiDesk-Desktop-win-x64` |
-| `faz/ci-s7-perf` | Sprint 7 hız: P1–P3 bitti. P4/P5/P7 (host) → `faz/ci-s7-host`, P6 (viewer) → `faz/ci-s7-viewer` alt dallarında sürüyor; bitince s7-perf'e, sonra faz/3-urun'a birleşecek |
-| `faz/ci-s6-msi`, `faz/ci-s6-ad` | faz/3-urun'a birleştirildi (artık kullanılmıyor) |
+| `faz/3-urun` | Entegrasyon dalı. Sprint 5 + S6-0 + S6-1..S6-4 + **Sprint 7 hız (P1–P7)** + **ikinci hata avı (13 bulgu)** birleşti. Exe: Actions → son yeşil koşu → `FoxiDesk-Desktop-win-x64` |
+| `faz/ci-s7-perf`, `faz/ci-s7-host`, `faz/ci-s7-viewer`, `faz/ci-hunt2`, `faz/ci-s6-msi`, `faz/ci-s6-ad` | faz/3-urun'a birleştirildi (artık kullanılmıyor) |
 | `faz/ci-s3-6`, `faz/ci-s3-8` | Sunucu tarafı, durduruldu (WIP). Ürün sahibi: şimdilik sunucu kurulmayacak, öncelik istemci exe'si |
+
+## Sıradaki
+1. Ürün sahibinin iki bilgisayarda denemesi (docs/HIZLI-TEST.md, docs/HIZ-TESTI.md). Donanım kodlayıcı, gerçek domain elle.
+2. Önerildi (onay bekliyor): CI'da gerçek exe'yi iki süreç olarak bağlayan duman testi.
+3. Görünüm cilası → arkadaş testi → teknik sunum (BACKLOG "Karar notu").
+4. Açık: `EndToEndTests.Select_monitor_switches_capture_and_resends_screen_info` bir kez kararsız düştü (neden bulunamadı).
 
 ## Birleştirme notu (S6-msi + S6-ad)
 - İlke değer adları tek yerde: `PolicyNames` (Core/Policy/HostPolicy.cs). Genel ilkeler `RegistryPolicySource` + `HostPolicy`;

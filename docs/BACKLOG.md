@@ -84,7 +84,7 @@ Olay Günlüğü + bilgisayar adıyla bağlanma. WiX (MSI aracı) eklenmesi onay
 
 | ID | İş | Durum |
 |---|---|---|
-| S6-0 | **İstemci hata avı**: bağımsız kod incelemesi (Core + Windows + Desktop) + güvenlik incelemesi, bulguların düzeltilmesi | atandı |
+| S6-0 | **İstemci hata avı**: bağımsız kod incelemesi (Core + Windows + Desktop) + güvenlik incelemesi, bulguların düzeltilmesi | bitti (+ ikinci hata avı 13 bulgu, docs/devir/hata-avi-2.md) |
 | S6-1 | **MSI paketi (WiX)** — sessiz kurulum (GPO/Intune/SCCM), servis + güvenlik duvarı kuralı, temiz kaldırma; ADR | bitti (faz/3-urun'da; CI duman testi yeşil; Olay Günlüğü kaynağını da kaydeder) |
 | S6-2 | **Grup İlkesi (ADMX/ADML)** — HKLM\Software\Policies altında kilitli ayarlar (katılımsız, dosya alma, en fazla bağlantı, sohbet/çizim, yeniden başlatma, bilgisayar adı yayını) | bitti (faz/3-urun'da; S6-3/S6-4 ilkeleri de ADMX'te) |
 | S6-3 | **Domain grubuyla katılımsız yetki** — teknisyen kendi AD hesabıyla doğrulanır, yalnızca izinli grup (ör. IT-Destek); ortak şifreye alternatif | bitti (faz/3-urun'da; gerçek domain testi bekliyor: SERVIS-TEST §6) |
@@ -95,9 +95,9 @@ Olay Günlüğü + bilgisayar adıyla bağlanma. WiX (MSI aracı) eklenmesi onay
 | ID | İş | Durum |
 |---|---|---|
 | S7-P1/P2 | Ölçüm: Ctrl+Shift+D metrik kaplaması (VIDEO_STATS), `--latency-pattern` ölçüm penceresi + AnyDesk ile yan yana test belgesi | atandı |
-| S7-P3 | Yerel imleçte uzak imleç şekli (kontrol açıkken bir tur gecikmesi yok) | atandı |
-| S7-P4 | Kodlayıcı: anahtar kare yalnızca istek üzerine, olay tabanlı bekleme, timeBeginPeriod yalnızca oturumda, düşük gecikme ayarları | atandı |
-| S7-P5 | Uçuştaki kare penceresi bitrate×RTT (2–8), viewer varışta ACK | atandı |
+| S7-P3 | Yerel imleçte uzak imleç şekli (kontrol açıkken bir tur gecikmesi yok) | bitti (faz/3-urun; donanımda elle ölçülecek) |
+| S7-P4 | Kodlayıcı: anahtar kare yalnızca istek üzerine, olay tabanlı bekleme, timeBeginPeriod yalnızca oturumda, düşük gecikme ayarları | bitti (faz/3-urun; donanımda elle ölçülecek) |
+| S7-P5 | Uçuştaki kare penceresi bitrate×RTT (2–8), viewer varışta ACK | bitti (faz/3-urun; donanımda elle ölçülecek) |
 | S7-P6/P7 | Viewer: ayrı çözme iş parçacığı, yalnızca son kare, tampon yeniden kullanımı; donanımda 60 fps, yalnızca değişen karolar NV12 | atandı |
 | S7-ileri | DXVA çözme, D3D11 swapchain, GCC benzeri hız denetimi, sıfır kopya GPU, QUIC (Win11+) | bekliyor |
 
