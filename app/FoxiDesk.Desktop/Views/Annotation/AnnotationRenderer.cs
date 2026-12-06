@@ -43,6 +43,14 @@ internal static class AnnotationRenderer
     /// Tüm çizgileri çizer. <paramref name="pixelScale"/>: bir uzak ekran pikselinin bu alandaki DIP karşılığı
     /// (çizgi kalınlığı uzak piksel cinsindendir; küçültülmüş görüntüde de orantılı görünsün).
     /// </summary>
+    /// <summary>Hata avı 2: birden fazla oturum tahtasının çizgilerini tek listede (tek grup katmanında çizilsin diye).</summary>
+    public static IReadOnlyList<AnnotationStroke> Combine(IReadOnlyList<AnnotationBoard> boards) => boards.Count switch
+    {
+        0 => [],
+        1 => boards[0].Strokes,
+        _ => boards.SelectMany(b => b.Strokes).ToList(),
+    };
+
     public static void Draw(DrawingContext dc, IReadOnlyList<AnnotationStroke> strokes, Size size, double pixelScale, long nowMs)
     {
         if (size.Width <= 0 || size.Height <= 0) return;

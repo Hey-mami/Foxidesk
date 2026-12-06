@@ -181,14 +181,15 @@ public sealed class UiAgentServer : IAsyncDisposable
             _channel.Reply(f, AgentMessage.Error, AgentCodec.EncodeError("busy"));
             return;
         }
-        bool yes = false;
+        var answer = RestartConfirmation.Unavailable; // arayüz yok / hata: soran yok (hata avı 2)
         try
         {
             if (_s.Tools is { } tools)
-                yes = await tools.ConfirmRestartAsync(peerName, cts.Token).ConfigureAwait(false);
+                answer = await tools.ConfirmRestartAsync(peerName, cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
+            answer = RestartConfirmation.No;
         }
         catch (Exception ex)
         {
@@ -198,7 +199,7 @@ public sealed class UiAgentServer : IAsyncDisposable
         {
             _consents.TryRemove(f.Seq, out _);
         }
-        _channel.Reply(f, AgentMessage.RestartAnswer, [yes ? (byte)1 : (byte)0]);
+        _channel.Reply(f, AgentMessage.RestartAnswer, [(byte)answer]);
     }
 
     public ValueTask DisposeAsync() => _channel.DisposeAsync();

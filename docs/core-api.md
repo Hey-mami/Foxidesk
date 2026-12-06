@@ -321,6 +321,8 @@ public sealed partial class HostAgent
     public ValueTask<ChatSendStatus> SendChatAsync(string sessionId, string text, string? senderName); // tek oturum
     public bool SetAnnotationAllowed(string sessionId, bool allowed);   // oturum başına; değişince ANNOTATE_STATE. Oturum yoksa false
     public bool IsAnnotationAllowed(string sessionId);                  // her oturum izinli başlar
+    public bool IsChatAvailable(string sessionId);                      // hata avı 2: ChatEnabled + ilke + viewer caps.chat (oturum başına)
+    public bool IsAnnotationAvailable(string sessionId);                // hata avı 2: AnnotationSupported + ilke + viewer caps.annotate
 }
 public sealed partial class ViewerSession
 {
@@ -393,20 +395,21 @@ public sealed record RemoteSystemInfo(string Os, string MachineName, string? Use
 public sealed record RemoteDisk(string Name, long TotalBytes, long FreeBytes);
 public sealed record RemoteDisplay(string Name, int Width, int Height, bool Primary);
 public enum QualityPreset { Balanced = 0, BestQuality = 1, Fastest = 2 }
+public enum RestartConfirmation { No = 0, Yes = 1, Busy = 2, Unavailable = 3 } // hata avı 2: meşgul/arayüz yok ≠ "Hayır"
 public interface IHostSessionTools
 {
     RemoteSystemInfo GetSystemInfo(IReadOnlyList<MonitorInfo> displays);
     string? GetMacAddress();
     bool CanRestart { get; }
     bool UnattendedRestartAllowed { get; }                          // katılımsız oturumda (sahip ayarı)
-    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct); // host kullanıcısına ayrı onay; varsayılan Hayır
+    Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct); // host kullanıcısına ayrı onay; varsayılan No → "rejected", Busy → "busy", Unavailable → "unavailable"
     void Restart();
     bool CanLock { get; }
     void LockWorkstation();
 }
 public interface IHostToolsUi                                        // arayüz (uygulama veya servis arayüz ajanı)
 {
-    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct);
+    Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct); // servis↔ajan RestartAnswer yükü = enum baytı
     void LockWorkstation();
 }
 public static class SystemInfoBasics { /* Collect, Uptime, TotalMemoryBytes, FixedDisks, Displays, LanIpv4Addresses, PrimaryMacAddress */ }

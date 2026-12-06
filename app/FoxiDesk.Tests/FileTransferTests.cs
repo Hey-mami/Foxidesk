@@ -367,13 +367,17 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
-    public async Task Platform_without_receiver_rejects()
+    public async Task Platform_without_receiver_neither_offers_nor_grants_file_send()
     {
-        await using var h = await Harness.StartAsync(FakeConsent.Accept(Files));
+        // Hata avı 2: servis modu (ProxyHostPlatform.Files = null) — "Dosya gönderebilir" sunulmaz, verilse de etkin izinde false.
+        var consent = FakeConsent.Accept(Files);
+        await using var h = await Harness.StartAsync(consent);
         h.Platform.FilesSupported = false;
         await using var s = await ConnectAsync(h);
+        Assert.False(Assert.Single(consent.Requests).OfferFileTransfer);
+        Assert.False(s.Session.Permissions!.FileTransfer);
         var (path, _) = MakeFile("d.txt", 10);
-        Assert.Equal(FileTransferReasons.Rejected, (await s.Session.SendFileAsync(path, null, CancellationToken.None)).Reason);
+        Assert.Equal(FileTransferReasons.NoPermission, (await s.Session.SendFileAsync(path, null, CancellationToken.None)).Reason);
     }
 
     [Fact]

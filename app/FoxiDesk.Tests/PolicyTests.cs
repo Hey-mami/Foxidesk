@@ -236,6 +236,12 @@ public sealed class PolicyTests
         Assert.True((await r.Consent.Task.WaitAsync(TimeSpan.FromSeconds(10))).Accepted);
         Assert.False(v.PeerSupportsChat);
         Assert.False(v.PeerSupportsAnnotation);
+        // Hata avı 2: bant düğmeleri oturuma özgü değeri kullanır (ajan geneli ChatEnabled/AnnotationSupported true olsa da).
+        await Wait.UntilAsync(() => !h.Started.IsEmpty, "started");
+        var sid = h.Started.First().SessionId;
+        Assert.True(h.Agent.ChatEnabled);
+        Assert.False(h.Agent.IsChatAvailable(sid));
+        Assert.False(h.Agent.IsAnnotationAvailable(sid));
         await Task.Delay(300);
         Assert.Null(v.HostTools); // TOOLS_INFO gönderilmedi
         Assert.False(Assert.Single(((FakeConsent)h.Platform.Consent).Requests).OfferUnattendedAllowlist);

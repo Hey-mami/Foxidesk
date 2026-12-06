@@ -23,6 +23,8 @@ public sealed class UnattendedAdminViewModel : ObservableObject
 {
     private readonly ServiceConfigStore _store;
     private bool _enabled;
+    /// <summary>Hata avı 2: diskteki son değer — ilke yasaklarken yalnızca kapalı→açık geçişi reddedilir.</summary>
+    private bool _storedEnabled;
     private bool _allowRestart;
     private bool _passwordSet;
     private string _newFingerprint = "";
@@ -41,16 +43,22 @@ public sealed class UnattendedAdminViewModel : ObservableObject
         });
         AddCommand = new RelayCommand(AddDevice);
         ResetLockCommand = new RelayCommand(ResetLock);
+        ClearPasswordCommand = new RelayCommand(ClearPassword);
         Reload();
     }
 
     public ObservableCollection<AdminDeviceItem> Devices { get; } = [];
 
-    /// <summary>S6-2: merkezi ilke. Katılımsız erişim yasaksa "aç" kutusu kilitli ve kaydetme reddedilir (host da reddeder).</summary>
+    /// <summary>
+    /// S6-2: merkezi ilke. Katılımsız erişim yasaksa yalnızca AÇMAK reddedilir (host da reddeder); hata avı 2: kapatmak,
+    /// cihaz çıkarmak ve şifre silmek her zaman serbest (yasak ilke eski açık ayarı temizlemeyi engellemesin).
+    /// </summary>
     public FoxiDesk.Core.Policy.HostPolicy Policy { get; }
 
     public bool EnableLocked => !Policy.UnattendedAllowed;
-    public bool EnableEditable => !EnableLocked;
+
+    /// <summary>Kutu tıklanabilir mi: ilke yoksa her zaman; ilke yasaklıyorsa yalnızca işaretliyken (kapatmak için).</summary>
+    public bool EnableEditable => !EnableLocked || Enabled;
     public string PolicyNote => "Katılımsız erişim kurumunuz tarafından kapatıldı (Grup İlkesi). Bu ayar kurumunuz tarafından yönetiliyor.";
 
     /// <summary>S6-2: ilke uzaktan yeniden başlatmayı kapattıysa bu seçenek etkisizdir (kilitli gösterilir).</summary>
@@ -60,7 +68,10 @@ public sealed class UnattendedAdminViewModel : ObservableObject
     public bool Enabled
     {
         get => _enabled;
-        set => Set(ref _enabled, value);
+        set
+        {
+            if (Set(ref _enabled, value)) OnPropertyChanged(nameof(EnableEditable));
+        }
     }
 
     /// <summary>S5-3: katılımsız oturumda uzaktan yeniden başlatma (varsayılan kapalı).</summary>
@@ -117,10 +128,14 @@ public sealed class UnattendedAdminViewModel : ObservableObject
     public RelayCommand AddCommand { get; }
     public RelayCommand ResetLockCommand { get; }
 
+    /// <summary>Hata avı 2: şifreyi siler (katılımsız erişim şifresiz çalışamaz: aynı anda kapatılır). İlke yasaklasa da serbest.</summary>
+    public RelayCommand ClearPasswordCommand { get; }
+
     public void Reload()
     {
         var c = _store.Read();
         Enabled = c.Unattended.Enabled;
+        _storedEnabled = c.Unattended.Enabled;
         AllowRestart = c.Unattended.AllowRestart;
         PasswordSet = c.Unattended.Password is not null;
         Devices.Clear();
@@ -166,6 +181,19 @@ public sealed class UnattendedAdminViewModel : ObservableObject
         Info = "Kilit sıfırlandı.";
     }
 
+    private void ClearPassword()
+    {
+        Error = null;
+        _store.Update(c =>
+        {
+            c.Unattended.Password = null;
+            c.Unattended.Enabled = false;
+            c.Unattended.Lockout = new LockoutState();
+        });
+        Reload();
+        Info = "Şifre silindi. Katılımsız erişim kapalı.";
+    }
+
     /// <summary>Kaydeder. Hata metni döner (null = başarılı). Şifreler çağırandan (PasswordBox) gelir ve saklanmaz.</summary>
     public string? Save(string newPassword, string confirm)
     {
@@ -180,7 +208,7 @@ public sealed class UnattendedAdminViewModel : ObservableObject
                 return Error = rule;
             hash = UnattendedAccess.HashPassword(newPassword);
         }
-        if (Enabled && EnableLocked)
+        if (Enabled && EnableLocked && !_storedEnabled) // yalnızca AÇMAK reddedilir
             return Error = PolicyNote;
         if (Enabled && !PasswordSet && hash == null)
             return Error = "Katılımsız erişimi açmak için bir şifre belirleyin.";

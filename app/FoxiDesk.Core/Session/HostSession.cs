@@ -381,7 +381,7 @@ internal sealed partial class HostSession
     {
         var request = new ConsentRequest(_peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, false, null,
             OfferUnattendedAllowlist: Unattended is not null, OfferFileRead: _platform.FileRoots is not null && Policy.FileReadAllowed,
-            OfferFileTransfer: Policy.FileTransferAllowed);
+            OfferFileTransfer: _platform.Files is not null && Policy.FileTransferAllowed); // hata avı 2: alıcı yoksa (servis vekili) sunulmaz
         using var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task<ConsentResult> ask;
         try

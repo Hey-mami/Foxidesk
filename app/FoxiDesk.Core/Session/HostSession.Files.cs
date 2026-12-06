@@ -31,11 +31,18 @@ internal sealed partial class HostSession
     }
 
     /// <summary>
-    /// Onaydaki izinler: platform göz atmayı desteklemiyorsa "Dosya alabilir" kapalı tutulur; S6-2: merkezi ilke dosya
-    /// izinlerini kısıtlar (onay paneli veya katılımsız erişim ne derse desin).
+    /// Onaydaki izinler: platform göz atmayı desteklemiyorsa "Dosya alabilir", dosya almıyorsa (hata avı 2: servis modu
+    /// <c>ProxyHostPlatform</c>, <see cref="Platform.IHostPlatform.Files"/> null) "Dosya gönderebilir" kapalı tutulur;
+    /// S6-2: merkezi ilke dosya izinlerini kısıtlar (onay paneli veya katılımsız erişim ne derse desin).
     /// </summary>
-    private Permissions EffectivePermissions(Permissions p) =>
-        Policy.Restrict(p.FileRead && _platform.FileRoots is null ? p with { FileRead = false } : p);
+    private Permissions EffectivePermissions(Permissions p)
+    {
+        if (p.FileRead && _platform.FileRoots is null)
+            p = p with { FileRead = false };
+        if (p.FileTransfer && _platform.Files is null)
+            p = p with { FileTransfer = false };
+        return Policy.Restrict(p);
+    }
 
     private void RaiseFileActivity(FileActivity a) => CoreLog.Raise(FileActivity, a, nameof(FileActivity));
 

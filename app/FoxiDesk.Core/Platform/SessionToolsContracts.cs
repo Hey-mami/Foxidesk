@@ -37,6 +37,21 @@ public enum QualityPreset
 }
 
 /// <summary>
+/// Hata avı 2: yeniden başlatma onayının sonucu. "Soran yok" ve "zaten bir onay penceresi açık" durumları kullanıcının
+/// "Hayır"ından ayrılır: viewer'a ve denetim kaydına doğru neden (<c>unavailable</c> / <c>busy</c>) gider.
+/// </summary>
+public enum RestartConfirmation
+{
+    /// <summary>Kullanıcı "Hayır" dedi, pencereyi kapattı veya istek iptal edildi.</summary>
+    No = 0,
+    Yes = 1,
+    /// <summary>Başka bir yeniden başlatma onayı zaten ekranda.</summary>
+    Busy = 2,
+    /// <summary>Soracak arayüz yok (oturum açma ekranı, arayüz ajanı yok/koptu, pencere açılamadı).</summary>
+    Unavailable = 3,
+}
+
+/// <summary>
 /// Host'ta oturum araçlarının platform tarafı. Tüm çağrılar onaylı bir oturumdan, izin denetimi yapıldıktan sonra ve
 /// okuma iş parçacığı DIŞINDAN (ayrı görev) yapılır; engelleyebilir. İstisnalar Core'da yakalanıp loglanır.
 /// </summary>
@@ -59,9 +74,10 @@ public interface IHostSessionTools
 
     /// <summary>
     /// Host kullanıcısına "yeniden başlatılsın mı?" diye sorar (varsayılan Hayır). Soracak kimse yoksa (oturum açma ekranı)
-    /// hemen false döner. İptal = pencereyi kapat (false).
+    /// hemen <see cref="RestartConfirmation.Unavailable"/>, başka onay açıksa <see cref="RestartConfirmation.Busy"/>.
+    /// İptal = pencereyi kapat (<see cref="RestartConfirmation.No"/>).
     /// </summary>
-    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct);
+    Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct);
 
     /// <summary>Windows'u kısa bir gecikmeyle (birkaç saniye) yeniden başlatır. Hata durumunda istisna fırlatır.</summary>
     void Restart();
@@ -79,6 +95,6 @@ public interface IHostSessionTools
 /// </summary>
 public interface IHostToolsUi
 {
-    Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct);
+    Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct);
     void LockWorkstation();
 }

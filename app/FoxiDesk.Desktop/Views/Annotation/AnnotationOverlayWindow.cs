@@ -14,20 +14,22 @@ namespace FoxiDesk.Desktop.Views.Annotation;
 /// görev çubuğunda yok (TOOLWINDOW), odak almaz (NOACTIVATE). Yalnızca yarı saydam çizgiler çizer — zemin tamamen saydamdır;
 /// ekranı örtemez ve oturum bandının altında kalır (bant her saniye öne gelir; kaplama kendini öne getirmez).
 /// Yakalamadan HARİÇ TUTULMAZ: viewer çizimleri yakalanan görüntüde görür.
+/// Hata avı 2: monitör başına TEK kaplama; birden fazla oturumun tahtası (<see cref="AnnotationBoard"/>) aynı grup
+/// katmanında birlikte çizilir — üst üste binen pencereler saydamlığı katlayıp ekranı %50'den fazla karartamaz (kural 1).
+/// Oluşturma/paylaşım: <see cref="SharedAnnotationOverlays"/>.
 /// </summary>
 internal sealed class AnnotationOverlayWindow : Window
 {
-    private readonly AnnotationBoard _board;
+    private readonly List<AnnotationBoard> _boards = [];
     private readonly Canvas _canvas;
     private readonly DispatcherTimer _fade;
     private readonly Stopwatch _clock;
     private MonitorInfo? _monitor;
     private bool _allowClose;
 
-    /// <param name="board">Çizilecek tahta (sahibi <see cref="Services.HostCollab"/>; UI iş parçacığı).</param>
-    public AnnotationOverlayWindow(AnnotationBoard board, Stopwatch clock)
+    /// <param name="clock">Tahtaların zaman kaynağı (lazer sönmesi; <see cref="SharedAnnotationOverlays.Clock"/>).</param>
+    public AnnotationOverlayWindow(Stopwatch clock)
     {
-        _board = board;
         _clock = clock;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -52,6 +54,24 @@ internal sealed class AnnotationOverlayWindow : Window
 
     /// <summary>Kaplamanın konumlandığı monitör (yakalanan).</summary>
     public MonitorInfo? Monitor => _monitor;
+
+    /// <summary>Bu kaplamada çizilen oturum tahtaları (UI iş parçacığı).</summary>
+    public IReadOnlyList<AnnotationBoard> Boards => _boards;
+
+    public void AddBoard(AnnotationBoard board)
+    {
+        if (!_boards.Contains(board)) _boards.Add(board);
+    }
+
+    /// <summary>Tahtayı çıkarır; kalan tahta yoksa true (kaplama kapatılmalı).</summary>
+    public bool RemoveBoard(AnnotationBoard board)
+    {
+        _boards.Remove(board);
+        Redraw();
+        return _boards.Count == 0;
+    }
+
+    private bool HasLaser => _boards.Exists(b => b.HasLaser);
 
     private void InstallStyles()
     {
@@ -88,13 +108,13 @@ internal sealed class AnnotationOverlayWindow : Window
     public void Redraw()
     {
         _canvas.InvalidateVisual();
-        if (_board.HasLaser && !_fade.IsEnabled) _fade.Start();
+        if (HasLaser && !_fade.IsEnabled) _fade.Start();
     }
 
     private void OnFade()
     {
-        _board.RemoveExpired(_clock.ElapsedMilliseconds);
-        if (!_board.HasLaser) _fade.Stop();
+        foreach (var b in _boards) b.RemoveExpired(_clock.ElapsedMilliseconds);
+        if (!HasLaser) _fade.Stop();
         _canvas.InvalidateVisual();
     }
 
@@ -122,7 +142,48 @@ internal sealed class AnnotationOverlayWindow : Window
         {
             var m = owner._monitor;
             if (m == null || m.Width <= 0) return;
-            AnnotationRenderer.Draw(dc, owner._board.Strokes, RenderSize, RenderSize.Width / m.Width, owner._clock.ElapsedMilliseconds);
+            // Tüm oturumların çizgileri TEK grup katmanında (tek saydamlık ≤ 0,5).
+            AnnotationRenderer.Draw(dc, AnnotationRenderer.Combine(owner._boards), RenderSize, RenderSize.Width / m.Width,
+                owner._clock.ElapsedMilliseconds);
         }
     }
+}
+
+/// <summary>
+/// Hata avı 2: monitör başına paylaşılan tek çizim kaplaması (UI iş parçacığı). Her oturum kendi tahtasını
+/// <see cref="Attach"/> ile ekler, <see cref="Detach"/> ile çıkarır; son tahta çıkınca kaplama kapanır.
+/// "Temizle" ve oturum bitişi yalnızca o oturumun tahtasını etkiler.
+/// </summary>
+internal static class SharedAnnotationOverlays
+{
+    private static readonly Dictionary<(int X, int Y, int W, int H), AnnotationOverlayWindow> Overlays = [];
+
+    /// <summary>Tüm tahtaların ortak zaman kaynağı (aynı kaplamada lazer sönmesi tutarlı olsun).</summary>
+    public static Stopwatch Clock { get; } = Stopwatch.StartNew();
+
+    private static (int, int, int, int) Key(MonitorInfo m) => (m.X, m.Y, m.Width, m.Height);
+
+    /// <summary>Tahtayı monitörün kaplamasına ekler (yoksa oluşturur); kaplama yeni gösterildiyse true (bant öne getirilmeli).</summary>
+    public static bool Attach(AnnotationBoard board, MonitorInfo monitor, out AnnotationOverlayWindow overlay)
+    {
+        if (!Overlays.TryGetValue(Key(monitor), out var o))
+            Overlays[Key(monitor)] = o = new AnnotationOverlayWindow(Clock);
+        overlay = o;
+        o.AddBoard(board);
+        bool placed = o.Monitor is null || !o.IsVisible;
+        if (placed) o.ShowOn(monitor);
+        return placed;
+    }
+
+    /// <summary>Tahtayı kaplamadan çıkarır; kaplamada başka tahta kalmadıysa kapatır.</summary>
+    public static void Detach(AnnotationBoard board, MonitorInfo monitor)
+    {
+        if (!Overlays.TryGetValue(Key(monitor), out var o)) return;
+        if (!o.RemoveBoard(board)) return;
+        Overlays.Remove(Key(monitor));
+        o.CloseOverlay();
+    }
+
+    /// <summary>Test/teşhis: açık kaplama sayısı.</summary>
+    public static int Count => Overlays.Count;
 }

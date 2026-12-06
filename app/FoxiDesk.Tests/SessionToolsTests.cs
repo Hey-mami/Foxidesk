@@ -211,6 +211,23 @@ public sealed class SessionToolsTests
         Assert.Contains(h.Audit.Events, e => e.Event == "restart_denied" && e.Detail == RestartReasons.Rejected);
     }
 
+    [Theory]
+    [InlineData(RestartConfirmation.Busy, RestartReasons.Busy)]
+    [InlineData(RestartConfirmation.Unavailable, RestartReasons.Unavailable)]
+    public async Task Busy_or_missing_prompt_is_reported_as_such_not_as_rejected(RestartConfirmation answer, string reason)
+    {
+        var tools = new FakeTools { Override = answer };
+        await using var h = await StartAsync(Control, tools);
+        var (v, _) = await ConnectAsync(h);
+        await using var _v = v;
+        var res = await v.RequestRestartAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        Assert.False(res.Ok);
+        Assert.Equal(reason, res.Reason);
+        Assert.Equal(0, tools.Restarts);
+        Assert.Contains(h.Audit.Events, e => e.Event == "restart_denied" && e.Detail == reason);
+        Assert.DoesNotContain(h.Audit.Events, e => e.Detail == RestartReasons.Rejected);
+    }
+
     [Fact]
     public async Task Unattended_restart_needs_owner_setting_and_never_prompts()
     {
@@ -288,7 +305,7 @@ public sealed class SessionToolsTests
         var tools = new ProxyTools(() => AgentToolsUi.For(hub));
         // Arayüz ajanı yokken: kimse sorulamaz → "unavailable" (sessiz kabul yok).
         Assert.Null(AgentToolsUi.For(hub));
-        Assert.False(await tools.ConfirmRestartAsync("Ali", CancellationToken.None));
+        Assert.Equal(RestartConfirmation.Unavailable, await tools.ConfirmRestartAsync("Ali", CancellationToken.None));
 
         using var cts = new CancellationTokenSource();
         var (svc, agt) = await PipePair();
@@ -304,10 +321,14 @@ public sealed class SessionToolsTests
         await using var _s = server;
         await Wait.UntilAsync(() => hub.Ui is not null, "ui agent linked");
 
-        Assert.True(await tools.ConfirmRestartAsync("Ali\u202E", CancellationToken.None));
+        Assert.Equal(RestartConfirmation.Yes, await tools.ConfirmRestartAsync("Ali\u202E", CancellationToken.None));
         Assert.Equal("Ali", uiTools.LastPeer); // ad ajanda da temizlenir
         uiTools.Answer = false;
-        Assert.False(await tools.ConfirmRestartAsync("Ali", CancellationToken.None));
+        Assert.Equal(RestartConfirmation.No, await tools.ConfirmRestartAsync("Ali", CancellationToken.None));
+        // Hata avı 2: ajandaki pencere meşgul → "busy" ayrı iletilir (Hayır sayılmaz).
+        uiTools.Override = RestartConfirmation.Busy;
+        Assert.Equal(RestartConfirmation.Busy, await tools.ConfirmRestartAsync("Ali", CancellationToken.None));
+        uiTools.Override = null;
         AgentToolsUi.For(hub)!.LockWorkstation();
         await Wait.UntilAsync(() => uiTools.Locks == 1, "lock via ui agent");
 
@@ -335,8 +356,8 @@ public sealed class SessionToolsTests
 
     private sealed class ProxyTools(Func<IHostToolsUi?> ui)
     {
-        public Task<bool> ConfirmRestartAsync(string peer, CancellationToken ct) =>
-            ui() is { } u ? u.ConfirmRestartAsync(peer, ct) : Task.FromResult(false);
+        public Task<RestartConfirmation> ConfirmRestartAsync(string peer, CancellationToken ct) =>
+            ui() is { } u ? u.ConfirmRestartAsync(peer, ct) : Task.FromResult(RestartConfirmation.Unavailable);
     }
 
     private sealed class NullIndicator : ISessionIndicator
@@ -351,11 +372,12 @@ public sealed class SessionToolsTests
         private int _locks, _cancelled;
         public volatile bool Answer;
         public volatile bool Block;
+        public RestartConfirmation? Override { get; set; }
         public string? LastPeer { get; private set; }
         public int Locks => Volatile.Read(ref _locks);
         public int Cancelled => Volatile.Read(ref _cancelled);
 
-        public async Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct)
+        public async Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct)
         {
             LastPeer = peerName;
             if (Block)
@@ -363,7 +385,7 @@ public sealed class SessionToolsTests
                 try { await Task.Delay(Timeout.Infinite, ct); }
                 catch (OperationCanceledException) { Interlocked.Increment(ref _cancelled); throw; }
             }
-            return Answer;
+            return Override ?? (Answer ? RestartConfirmation.Yes : RestartConfirmation.No);
         }
 
         public void LockWorkstation() => Interlocked.Increment(ref _locks);
@@ -382,6 +404,8 @@ internal sealed class FakeTools : IHostSessionTools
     private int _restarts, _locks, _confirms;
     public string? Mac { get; set; } = "02-00-00-00-00-01";
     public volatile bool Answer = true;
+    /// <summary>Hata avı 2: verilirse <see cref="Answer"/> yerine döner (meşgul / arayüz yok).</summary>
+    public RestartConfirmation? Override { get; set; }
     public bool UnattendedAllowed { get; set; }
     public int Restarts => Volatile.Read(ref _restarts);
     public int Locks => Volatile.Read(ref _locks);
@@ -399,11 +423,11 @@ internal sealed class FakeTools : IHostSessionTools
     public bool CanRestart => true;
     public bool UnattendedRestartAllowed => UnattendedAllowed;
 
-    public Task<bool> ConfirmRestartAsync(string peerName, CancellationToken ct)
+    public Task<RestartConfirmation> ConfirmRestartAsync(string peerName, CancellationToken ct)
     {
         Interlocked.Increment(ref _confirms);
         LastPeer = peerName;
-        return Task.FromResult(Answer);
+        return Task.FromResult(Override ?? (Answer ? RestartConfirmation.Yes : RestartConfirmation.No));
     }
 
     public void Restart() => Interlocked.Increment(ref _restarts);

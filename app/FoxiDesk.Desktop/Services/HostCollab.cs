@@ -22,9 +22,11 @@ internal sealed class HostCollab : IDisposable, ICollabSink
     private readonly Dispatcher _ui;
     private readonly Action _bringBannersToFront;
     private readonly AnnotationBoard _board = new();
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Stopwatch _clock = SharedAnnotationOverlays.Clock;
     private HostChatWindow? _chatWindow;
+    /// <summary>Hata avı 2: bu oturumun tahtasının bağlı olduğu PAYLAŞILAN kaplama (monitör başına tek).</summary>
     private AnnotationOverlayWindow? _overlay;
+    private MonitorInfo? _overlayMonitor;
     private bool _disposed;
 
     public HostCollab(HostAgent agent, SessionViewModel session, Action bringBannersToFront)
@@ -35,10 +37,12 @@ internal sealed class HostCollab : IDisposable, ICollabSink
         _ui = Dispatcher.CurrentDispatcher;
         _bringBannersToFront = bringBannersToFront;
 
-        session.ChatEnabled = agent.ChatEnabled;
+        // Hata avı 2: oturuma özgü etkin değerler (ilke + karşı tarafın caps'i), ajan geneli değil.
+        session.ChatEnabled = agent.IsChatAvailable(_sessionId);
         // S6-0: çizim yalnızca kontrol izinli oturumda (yalnızca izleme oturumunun bandında çizim düğmesi yok).
-        session.AnnotationEnabled = agent.AnnotationSupported && session.Control;
-        session.AnnotationAllowed = agent.IsAnnotationAllowed(_sessionId) || !agent.AnnotationSupported;
+        bool annotation = agent.IsAnnotationAvailable(_sessionId);
+        session.AnnotationEnabled = annotation && session.Control;
+        session.AnnotationAllowed = agent.IsAnnotationAllowed(_sessionId) || !annotation;
         session.Chat.PeerName = session.PeerName;
         session.Chat.SetSender(text => agent.SendChatAsync(_sessionId, text, null).AsTask());
         session.ChatRequested += OpenChat;
@@ -68,12 +72,21 @@ internal sealed class HostCollab : IDisposable, ICollabSink
         if (!_session.AnnotationAllowed || !_session.Control) return;
         var monitor = e.Monitor;
         if (monitor == null || monitor.Width <= 0 || monitor.Height <= 0) return;
-        var overlay = _overlay ??= new AnnotationOverlayWindow(_board, _clock);
-        if (overlay.Monitor is { } old && old != monitor) _board.Clear(); // viewer monitör değiştirdi: eski çizimler yanlış yerde kalmasın
+        if (_overlayMonitor is { } old && old != monitor)
+        {
+            // Viewer monitör değiştirdi: eski çizimler yanlış yerde kalmasın (yalnızca bu oturumunkiler).
+            _board.Clear();
+            DetachOverlay();
+        }
         var changed = _board.Apply(e.Command, _clock.ElapsedMilliseconds);
-        var placed = overlay.Monitor != monitor || !overlay.IsVisible;
-        if (placed) overlay.ShowOn(monitor);
-        else if (changed) overlay.Redraw();
+        bool placed = false;
+        if (_overlay == null)
+        {
+            placed = SharedAnnotationOverlays.Attach(_board, monitor, out var overlay);
+            _overlay = overlay;
+            _overlayMonitor = monitor;
+        }
+        if (!placed && changed) _overlay.Redraw();
         if (placed) _bringBannersToFront(); // bant kaplamanın üstünde
         _session.HasAnnotations = !_board.IsEmpty;
     }
@@ -90,8 +103,15 @@ internal sealed class HostCollab : IDisposable, ICollabSink
         _agent.SetAnnotationAllowed(_sessionId, allowed);
         if (allowed) return;
         ClearAnnotations();
-        _overlay?.CloseOverlay();
+        DetachOverlay();
+    }
+
+    /// <summary>Bu oturumun tahtasını paylaşılan kaplamadan çıkarır (başka oturumun çizimleri kalır).</summary>
+    private void DetachOverlay()
+    {
+        if (_overlayMonitor is { } m) SharedAnnotationOverlays.Detach(_board, m);
         _overlay = null;
+        _overlayMonitor = null;
     }
 
     private void Post(Action action)
@@ -118,9 +138,8 @@ internal sealed class HostCollab : IDisposable, ICollabSink
         _session.AnnotationAllowedChanged -= OnAllowedChanged;
         _session.Chat.MessageArrived -= OnMessageArrived;
         _session.Chat.SetSender(null, ChatTexts.Ended);
-        _overlay?.CloseOverlay();
-        _overlay = null;
         _board.Clear();
+        DetachOverlay();
         _chatWindow?.CloseForGood();
         _chatWindow = null;
     }

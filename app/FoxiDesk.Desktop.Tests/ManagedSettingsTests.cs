@@ -83,6 +83,45 @@ public sealed class ManagedSettingsTests
     }
 
     [WindowsFact]
+    public void Policy_forbidding_unattended_still_allows_turning_off_removing_devices_and_clearing_password()
+    {
+        string dir = Directory.CreateTempSubdirectory("foxipol").FullName;
+        try
+        {
+            var store = new ServiceConfigStore(Path.Combine(dir, "service.json"));
+            store.Update(c =>
+            {
+                c.Unattended.Enabled = true;
+                c.Unattended.Password = UnattendedAccess.HashPassword("uzun-sifre-1234");
+                c.Unattended.AllowedDevices = [new AllowedDevice { Spki = new string('a', 64), Name = "A" }, new AllowedDevice { Spki = new string('b', 64), Name = "B" }];
+            });
+            var vm = new UnattendedAdminViewModel(store, Policy((PolicyNames.AllowUnattended, 0)));
+            Assert.True(vm.EnableLocked);
+            Assert.True(vm.EnableEditable);           // işaretli: kapatılabilir
+            vm.RemoveCommand.Execute(vm.Devices[0]);
+            Assert.Null(vm.Save("", ""));             // açık kalan eski ayar + cihaz çıkarma: AÇMA değil, kaydedilir
+            Assert.Single(store.Read().Unattended.AllowedDevices);
+
+            vm.Enabled = false;
+            Assert.False(vm.EnableEditable);          // kapatıldı: yeniden açılamaz
+            Assert.Null(vm.Save("", ""));
+            Assert.False(store.Read().Unattended.Enabled);
+
+            vm.ClearPasswordCommand.Execute(null);
+            Assert.False(vm.PasswordSet);
+            Assert.Null(store.Read().Unattended.Password);
+
+            vm.Enabled = true;                        // kapalı → açık: reddedilir
+            Assert.Equal(vm.PolicyNote, vm.Save("uzun-sifre-1234", "uzun-sifre-1234"));
+            Assert.False(store.Read().Unattended.Enabled);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [WindowsFact]
     public void Consent_hides_file_send_option_when_policy_forbids()
     {
         var opened = new DateTime(2026, 12, 6, 10, 0, 0, DateTimeKind.Utc);

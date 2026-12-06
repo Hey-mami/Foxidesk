@@ -49,6 +49,9 @@
             <PasswordBox x:Name="Password1" Style="{StaticResource PasswordBox.Default}" MaxLength="256"/>
             <TextBlock Text="Yeni şifre (tekrar)" Margin="0,8,0,4"/>
             <PasswordBox x:Name="Password2" Style="{StaticResource PasswordBox.Default}" MaxLength="256"/>
+            <Button Style="{StaticResource Button.Secondary}" Content="Şifreyi sil" HorizontalAlignment="Left" Margin="0,8,0,0"
+                    Command="{Binding ClearPasswordCommand}" Visibility="{Binding PasswordSet, Converter={x:Static c:VisibleIf.Instance}}"
+                    ToolTip="Şifre silinir ve katılımsız erişim kapatılır."/>
           </StackPanel>
         </Border>
 
