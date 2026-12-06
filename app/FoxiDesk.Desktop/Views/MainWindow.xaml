@@ -51,7 +51,7 @@
                 </Style>
               </RadioButton.Style>
             </RadioButton>
-            <RadioButton Style="{StaticResource RadioButton.Sidebar}" Content="Bağlan" Tag="{StaticResource Icon.connect}" GroupName="nav"
+            <RadioButton x:Name="NavConnect" Style="{StaticResource RadioButton.Sidebar}" Content="Bağlan" Tag="{StaticResource Icon.connect}" GroupName="nav"
                          IsChecked="{Binding Page, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Connect}"/>
             <RadioButton Style="{StaticResource RadioButton.Sidebar}" Content="Cihazlar" Tag="{StaticResource Icon.devices}" GroupName="nav"
                          IsChecked="{Binding Page, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=Devices}"/>

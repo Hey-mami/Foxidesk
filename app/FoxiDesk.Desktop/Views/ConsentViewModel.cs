@@ -127,7 +127,11 @@ public sealed class ConsentViewModel : ObservableObject
     public bool AcceptEnabled
     {
         get => _acceptEnabled;
-        private set => Set(ref _acceptEnabled, value);
+        private set
+        {
+            if (Set(ref _acceptEnabled, value))
+                System.Windows.Input.CommandManager.InvalidateRequerySuggested(); // fare/klavye girdisi olmasa da düğme etkinleşsin
+        }
     }
 
     /// <summary>0→1: Kabul et pasifken dolan çizgi (1,5 sn).</summary>

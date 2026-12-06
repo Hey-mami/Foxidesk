@@ -7,8 +7,9 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // Tek örnek: aynı oturumda ikinci kopya açılmaz (aynı cihaz kimliği/relay kaydı çakışmasın).
-        using var mutex = new Mutex(initiallyOwned: true, $@"Local\{Ui.Product}-App", out var created);
+        // Tek örnek kullanıcı başına (WPF uygulamasıyla aynı ad): aynı kullanıcının ikinci kopyası açılmaz (aynı cihaz kimliği).
+        string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "user";
+        using var mutex = new Mutex(initiallyOwned: true, $@"Local\{Ui.Product}-App-{user}", out var created);
         if (!created)
         {
             MessageBox.Show($"{Ui.Product} zaten çalışıyor.", Ui.Product, MessageBoxButtons.OK, MessageBoxIcon.Information);
