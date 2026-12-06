@@ -101,5 +101,11 @@ Olay Günlüğü + bilgisayar adıyla bağlanma. WiX (MSI aracı) eklenmesi onay
 | S7-P6/P7 | Viewer: ayrı çözme iş parçacığı, yalnızca son kare, tampon yeniden kullanımı; donanımda 60 fps, yalnızca değişen karolar NV12 | atandı |
 | S7-ileri | DXVA çözme, D3D11 swapchain, GCC benzeri hız denetimi, sıfır kopya GPU, QUIC (Win11+) | bekliyor |
 
+## Karar notu (2026-12-06): önce şirket içi kullanım
+Önce kendi şirketimiz kullanacak; sunucu yatırımı için yönetimin ikna edilmesi gerekiyor. Dinleyici **teknik ekip**
+(asıl kullanıcılar teknisyenler) → öncelik istemci kalitesi: S6-0 düzeltmeleri → Sprint 7 hız → ikinci hata avı →
+görünüm cilası → arkadaş testi → teknik sunum + canlı demo senaryosu (mimari, güvenlik modeli, ölçülmüş hız, AnyDesk
+karşılaştırması, toplu kurulum/GPO/domain).
+
 ## Sonraki fazlar (PLAN.md)
 Faz 5 servis modu · Faz 6 kontrol düzlemi · Faz 7 H.264 · Faz 8 dağıtım/imzalama · Faz 9 şirket/hukuk · Faz 10 beta
