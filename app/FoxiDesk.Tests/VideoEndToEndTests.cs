@@ -337,9 +337,20 @@ public sealed class VideoEndToEndTests
     public async Task Window_grows_with_round_trip_time_and_keeps_frame_rate()
     {
         // S7 (P5): 200 ms RTT'de sabit 2 karelik pencere en çok ~10 fps verirdi; bant × RTT / kare boyutu penceresiyle
-        // (≤ 8) yazılım tavanı olan 30 fps'e yaklaşılır.
+        // (≤ 8) yazılım tavanı olan 30 fps'e yaklaşılır. Yalnızca pencereyi sınamak için AIMD sabitlenir (fps 30, tıkanıklık
+        // eşikleri yüksek): yüklü CI makinesinde gecikmeli sahte relay'in zamanlayıcı titremesi kare hızını düşürmesin.
         var video = new FakeVideoFactory { Padding = 2000 };
-        await using var h = await StartHost(video);
+        var timings = Fast with
+        {
+            QueueDelaySlack = TimeSpan.FromMilliseconds(100), // Windows'ta Task.Delay ~15 ms adımlı: relay titremesine pay
+            Adaptive = AdaptiveLimits.Default with
+            {
+                MinFps = 30,
+                CongestionDelay = TimeSpan.FromSeconds(5),
+                StallTimeout = TimeSpan.FromSeconds(5),
+            },
+        };
+        await using var h = await StartHost(video, timings);
         h.Relay.ForwardDelay = TimeSpan.FromMilliseconds(100);
         await using var v = await h.ConnectAsync(H264);
         var rec = new VideoViewer(v).Start();
