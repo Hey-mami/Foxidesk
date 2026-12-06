@@ -2,6 +2,7 @@ using System.Net.Security;
 using FoxiDesk.Core.Diagnostics;
 using FoxiDesk.Core.Identity;
 using FoxiDesk.Core.Platform;
+using FoxiDesk.Core.Policy;
 using FoxiDesk.Core.Session;
 
 namespace FoxiDesk.Core.Net;
@@ -88,6 +89,27 @@ public sealed partial class HostAgent : IAsyncDisposable
     /// RunAsync'ten önce ayarlanır.
     /// </summary>
     public IHostSessionTools? Tools { get; set; }
+
+    /// <summary>
+    /// S6-2: merkezi (Grup İlkesi) ilkeler. Her gelen bağlantıda yeniden çağrılır (GPO yenilemesi yeniden başlatmadan
+    /// geçerli olur); o oturum boyunca aynı anlık görüntü kullanılır. Yaptırım burada ve <c>HostSession</c>'dadır:
+    /// gelen bağlantı kapalıysa ret, sınır, katılımsız erişim, dosya izinleri, sohbet/çizim, araçlar, yeniden başlatma.
+    /// Varsayılan: ilke yok. Sağlayıcı hata atarsa ilke yok sayılır ve loglanır.
+    /// </summary>
+    public Func<HostPolicy> Policy { get; set; } = static () => HostPolicy.None;
+
+    private HostPolicy CurrentPolicy()
+    {
+        try
+        {
+            return Policy() ?? HostPolicy.None;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            CoreLog.Warn("policy provider failed", ex);
+            return HostPolicy.None;
+        }
+    }
 
     /// <summary>Test kancası: her oturum nesnesi oluşturulduğunda çağrılır.</summary>
     internal Action<HostSession>? SessionCreated { get; set; }
@@ -322,20 +344,21 @@ public sealed partial class HostAgent : IAsyncDisposable
     /// <returns>false: bağlantı alınmadı (çağıran <paramref name="lanChannel"/>'ı kapatmalı).</returns>
     private bool OnIncoming(string sid, CancellationToken agentToken, SecureChannelResult? lanChannel = null)
     {
+        var policy = CurrentPolicy(); // S6-2: kilit dışında oku (kayıt defteri)
         lock (_lock)
         {
             if (agentToken.IsCancellationRequested)
                 return false;
-            if (_slots.Count < _maxSessions)
+            if (_slots.Count < policy.EffectiveMaxViewers(_maxSessions))
             {
                 var slot = new SessionSlot(sid, agentToken);
                 _slots.Add(slot);
-                slot.Task = Task.Run(() => RunSessionAsync(slot, sid, busy: false, lanChannel), CancellationToken.None);
+                slot.Task = Task.Run(() => RunSessionAsync(slot, sid, busy: false, lanChannel, policy), CancellationToken.None);
             }
             else if (_busyTask is null || _busyTask.IsCompleted)
             {
                 var slot = new SessionSlot(sid, agentToken);
-                _busyTask = Task.Run(() => RunSessionAsync(slot, sid, busy: true, lanChannel), CancellationToken.None);
+                _busyTask = Task.Run(() => RunSessionAsync(slot, sid, busy: true, lanChannel, policy), CancellationToken.None);
             }
             else
             {
@@ -346,7 +369,7 @@ public sealed partial class HostAgent : IAsyncDisposable
         }
     }
 
-    private async Task RunSessionAsync(SessionSlot slot, string sid, bool busy, SecureChannelResult? lanChannel)
+    private async Task RunSessionAsync(SessionSlot slot, string sid, bool busy, SecureChannelResult? lanChannel, HostPolicy policy)
     {
         var token = slot.Token;
         try
@@ -358,16 +381,17 @@ public sealed partial class HostAgent : IAsyncDisposable
             {
                 Started = busy ? null : OnSessionStarted,
                 Ended = busy ? null : OnSessionEnded,
-                Unattended = busy ? null : Unattended,
+                Policy = policy, // S6-2
+                Unattended = busy || !policy.UnattendedAllowed ? null : Unattended,
                 Sas = Sas,
                 Screens = busy ? null : Screens,
-                ChatEnabled = ChatEnabled && !busy,       // S5-1
-                AnnotationSupported = AnnotationSupported && !busy,
+                ChatEnabled = ChatEnabled && !busy && policy.ChatAllowed,       // S5-1, S6-2
+                AnnotationSupported = AnnotationSupported && !busy && policy.AnnotationAllowed,
                 ChatIn = busy ? null : OnChat,
                 AnnotationIn = busy ? null : OnAnnotation,
                 FileActivity = busy ? null : a => OnFileActivity(sid, a),              // S5-2 (+ S5-4 oturum kimliği)
                 PermissionsChanged = busy ? null : p => OnPermissionsChanged(sid, p),  // S5-2
-                Tools = busy ? null : Tools,
+                Tools = busy || !policy.SessionToolsAllowed ? null : Tools,
             };
             if (!slot.Attach(session))
             {

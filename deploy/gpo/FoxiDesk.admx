@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S6-2: FoxiDesk Grup İlkesi şablonu (ADMX). Tüm ilkeler BİLGİSAYAR ilkesidir ve
+  HKLM\Software\Policies\FoxiDesk altına yazılır. Değer adları app/FoxiDesk.Core/Policy/HostPolicy.cs
+  (PolicyNames) ile birebir aynıdır; PolicyTests bunu denetler. "Yapılandırılmadı" = kullanıcının/yerel
+  yöneticinin ayarı geçerli. İlkeler yalnızca kısıtlar; hiçbiri onay penceresini atlatmaz (PLAN.md §5).
+  Not: ADMX, brand/brand.json'u okuyamaz; ürün adı değişirse bu dosyalar (ad + anahtar) da değişmelidir.
+-->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   revision="1.0" schemaVersion="1.0"
+                   xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="foxidesk" namespace="FoxiGate.Policies.FoxiDesk"/>
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0"/>
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_FoxiDesk_0_2" displayName="$(string.SUPPORTED_FoxiDesk_0_2)"/>
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="Cat_FoxiDesk" displayName="$(string.Cat_FoxiDesk)"/>
+    <category name="Cat_Session" displayName="$(string.Cat_Session)">
+      <parentCategory ref="Cat_FoxiDesk"/>
+    </category>
+  </categories>
+  <policies>
+    <policy name="DisableIncoming" class="Machine" displayName="$(string.DisableIncoming)" explainText="$(string.DisableIncoming_Help)"
+            key="Software\Policies\FoxiDesk" valueName="DisableIncoming">
+      <parentCategory ref="Cat_FoxiDesk"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowUnattended" class="Machine" displayName="$(string.AllowUnattended)" explainText="$(string.AllowUnattended_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowUnattended">
+      <parentCategory ref="Cat_FoxiDesk"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="MaxViewers" class="Machine" displayName="$(string.MaxViewers)" explainText="$(string.MaxViewers_Help)"
+            presentation="$(presentation.MaxViewers)" key="Software\Policies\FoxiDesk">
+      <parentCategory ref="Cat_FoxiDesk"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <elements>
+        <decimal id="MaxViewersValue" valueName="MaxViewers" minValue="1" maxValue="4" required="true"/>
+      </elements>
+    </policy>
+    <policy name="AllowLanNameBroadcast" class="Machine" displayName="$(string.AllowLanNameBroadcast)" explainText="$(string.AllowLanNameBroadcast_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowLanNameBroadcast">
+      <parentCategory ref="Cat_FoxiDesk"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowFileTransfer" class="Machine" displayName="$(string.AllowFileTransfer)" explainText="$(string.AllowFileTransfer_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowFileTransfer">
+      <parentCategory ref="Cat_Session"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowFileRead" class="Machine" displayName="$(string.AllowFileRead)" explainText="$(string.AllowFileRead_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowFileRead">
+      <parentCategory ref="Cat_Session"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowChat" class="Machine" displayName="$(string.AllowChat)" explainText="$(string.AllowChat_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowChat">
+      <parentCategory ref="Cat_Session"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowAnnotation" class="Machine" displayName="$(string.AllowAnnotation)" explainText="$(string.AllowAnnotation_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowAnnotation">
+      <parentCategory ref="Cat_Session"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowSessionTools" class="Machine" displayName="$(string.AllowSessionTools)" explainText="$(string.AllowSessionTools_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowSessionTools">
+      <parentCategory ref="Cat_Session"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="AllowRemoteRestart" class="Machine" displayName="$(string.AllowRemoteRestart)" explainText="$(string.AllowRemoteRestart_Help)"
+            key="Software\Policies\FoxiDesk" valueName="AllowRemoteRestart">
+      <parentCategory ref="Cat_Session"/>
+      <supportedOn ref="SUPPORTED_FoxiDesk_0_2"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

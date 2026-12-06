@@ -333,6 +333,8 @@ internal sealed class AgentConsentAskDto
     public bool Verified { get; set; }
     public string? Organization { get; set; }
     public bool OfferAllowlist { get; set; }
+    /// <summary>S6-2: ilke "Dosya gönderebilir"i yasaklıyor (eski ajanlarda alan yok = sunulur).</summary>
+    public bool NoFileTransfer { get; set; }
 }
 
 internal sealed class AgentConsentAnswerDto
@@ -492,6 +494,7 @@ internal static class AgentCodec
         Verified = r.PeerVerified,
         Organization = r.PeerOrganization,
         OfferAllowlist = r.OfferUnattendedAllowlist,
+        NoFileTransfer = !r.OfferFileTransfer,
     }, AgentJsonContext.Default.AgentConsentAskDto);
 
     public static ConsentRequest DecodeConsentAsk(ReadOnlySpan<byte> p)
@@ -500,7 +503,8 @@ internal static class AgentCodec
         if (!ServiceConfigJson.IsSpkiHex(d.Fingerprint) || d.SecurityCode is not { Length: <= 16 } code)
             throw new AgentProtocolException("Geçersiz onay isteği.");
         return new ConsentRequest(TextSanitizer.DisplayName(d.PeerName), d.Fingerprint!.ToLowerInvariant(), code, d.Verified,
-            d.Organization is null ? null : TextSanitizer.DisplayName(d.Organization), d.OfferAllowlist);
+            d.Organization is null ? null : TextSanitizer.DisplayName(d.Organization), d.OfferAllowlist,
+            OfferFileTransfer: !d.NoFileTransfer);
     }
 
     public static byte[] EncodeConsentAnswer(ConsentResult r) => JsonSerializer.SerializeToUtf8Bytes(new AgentConsentAnswerDto

@@ -41,7 +41,7 @@ internal sealed partial class HostSession
         try
         {
             info = await Task.Run(() => new HostToolsInfo(
-                CanRestart: perms.Control && tools.CanRestart && (!_unattendedGranted || tools.UnattendedRestartAllowed),
+                CanRestart: perms.Control && Policy.RemoteRestartAllowed && tools.CanRestart && (!_unattendedGranted || tools.UnattendedRestartAllowed),
                 CanLock: perms.Control && tools.CanLock,
                 SystemInfo: true,
                 MacAddress: tools.GetMacAddress()), ct).ConfigureAwait(false);
@@ -211,7 +211,7 @@ internal sealed partial class HostSession
         var tools = Tools;
         if (tools is null || !SafeGet(() => tools.CanRestart))
             return RestartReasons.Unavailable;
-        if (!perms.Control)
+        if (!perms.Control || !Policy.RemoteRestartAllowed) // S6-2: ilke yasaklıyorsa kullanıcıya sorulmaz bile
             return RestartReasons.NoPermission;
         if (_unattendedGranted)
         {

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           revision="1.0" schemaVersion="1.0"
+                           xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>FoxiDesk</displayName>
+  <description>Central (enterprise) policies for FoxiDesk remote support.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_FoxiDesk_0_2">FoxiDesk 0.2 and later</string>
+      <string id="Cat_FoxiDesk">FoxiDesk</string>
+      <string id="Cat_Session">Session permissions</string>
+
+      <string id="DisableIncoming">Turn off incoming connections to this computer</string>
+      <string id="DisableIncoming_Help">If enabled, nobody can connect to this computer: every incoming request is rejected without asking the user and is written to the audit log. The user can still connect to other computers.
+
+If disabled or not configured, incoming connections are accepted as usual (the user is asked every time).</string>
+
+      <string id="AllowUnattended">Allow unattended access</string>
+      <string id="AllowUnattended_Help">Whether unattended access (connecting without a prompt; allowlist + password) may be used.
+
+If disabled, unattended access is FORBIDDEN: it does not work even if a local administrator turned it on, and the consent window does not offer "allow unattended access".
+
+If enabled, a local administrator may turn unattended access on. This policy does NOT turn it on by itself; it stays off by default and the password and allowlist are configured locally by an administrator.
+
+If not configured, the local administrator decides (default off).</string>
+
+      <string id="MaxViewers">Maximum simultaneous connections</string>
+      <string id="MaxViewers_Help">Maximum number of people connected to this computer at the same time (1-4). Replaces the user's choice in Settings; the setting is shown locked. Every person still needs a separate consent.
+
+If not configured, the user's choice applies (default 2).</string>
+
+      <string id="AllowLanNameBroadcast">Broadcast computer name on the local network</string>
+      <string id="AllowLanNameBroadcast_Help">If enabled, the local network announcement also includes this computer's name, so a technician can connect by computer name.
+
+If disabled or not configured, the name is not broadcast (default OFF); only the 9-digit ID is announced.</string>
+
+      <string id="AllowFileTransfer">Allow the "may send files" permission</string>
+      <string id="AllowFileTransfer_Help">Whether the connected person may send files to this computer (Downloads folder).
+
+If disabled, the option is hidden in the consent window and incoming file offers are refused.
+
+If enabled or not configured, the option is offered to the user on each connection (the user still ticks it).</string>
+
+      <string id="AllowFileRead">Allow the "may take files" permission</string>
+      <string id="AllowFileRead_Help">Whether the connected person may browse and download files from this computer.
+
+If disabled, "may take files" is hidden in the consent window and cannot be turned on during a session.
+
+If enabled or not configured, the option is offered on each connection (unticked by default).</string>
+
+      <string id="AllowChat">Allow chat</string>
+      <string id="AllowChat_Help">If disabled, chat is off in sessions. If enabled or not configured, it is on.</string>
+
+      <string id="AllowAnnotation">Allow on-screen drawing</string>
+      <string id="AllowAnnotation_Help">If disabled, the connected person cannot draw on the screen. If enabled or not configured, the user can allow or stop drawing during the session.</string>
+
+      <string id="AllowSessionTools">Allow session tools</string>
+      <string id="AllowSessionTools_Help">Session tools: system information, lock computer, remote restart, MAC address for Wake-on-LAN.
+
+If disabled, none of these tools can be used.</string>
+
+      <string id="AllowRemoteRestart">Allow remote restart</string>
+      <string id="AllowRemoteRestart_Help">If disabled, the connected person cannot restart the computer (the user is not even asked).
+
+If enabled or not configured, every restart is confirmed by the user; in an unattended session it works only if the local administrator setting allows it. Has no effect when "Allow session tools" is disabled.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="MaxViewers">
+        <decimalTextBox refId="MaxViewersValue" defaultValue="1" spinStep="1">Maximum people (1-4):</decimalTextBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

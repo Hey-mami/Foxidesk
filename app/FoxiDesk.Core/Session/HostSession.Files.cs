@@ -30,9 +30,12 @@ internal sealed partial class HostSession
         }
     }
 
-    /// <summary>Onaydaki izinler: platform göz atmayı desteklemiyorsa "Dosya alabilir" kapalı tutulur.</summary>
+    /// <summary>
+    /// Onaydaki izinler: platform göz atmayı desteklemiyorsa "Dosya alabilir" kapalı tutulur; S6-2: merkezi ilke dosya
+    /// izinlerini kısıtlar (onay paneli veya katılımsız erişim ne derse desin).
+    /// </summary>
     private Permissions EffectivePermissions(Permissions p) =>
-        p.FileRead && _platform.FileRoots is null ? p with { FileRead = false } : p;
+        Policy.Restrict(p.FileRead && _platform.FileRoots is null ? p with { FileRead = false } : p);
 
     private void RaiseFileActivity(FileActivity a) => CoreLog.Raise(FileActivity, a, nameof(FileActivity));
 
@@ -45,8 +48,8 @@ internal sealed partial class HostSession
         var cur = _perms;
         if (cur is null || _closing)
             return false;
-        if (allowed && _platform.FileRoots is null)
-            return false;
+        if (allowed && (_platform.FileRoots is null || !Policy.FileReadAllowed))
+            return false; // S6-2: ilke "Dosya alabilir"i yasaklıyorsa oturum sırasında da açılamaz
         if (cur.FileRead == allowed)
             return true;
         var next = cur with { FileRead = allowed };
