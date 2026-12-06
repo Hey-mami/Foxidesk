@@ -319,7 +319,18 @@ public sealed class SessionToolsTests
 
         await cts.CancelAsync();
         await link.WaitAsync(TimeSpan.FromSeconds(10));
-        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        await AgentRunEnded(run);
+    }
+
+    /// <summary>
+    /// Servis bağlantıyı kapatınca ajanın okuma döngüsü biter. Windows'ta servis soketinde okunmamış veri varken
+    /// (ör. iptal edilen onayın geç yanıtı) kapanış RST ile olur ve döngü IOException ile biter — ikisi de "bitti" sayılır;
+    /// zaman aşımı ve diğer hatalar testi düşürür.
+    /// </summary>
+    private static async Task AgentRunEnded(Task run)
+    {
+        try { await run.WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (IOException) { }
     }
 
     private static async Task<(Stream Service, Stream Agent)> PipePair()
