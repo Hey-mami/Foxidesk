@@ -6,7 +6,7 @@ using FoxiDesk.Core.Net;
 namespace FoxiDesk.Desktop.Viewer.Logic;
 
 /// <summary>
-/// Viewer'ın Türkçe metinleri. WinForms <c>FoxiDesk.App.Ui</c> (RelayMessage, LanMessage, FormatId…) ve
+/// Viewer'ın Türkçe metinleri. eski WinForms arayüzünün (kaldırıldı) (RelayMessage, LanMessage, FormatId…) ve
 /// <c>ViewerForm</c> metinlerinin birebir kopyası; başlıklar docs/ui/design.md §6'dan. App projesine bağımlılık yok.
 /// </summary>
 internal static class ViewerText

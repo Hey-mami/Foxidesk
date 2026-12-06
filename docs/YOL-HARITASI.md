@@ -137,7 +137,7 @@ foxidesk/
 ├── app/
 │   ├── FoxiDesk.Core/          (net10.0)          protokol, kimlik, güvenli kanal
 │   ├── FoxiDesk.Windows/       (net10.0-windows)  yakalama, girdi, pano, DPAPI
-│   ├── FoxiDesk.App/           (net10.0-windows)  WinForms arayüzü
+│   ├── FoxiDesk.Desktop/       (net10.0-windows)  WPF arayüzü
 │   └── FoxiDesk.Tests/         (net10.0)
 ├── relay/   (go.mod: module foxidesk/relay, go 1.26)
 ├── brand/brand.json
@@ -549,7 +549,7 @@ Oturum başına fps, RTT, bit hızı, kodlayıcı türü ve bağlantı türü (r
 
 ### 8.1 Paketleme
 ```powershell
-dotnet publish app/FoxiDesk.App -c Release -r win-x64 --self-contained `
+dotnet publish app/FoxiDesk.Desktop -c Release -r win-x64 --self-contained `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true
 ```

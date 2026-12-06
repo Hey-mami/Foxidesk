@@ -19,8 +19,8 @@ import (
 )
 
 const testManifest = `{"schema":1,"product":"FoxiDesk","channel":"stable","version":"0.2.0","minVersion":"0.1.0",` +
-	`"released":"2026-12-01T10:00:00Z","notes":"Test","files":[{"name":"FoxiDesk.App.exe",` +
-	`"url":"https://example.invalid/FoxiDesk.App.exe","size":3,` +
+	`"released":"2026-12-01T10:00:00Z","notes":"Test","files":[{"name":"FoxiDesk.exe",` +
+	`"url":"https://example.invalid/FoxiDesk.exe","size":3,` +
 	`"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}`
 
 // newKey bir test anahtarı üretir ve SPKI base64 değerini döner.
@@ -203,7 +203,7 @@ func TestSignRejectsInvalidManifest(t *testing.T) {
 		"channel":  strings.Replace(testManifest, `"stable"`, `"nightly"`, 1),
 		"version":  strings.Replace(testManifest, `"0.2.0"`, `"v0.2"`, 1),
 		"http":     strings.Replace(testManifest, `https://`, `http://`, 1),
-		"name":     strings.Replace(testManifest, `"FoxiDesk.App.exe"`, `"../evil.exe"`, 1),
+		"name":     strings.Replace(testManifest, `"FoxiDesk.exe"`, `"../evil.exe"`, 1),
 		"sha":      strings.Replace(testManifest, `ba7816bf`, `BA7816BF`, 1),
 		"unknown":  strings.Replace(testManifest, `"schema":1`, `"schema":1,"extra":true`, 1),
 		"trailing": testManifest + `{}`,

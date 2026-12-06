@@ -1,6 +1,6 @@
 # FoxiDesk.Core genel API
 
-`FoxiDesk.App` (arayüz) yalnızca bu API'yi kullanır. Sözleşme dosyaları:
+`FoxiDesk.Desktop` (arayüz) yalnızca bu API'yi kullanır. Sözleşme dosyaları:
 - `app/FoxiDesk.Core/Platform/PlatformContracts.cs` — Windows katmanının uyguladığı arayüzler
 - `app/FoxiDesk.Core/Identity/IDeviceIdentity.cs`
 - `app/FoxiDesk.Core/Net/PublicApi.cs`

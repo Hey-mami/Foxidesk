@@ -1,6 +1,6 @@
 # Tehdit modeli (v0.1)
 
-> Kapsam: `faz/2-uygulama` dalındaki Go relay, `FoxiDesk.Core`, `FoxiDesk.Windows` ve `FoxiDesk.App`.
+> Kapsam: `faz/2-uygulama` dalındaki Go relay, `FoxiDesk.Core`, `FoxiDesk.Windows` ve arayüz (ilk sürümde WinForms `FoxiDesk.App`; artık `FoxiDesk.Desktop`).
 > Yöntem: veri akışı + güven sınırları → varlıklar → saldırgan türleri → bileşen başına STRIDE.
 > Son inceleme: S1-4 (güvenlik mühendisi). Kontrol listesi: [`security-checklist.md`](security-checklist.md).
 > Kod referansları `dosya:satır` biçimindedir ve bu incelemenin yapıldığı sürüme göredir.
@@ -9,9 +9,9 @@
 
 ```
  ┌───────────── Teknisyen PC'si ─────────────┐                         ┌────────────── Müşteri PC'si ──────────────┐
- │ FoxiDesk.App (viewer)                      │                         │ FoxiDesk.App (host)                         │
- │  ViewerForm/RemoteView ── ViewerSession    │                         │ HostAgent ── HostSession ── IHostPlatform   │
- │  known_hosts.json  settings.json  app.log  │                         │ ConsentForm  SessionBanner  audit.log       │
+ │ FoxiDesk.Desktop (viewer)                  │                         │ FoxiDesk.Desktop (host)                     │
+ │  ViewerWindow ── ViewerSession             │                         │ HostAgent ── HostSession ── IHostPlatform   │
+ │  known_hosts.json  settings.json  app.log  │                         │ ConsentWindow SessionBanner audit.log       │
  │  CNG cihaz anahtarı (kullanıcı deposu)     │                         │ CNG cihaz anahtarı · DXGI/GDI · SendInput   │
  └──────────────┬─────────────────────────────┘                         └──────────────┬──────────────────────────────┘
           [GS-2]│ dış TLS (relay SPKI pin)                                     [GS-2] │ dış TLS (relay SPKI pin)
@@ -188,7 +188,7 @@ Host aynı anda en fazla `MaxSessions` viewer kabul eder (varsayılan 2, en çok
 
 | STRIDE | Tehdit | Önlem | Kalan risk |
 |---|---|---|---|
-| E | İzinsiz dosya yazma | Onayda "Dosya gönderebilir" varsayılan **kapalı** (`ConsentForm.cs`); izin yoksa FILE_OFFER `no_permission` (`HostFileTransfer.cs`); test `Without_permission_nothing_is_written` | Düşük |
+| E | İzinsiz dosya yazma | Onayda "Dosya gönderebilir" varsayılan **kapalı** (`ConsentViewModel.cs`); izin yoksa FILE_OFFER `no_permission` (`HostFileTransfer.cs`); test `Without_permission_nothing_is_written` | Düşük |
 | T/E | **Yol aşımı** (`..\..\Windows\evil.dll`, mutlak yol, `C:`, UNC) ve NTFS alternatif akış (`a:b`) | Ad değiştirilmez, reddedilir (`FileNameRules.cs`): ayırıcı, `:`, `..`, geçersiz karakter; alıcı ayrıca `Path.GetFileName(ad)==ad` denetler (`DownloadsFileReceiver.cs`); testler `Unsafe_names_are_rejected`, `Oversize_and_bad_name_offers_are_rejected_by_host`, `Path_names_are_refused_even_if_core_is_bypassed` (Windows) | Düşük |
 | T | Windows ayrılmış adları (`CON.txt`, `COM1`, `COM¹`), sonda nokta/boşluk (Windows'un kırptığı adlar) | Reddedilir (`FileNameRules.cs`) | Düşük |
 | S | **Uzantı sahteciliği** (`x` + U+202E + `gpj.exe` → "xexe.jpg" görünür), sıfır genişlikli karakterler | Denetim/biçim (bidi dahil) karakterli ad reddedilir; test `Unsafe_names_are_rejected` | Düşük–Orta: `fatura.pdf.exe` gibi çift uzantı engellenmez → MOTW + Windows uzantı ayarı |
@@ -214,7 +214,7 @@ Host aynı anda en fazla `MaxSessions` viewer kabul eder (varsayılan 2, en çok
 | R | Kim ne aldı? | Denetim kaydı: `file_browse` (oturumda bir kez, yol yok), `file_sent`/`file_send_failed` (ad, boyut, sebep), `permissions` (file_read=on/off); içerik ve yol asla | Düşük |
 | E | Servis modunda SYSTEM olarak okuma | Servis modunda (ProxyHostPlatform) kök yok → izin hiç sunulmaz | Düşük |
 
-### 4.5 Core + App — viewer tarafı (A5'e karşı)
+### 4.5 Core + arayüz — viewer tarafı (A5'e karşı)
 
 | STRIDE | Tehdit | Önlem | Kalan risk |
 |---|---|---|---|
@@ -226,8 +226,8 @@ Host aynı anda en fazla `MaxSessions` viewer kabul eder (varsayılan 2, en çok
 
 | STRIDE | Tehdit | Önlem | Kalan risk |
 |---|---|---|---|
-| S | Dolandırıcı onayı aceleye getirir (A1) | Varsayılan düğme ve Enter/Esc = **Reddet** (`ConsentForm.cs:156`), Kabul 1,5 sn sonra etkin (`:161`), 30 sn'de otomatik ret, kapatma = ret, sabit uyarı metni (`:12`), "Doğrulanmamış kişi" etiketi, güvenlik kodu | Orta (sosyal mühendislik teknik olarak tamamen engellenemez) |
-| E | Gizli oturum (Kural 1) | Her zaman üstte, kapatılamaz bant (`SessionBanner.cs`), saniyede bir yeniden gösterilir; bildirim alanı balonu | Düşük–Orta: bant her monitörde (W-4 kapatıldı, 242cc8c); kontrol izni olan viewer başka bir "en üstte" pencereyle üstünü örtebilir |
+| S | Dolandırıcı onayı aceleye getirir (A1) | Varsayılan düğme ve Enter/Esc = **Reddet** (`ConsentWindow.xaml`), Kabul 1,5 sn sonra etkin (`ConsentViewModel.AcceptDelay`), 30 sn'de otomatik ret, kapatma = ret, sabit uyarı metni (`SecurityNotice`), "Doğrulanmamış kişi" etiketi, güvenlik kodu | Orta (sosyal mühendislik teknik olarak tamamen engellenemez) |
+| E | Gizli oturum (Kural 1) | Her zaman üstte, kapatılamaz bant (`SessionBannerWindow.xaml.cs`), saniyede bir yeniden gösterilir; bildirim alanı balonu | Düşük–Orta: bant her monitörde (W-4 kapatıldı, 242cc8c); kontrol izni olan viewer başka bir "en üstte" pencereyle üstünü örtebilir |
 | E | Kontrol izni varsayılan açık (Kural 11) | Onayda "Kontrol edebilir" varsayılan kapalı (W-3 kapatıldı, 242cc8c) | Düşük |
 | S | Cihaz anahtarının çalınması (A6) | CNG, dışa aktarılamaz (`CngDeviceIdentity.cs:65`), kullanıcı kapsamı (DPAPI) | Orta: aynı kullanıcıyla çalışan zararlı anahtarı **kullanabilir** (çalamaz) |
 | T | `known_hosts.json` / `settings.json` (pin) değiştirme (A6) | `%AppData%` kullanıcı ACL'si | Orta (yerel yönetici/aynı kullanıcı zararlısı her şeyi değiştirebilir — kapsam dışı) |
@@ -316,6 +316,8 @@ Ayarlar `%ProgramData%\<Ürün>\Service\service.json` (SYSTEM + Administrators),
 - Kalıntı risk: host'ta tuş kaydedici varsa yazılan şifreyi görür (elle yazmayla aynı). .NET dizeleri bellekte GC'ye kadar kalabilir.
 
 ## 5. Açık bulgular (S1-4)
+
+> Not: W-* bulgularındaki dosya adları (`ViewerForm.cs`, `ConsentForm.cs`, `SessionBanner.cs`, `TESTING.md`) kaldırılan ilk WinForms arayüzüne aittir. Düzeltmeler yeni arayüze (`FoxiDesk.Desktop`) taşındı; güncel kanıt için `security-checklist.md`. Elle test listesi artık `docs/ELLE-TEST.md`.
 
 | ID | Önem | Bulgu | Durum |
 |---|---|---|---|

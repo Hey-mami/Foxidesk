@@ -122,7 +122,7 @@ foxidesk/
 ├── relay/                      ← Go relay
 ├── server/                     ← Go kontrol düzlemi (Faz 6)
 ├── app/
-│   ├── FoxiDesk.App/           ← arayüz
+│   ├── FoxiDesk.Desktop/       ← arayüz (WPF)
 │   ├── FoxiDesk.Core/          ← protokol, kimlik, güvenli kanal, ağ
 │   ├── FoxiDesk.Capture/       ← ekran yakalama ve kodlama
 │   ├── FoxiDesk.Service/       ← Windows servisi (Faz 5)

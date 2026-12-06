@@ -26,6 +26,7 @@ Son güncelleme: 2026-12-06 (2. oturum). Bu dosya, işi başka bir oturumun kald
 |---|---|
 | `faz/3-urun` | Entegrasyon dalı. Sprint 5 + S6-0 + S6-1..S6-4 + **Sprint 7 hız (P1–P7)** + **ikinci hata avı (13 bulgu)** birleşti. Exe: Actions → son yeşil koşu → `FoxiDesk-Desktop-win-x64` |
 | `faz/ci-s7-perf`, `faz/ci-s7-host`, `faz/ci-s7-viewer`, `faz/ci-hunt2`, `faz/ci-s6-msi`, `faz/ci-s6-ad` | faz/3-urun'a birleştirildi (artık kullanılmıyor) |
+| `faz/ci-eski-arayuz` | Eski WinForms arayüzü (`FoxiDesk.App`) kaldırıldı; tek arayüz `FoxiDesk.Desktop`. CI yeşilse faz/3-urun'a birleşir |
 | `faz/ci-s3-6`, `faz/ci-s3-8` | Sunucu tarafı, durduruldu (WIP). Ürün sahibi: şimdilik sunucu kurulmayacak, öncelik istemci exe'si |
 
 ## Sıradaki
@@ -37,7 +38,9 @@ Son güncelleme: 2026-12-06 (2. oturum). Bu dosya, işi başka bir oturumun kald
    DomainAuthWindowsTests.Event_log_writes_metadata (EventLog Access denied), LanTests.Discovery_announce_is_seen_and_expires,
    SchannelInnerTlsTests.Cng_host… ve EndToEndTests.Select_monitor… (tanılama eklendi, neden henüz görülmedi).
    Windows CI artık test projelerini sırayla koşturuyor (-m:1).
-5. Ürün kararı bekleyen: S7 P5 kuyruk yaşı payı (50 ms) gerçek ağ titreşiminde pencereyi 2'de tutabilir — gerçek ağda ölç.
+5. Duman testine eklenecekler (ürün sahibine önerildi, onay bekliyor): klavye/fare gerçekten gidiyor mu (Not Defteri),
+   Reddet yolu, dosya gönderme; sonra 10 dk uzun oturum ve MSI/servis sürümüyle duman.
+6. Ürün kararı bekleyen: S7 P5 kuyruk yaşı payı (50 ms) gerçek ağ titreşiminde pencereyi 2'de tutabilir — gerçek ağda ölç.
 
 ## Birleştirme notu (S6-msi + S6-ad)
 - İlke değer adları tek yerde: `PolicyNames` (Core/Policy/HostPolicy.cs). Genel ilkeler `RegistryPolicySource` + `HostPolicy`;

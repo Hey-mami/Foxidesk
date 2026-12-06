@@ -8,7 +8,7 @@ FoxiDesk tek kişilik bir proje ama işi rollere bölerek yürütüyoruz. Her ro
 | **Proje yöneticisi + baş mimar** | Ana Claude oturumu | `BACKLOG.md`'yi tutar, görev dağıtır, her teslimi inceler (`/code-review`, testler, CI), birleştirir, sana rapor verir | Her yer (yalnızca birleştirme ve küçük düzeltmeler) |
 | **Relay geliştirici** | Alt ajan | Go relay, performans, operasyon | `relay/` |
 | **Core geliştirici** | Alt ajan | Protokol, iç TLS, oturum mantığı | `app/FoxiDesk.Core/`, `app/FoxiDesk.Tests/` |
-| **Windows geliştirici** | Alt ajan | Yakalama, girdi, pano, CNG, WinForms arayüzü | `app/FoxiDesk.Windows/`, `app/FoxiDesk.App/` |
+| **Windows geliştirici** | Alt ajan | Yakalama, girdi, pano, CNG, WPF arayüzü | `app/FoxiDesk.Windows/`, `app/FoxiDesk.Desktop/` |
 | **QA / test mühendisi** | Alt ajan | Otomatik testler (özellikle gerçek Windows'ta çalışan CI testleri), test planları, hata raporları | `app/*Tests*/`, `docs/test-*.md` |
 | **Güvenlik mühendisi** | Alt ajan | Tehdit modeli, güvenlik incelemesi, `security-checklist.md`, bulguların düzeltilmesi | `docs/`, bulguya göre ilgili kod |
 | **DevOps** | Alt ajan | CI/CD, sürüm derlemeleri (indirilebilir exe), bağımlılık taraması | `.github/`, `Directory.Build.*`, `*.csproj` paketleme ayarları |

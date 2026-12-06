@@ -428,20 +428,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: FoxiDesk.App tek dosya (win-x64, self-contained)
-        run: >-
-          dotnet publish app/FoxiDesk.App -c Release -r win-x64 --self-contained
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true
-          -p:RestoreLockedMode=true
-          -o out/app
-      - name: App SHA256SUMS
-        working-directory: out/app
-        run: |
-          sha256sum -- *.exe *.pdb > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
       - name: FoxiDesk.Desktop (WPF) tek dosya (win-x64, self-contained)
         run: >-
           dotnet publish app/FoxiDesk.Desktop -c Release -r win-x64 --self-contained
@@ -498,12 +484,6 @@ jobs:
           sha256sum -- foxidesk-server-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: FoxiDesk-win-x64
-          path: out/app/
-          if-no-files-found: error
-          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FoxiDesk-Desktop-win-x64

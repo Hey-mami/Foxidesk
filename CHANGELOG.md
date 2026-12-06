@@ -1,6 +1,12 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Kaldırıldı
+- Eski WinForms arayüzü (`app/FoxiDesk.App`) ve CI'daki `FoxiDesk-win-x64` artifact'i. ADR-007'deki geçiş tamamlandı:
+  tek arayüz `FoxiDesk.Desktop` (artifact `FoxiDesk-Desktop-win-x64`). Eski exe sohbet, çizim, grup ilkesi, etki alanı
+  kimliği ve S7 hız işlerini içermiyordu; en önemlisi yönetici ilkelerini (ör. gelen bağlantı yasağı) okumuyordu.
+  Elle test listesi `docs/ELLE-TEST.md`'ye taşındı; güvenlik kontrol listesi ve tehdit modeli yeni dosya adlarıyla güncellendi.
+
 ### Eklendi (duman testi)
 - CI `duman (iki kopya)` işi: gerçek `FoxiDesk.exe` iki ayrı Windows kullanıcısıyla (iki cihaz) yerel ağ modunda açılır;
   viewer host'un ID'sine bağlanır, host'taki onay penceresinde "Kabul et"e UI Automation ile basılır (ürüne arka kapı yok),

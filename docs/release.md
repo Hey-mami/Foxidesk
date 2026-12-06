@@ -32,11 +32,11 @@ Manifest biçimi:
 ```json
 {"schema":1,"product":"FoxiDesk","channel":"stable","version":"0.2.0","minVersion":"0.1.0",
  "released":"2027-01-15T10:00:00Z","notes":"Yenilikler…",
- "files":[{"name":"FoxiDesk.App.exe","url":"https://…/FoxiDesk.App.exe","size":12345678,"sha256":"<64 küçük harf hex>"}]}
+ "files":[{"name":"FoxiDesk.exe","url":"https://…/FoxiDesk.exe","size":12345678,"sha256":"<64 küçük harf hex>"}]}
 ```
 
 `product`, `brand/brand.json`'daki ürün adıyla birebir aynı olmalıdır.
-Sürüm, `app/FoxiDesk.App/FoxiDesk.App.csproj` içindeki `<Version>` değeridir (SemVer 2.0).
+Sürüm, `app/FoxiDesk.Desktop/FoxiDesk.Desktop.csproj` içindeki `<Version>` değeridir (SemVer 2.0).
 
 ---
 
@@ -75,12 +75,12 @@ kapalı bir Linux), iki adet şifreli USB bellek, `foxidesk-sign` aracı.
 
 ## 3. Sürüm yayınlama
 
-1. CI'ın ürettiği `FoxiDesk-win-x64` artifact'ini indirin; `SHA256SUMS.txt` ile doğrulayın.
+1. CI'ın ürettiği `FoxiDesk-Desktop-win-x64` artifact'ini indirin; `SHA256SUMS.txt` ile doğrulayın.
    (Authenticode imzası Faz 8 §8.4 — donanım token'ı ile — ayrıca atılır.)
 2. Dosyanın boyut ve özetini alın:
    ```bash
-   ./foxidesk-sign hash FoxiDesk.App.exe
-   # "name": "FoxiDesk.App.exe", "size": 12345678, "sha256": "…"
+   ./foxidesk-sign hash FoxiDesk.exe
+   # "name": "FoxiDesk.exe", "size": 12345678, "sha256": "…"
    ```
 3. `manifest.json`'ı yazın (yukarıdaki biçim). `version` > yayındaki sürüm olmalı.
    Kullanıcıları zorunlu güncellemeye itmek için `minVersion`'ı yükseltin (ör. güvenlik düzeltmesi).

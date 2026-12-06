@@ -15,7 +15,7 @@
 
 ## Durum
 - Relay (Go), Core, Windows katmanı ve WinForms arayüzü tamam; tüm CI işleri (Linux + Windows) yeşil.
-- Her push'ta indirilebilir `FoxiDesk-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
+- Her push'ta indirilebilir `FoxiDesk-Desktop-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
 - Güvenlik: `docs/threat-model.md`, `docs/security-checklist.md` (tek açık ❌: B-1, ürün sahibi kararıyla v0.1'de kabul).
 
 ## S6-0 bağımsız inceleme düzeltmeleri (`faz/3-urun`'da)
@@ -44,7 +44,7 @@
   penceresinin odak çalmaması, görev çubuğu yanıp sönmesi.
 
 ## Yeni WPF arayüzü (S3-11, dal `faz/ci-s3-11`)
-- Ürün sahibinin ilk denemesi için birincil exe: Artifacts → **FoxiDesk-Desktop-win-x64** → `FoxiDesk.exe` (adımlar `docs/HIZLI-TEST.md`; WinForms `FoxiDesk-win-x64` yedek).
+- Ürün sahibinin ilk denemesi için birincil exe: Artifacts → **FoxiDesk-Desktop-win-x64** → `FoxiDesk.exe` (adımlar `docs/HIZLI-TEST.md`; eski WinForms arayüzü kaldırıldı).
 - Görsel öz denetim: `FoxiDesk.exe --layout-report <klasör>`; CI günlüğünde "Düzen raporu ve PNG özeti". Son koşuda kırpma/taşma/karşıtlık bulgusu yok
   (yalnızca bilgi: sheet arkasındaki pasif içerik karşıtlığı, birkaç belirteç dışı boyut).
 - Gerçek makinede bakılacaklar: Mica (CI'da çizilemez), bant alt köşeleri (pencere bölgesi), ikinci kopyanın öne gelmesi, çıkışta tepsi simgesinin kalkması.
@@ -87,7 +87,7 @@
   açıkken çalışır (oturum açma ekranında yok).
 
 ## Sıradaki adımlar
-1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `app/FoxiDesk.App/TESTING.md` adımları iki VM'de.
+1. **Kullanıcı (S2-1):** `docs/KURULUM.md` ile kurulum, ardından `docs/ELLE-TEST.md` adımları iki VM'de.
 2. Bulunan hatalar → Windows geliştirici (S2-2).
 3. `main`'e birleştirme + `v0.1.0` etiketi (S2-3).
 

@@ -29,5 +29,6 @@ dotnet test app/FoxiDesk.Tests
 ## Kod düzeni
 - `app/FoxiDesk.Core` (net10.0): platformdan bağımsız — protokol, kimlik, iç TLS, oturumlar. Linux'ta test edilir.
 - `app/FoxiDesk.Windows` (net10.0-windows): DXGI/GDI yakalama, SendInput, pano, CNG kimlik, JPEG.
-- `app/FoxiDesk.App` (net10.0-windows): WinForms arayüzü.
+- `app/FoxiDesk.Desktop` (net10.0-windows): WPF arayüzü (tek arayüz; eski WinForms `FoxiDesk.App` kaldırıldı).
+- `app/FoxiDesk.Service` (net10.0-windows): katılımsız erişim servisi.
 - Nullable açık, uyarılar hata sayılır.

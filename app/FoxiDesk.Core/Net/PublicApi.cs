@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// SÖZLEŞME (genel API). FoxiDesk.App bu tiplere göre yazılır.
+// SÖZLEŞME (genel API). Arayüz (FoxiDesk.Desktop) bu tiplere göre yazılır.
 // Gövdeler "Core" ajanı tarafından doldurulacak; imzalar değiştirilmeden önce
 // App tarafı da güncellenmeli. Bkz. docs/core-api.md
 // ─────────────────────────────────────────────────────────────────────────────

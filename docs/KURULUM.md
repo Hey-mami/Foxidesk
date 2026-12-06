@@ -7,7 +7,7 @@ Kısaca düzen şöyle:
 
 ```
 Senin bilgisayarın (host PC)          VM-A (bağlanan)        VM-B (bağlanılan)
-  foxidesk-relay  :8443   <───────────  FoxiDesk.App.exe       FoxiDesk.App.exe
+  foxidesk-relay  :8443   <───────────  FoxiDesk.exe       FoxiDesk.exe
 ```
 
 - **Relay sunucusu** senin bilgisayarında çalışır. İki uygulamayı buluşturur. İçeriği göremez (uçtan uca şifreli).
@@ -95,7 +95,7 @@ Bu adımları **host PC'de** yap.
 3. Soldan **ci** iş akışını seç.
 4. Listede, test edilecek dalın (ör. `faz/2-uygulama`) **en son yeşil (✓)** çalışmasına tıkla.
 5. Sayfanın en altında **Artifacts** bölümü var. İkisini de indir:
-   - `FoxiDesk-win-x64` → içinde `FoxiDesk.App.exe` ve `SHA256SUMS.txt`
+   - `FoxiDesk-Desktop-win-x64` → içinde `FoxiDesk.exe` ve `SHA256SUMS.txt`
    - `foxidesk-relay` → içinde `foxidesk-relay-windows-amd64.exe`, Linux sürümü ve `SHA256SUMS.txt`
 6. İki `.zip` dosyası **İndirilenler** klasörüne iner.
 
@@ -112,7 +112,7 @@ Expand-Archive "$env:USERPROFILE\Downloads\foxidesk-relay.zip" -DestinationPath 
 ```
 
 ```powershell
-Expand-Archive "$env:USERPROFILE\Downloads\FoxiDesk-win-x64.zip" -DestinationPath C:\FoxiDeskTest\app -Force
+Expand-Archive "$env:USERPROFILE\Downloads\FoxiDesk-Desktop-win-x64.zip" -DestinationPath C:\FoxiDeskTest\app -Force
 ```
 
 ### 2.2 SHA-256 özetini doğrula
@@ -146,7 +146,7 @@ Her satırda **TAMAM** görmelisin. **HATA!** görürsen dosyayı kullanma, yeni
 Tek bir dosyaya elle bakmak istersen:
 
 ```powershell
-Get-FileHash .\FoxiDesk.App.exe -Algorithm SHA256
+Get-FileHash .\FoxiDesk.exe -Algorithm SHA256
 ```
 
 Çıkan değeri `SHA256SUMS.txt` içindeki satırla karşılaştır (büyük/küçük harf önemli değil).
@@ -256,7 +256,7 @@ Bu adımları **hem VM-A'da hem VM-B'de** yap.
 
 ### 4.1 Dosyaları VM'e taşı
 
-`FoxiDesk.App.exe` ve `pin.txt` dosyalarını VM'in içinde `C:\FoxiDeskTest` klasörüne koy. Yollar:
+`FoxiDesk.exe` ve `pin.txt` dosyalarını VM'in içinde `C:\FoxiDeskTest` klasörüne koy. Yollar:
 
 - **Hyper-V:** VM'e **Gelişmiş oturum** ile bağlan (VM penceresi → Görünüm → Gelişmiş Oturum).
   Dosyaları host'ta kopyala (Ctrl+C), VM'de yapıştır (Ctrl+V).
@@ -270,7 +270,7 @@ Bu adımları **hem VM-A'da hem VM-B'de** yap.
 
 ### 4.2 İlk çalıştırma ve SmartScreen uyarısı
 
-`FoxiDesk.App.exe` dosyasına çift tıkla. Windows şu uyarıyı gösterebilir:
+`FoxiDesk.exe` dosyasına çift tıkla. Windows şu uyarıyı gösterebilir:
 
 **"Windows kişisel bilgisayarınızı korudu"**
 
@@ -308,7 +308,7 @@ cd C:\FoxiDeskTest
 ```
 
 ```powershell
-.\FoxiDesk.App.exe --relay 192.168.1.10:8443 --pin (Get-Content .\pin.txt)
+.\FoxiDesk.exe --relay 192.168.1.10:8443 --pin (Get-Content .\pin.txt)
 ```
 
 Görünen adı da vermek için sona `--name VM-A` ekle.
@@ -335,7 +335,7 @@ Görünen adı da vermek için sona `--name VM-A` ekle.
 
 İlk bağlantıda VM-A, VM-B'nin cihaz anahtarını hatırlar. Sonraki bağlantılarda anahtar değişirse uyarır.
 
-Tüm test listesi: [`app/FoxiDesk.App/TESTING.md`](../app/FoxiDesk.App/TESTING.md).
+Tüm test listesi: [`docs/ELLE-TEST.md`](ELLE-TEST.md).
 Not: `TESTING.md` 0. bölümdeki derleme adımı yerine bu belgedeki indirilen exe'yi kullanabilirsin.
 
 ---

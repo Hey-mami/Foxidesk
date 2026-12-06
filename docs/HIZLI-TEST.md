@@ -9,7 +9,6 @@ Aşağıda bilgisayarlara **A** (destek veren, bağlanan) ve **B** (destek alan,
 3. İçindeki **`FoxiDesk.exe`** dosyasını iki bilgisayara da kopyala (USB bellek, paylaşılan klasör…).
    - İsterseniz aynı klasördeki `SHA256SUMS.txt` ile dosyayı doğrulayabilirsiniz: PowerShell'de `Get-FileHash .\FoxiDesk.exe` → çıkan değer dosyadakiyle aynı olmalı.
 
-> **Yedek:** Yeni arayüzde bir sorun çıkarsa eski arayüz hâlâ var: Artifacts → **FoxiDesk-win-x64** → `FoxiDesk.App.exe`.
 > İkisi aynı anda çalışmaz (aynı ayarları ve portları kullanır); önce birini kapatın.
 
 ## 2. İki bilgisayarda da çalıştır
@@ -81,7 +80,7 @@ A'da bağlıyken araç çubuğundaki **çanta simgesi (Oturum araçları)**:
 
 | Sorun | Çözüm |
 |---|---|
-| "FoxiDesk zaten çalışıyor" / pencere öne gelmiyor | Program zaten açık; görev çubuğundaki simgesine tıklayın. Eski arayüz (`FoxiDesk.App.exe`) açıksa kapatın. |
+| "FoxiDesk zaten çalışıyor" / pencere öne gelmiyor | Program zaten açık; görev çubuğundaki simgesine tıklayın. |
 | Liste boş kalıyor | Diğer bilgisayarda program açık mı? İkisi aynı Wi-Fi'da mı? **Misafir ağı** cihazları birbirinden ayırır — ana ağa bağlanın. |
 | B'de "Bu ağ 'Ortak' olarak işaretli…" uyarısı | Windows bu ağı **Ortak** sayıyor; diğer bilgisayar B'yi listede bulamayabilir. Ev/iş ağıysa uyarıdaki **Ağ ayarlarını aç** → ağın **Özellikler**'i → **Özel ağ**. FoxiDesk'e dönünce uyarı kendiliğinden kalkar. Misafir/kafe ağında Ortak kalsın; IP adresiyle bağlanın. |
 | Hâlâ boş | Windows ağı **Ortak (Public)** sayıyor olabilir: Ayarlar → Ağ ve İnternet → Wi-Fi → ağın adı → **Özel ağ**. Güvenlik duvarında izin verilmediyse: Windows Güvenliği → Güvenlik duvarı → "Uygulamaya izin ver" → FoxiDesk için **Özel** ✓. |

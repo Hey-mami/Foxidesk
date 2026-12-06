@@ -28,13 +28,13 @@ public sealed class UpdateTests : IDisposable
     // ───────────── yardımcılar ─────────────
 
     private static string Manifest(string version = "0.2.0", string? minVersion = "0.1.0", string channel = "stable",
-        string? product = null, string url = "https://dl.example.test/FoxiDesk.App.exe", long size = 3,
+        string? product = null, string url = "https://dl.example.test/FoxiDesk.exe", long size = 3,
         string sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     {
         var min = minVersion is null ? "" : $"\"minVersion\":\"{minVersion}\",";
         return $"{{\"schema\":1,\"product\":{JsonSerializer.Serialize(product ?? Brand.ProductName)},\"channel\":\"{channel}\"," +
                $"\"version\":\"{version}\",{min}\"released\":\"2026-12-01T10:00:00Z\",\"notes\":\"Yenilikler\\nsatır 2\"," +
-               $"\"files\":[{{\"name\":\"FoxiDesk.App.exe\",\"url\":\"{url}\",\"size\":{size},\"sha256\":\"{sha}\"}}]}}";
+               $"\"files\":[{{\"name\":\"FoxiDesk.exe\",\"url\":\"{url}\",\"size\":{size},\"sha256\":\"{sha}\"}}]}}";
     }
 
     private static string KeyIdOf(ECDsa k) => UpdateChecker.KeyId(k.ExportSubjectPublicKeyInfo());
@@ -82,7 +82,7 @@ public sealed class UpdateTests : IDisposable
         Assert.Equal("0.2.0", r.Manifest.Version.ToString());
         Assert.Equal("Yenilikler\nsatır 2", r.Manifest.Notes);
         var f = Assert.Single(r.Manifest.Files);
-        Assert.Equal("FoxiDesk.App.exe", f.Name);
+        Assert.Equal("FoxiDesk.exe", f.Name);
         Assert.Equal(3, f.Size);
         Assert.Equal("0.2.0", _state.GetHighestSeen("stable"));
     }
@@ -175,7 +175,7 @@ public sealed class UpdateTests : IDisposable
         Assert.Equal(UpdateErrorCodes.Insecure, e.Code);
 
         // Manifest içindeki dosya adresi de https olmalı (imza geçerli olsa bile).
-        Publish(Manifest(url: "http://dl.example.test/FoxiDesk.App.exe"));
+        Publish(Manifest(url: "http://dl.example.test/FoxiDesk.exe"));
         Assert.Equal(UpdateErrorCodes.BadManifest, await Rejected(Checker()));
 
         // https → http yönlendirmesi.
@@ -208,7 +208,7 @@ public sealed class UpdateTests : IDisposable
             Manifest(minVersion: "0.3.0"), // minVersion > version
             Manifest(sha: "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"),
             Manifest(size: 0),
-            Manifest().Replace("FoxiDesk.App.exe\"", "..\\\\evil.exe\"", StringComparison.Ordinal),
+            Manifest().Replace("FoxiDesk.exe\"", "..\\\\evil.exe\"", StringComparison.Ordinal),
             Manifest().Replace("\"schema\":1", "\"schema\":2", StringComparison.Ordinal),
             Manifest().Replace("\"files\":[", "\"files\":[null,", StringComparison.Ordinal),
             "[]",
@@ -355,14 +355,14 @@ public sealed class UpdateTests : IDisposable
     // ───────────── indirme ─────────────
 
     private static UpdateFile FileFor(byte[] content, long? size = null, string? sha = null) =>
-        new("FoxiDesk.App.exe", new Uri("https://dl.example.test/FoxiDesk.App.exe"), size ?? content.Length,
+        new("FoxiDesk.exe", new Uri("https://dl.example.test/FoxiDesk.exe"), size ?? content.Length,
             sha ?? Convert.ToHexStringLower(SHA256.HashData(content)));
 
     [Fact]
     public async Task Download_verifies_hash_and_size()
     {
         var content = RandomNumberGenerator.GetBytes(200_000);
-        _http.Set("https://dl.example.test/FoxiDesk.App.exe", content);
+        _http.Set("https://dl.example.test/FoxiDesk.exe", content);
         var dest = Path.Combine(_dir, "ok.exe");
         await Checker().DownloadAsync(FileFor(content), dest, CancellationToken.None);
         Assert.Equal(content, File.ReadAllBytes(dest));
@@ -373,7 +373,7 @@ public sealed class UpdateTests : IDisposable
     public async Task Download_hash_mismatch_deletes_file()
     {
         var content = RandomNumberGenerator.GetBytes(10_000);
-        _http.Set("https://dl.example.test/FoxiDesk.App.exe", content);
+        _http.Set("https://dl.example.test/FoxiDesk.exe", content);
         var dest = Path.Combine(_dir, "bad.exe");
         var e = await Assert.ThrowsAsync<UpdateException>(() =>
             Checker().DownloadAsync(FileFor(content, sha: new string('0', 64)), dest, CancellationToken.None));
@@ -386,7 +386,7 @@ public sealed class UpdateTests : IDisposable
     public async Task Download_is_capped_at_manifest_size()
     {
         var content = RandomNumberGenerator.GetBytes(300_000);
-        _http.Set("https://dl.example.test/FoxiDesk.App.exe", content);
+        _http.Set("https://dl.example.test/FoxiDesk.exe", content);
         var dest = Path.Combine(_dir, "big.exe");
 
         foreach (var chunked in new[] { false, true })

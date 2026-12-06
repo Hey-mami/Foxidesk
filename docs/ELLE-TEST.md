@@ -1,5 +1,7 @@
 # Elle test adımları (Windows, iki VM)
 
+> Not: Bu liste ilk (WinForms) arayüz için yazıldı; o arayüz kaldırıldı. Davranışlar yeni arayüze birebir taşındı (ADR-007), ancak düğme/menü adları biraz farklı olabilir. Yeni başlayan için önce `docs/HIZLI-TEST.md`.
+
 Bu testler **iki Windows VM** ile yapılır:
 - **VM-A** = bağlanan taraf (viewer)
 - **VM-B** = bağlanılan taraf (host)
@@ -30,11 +32,11 @@ Ayrıntılı, yeni başlayan dostu adımlar: `docs/HIZLI-TEST.md`. Kısa liste (
 1. Her iki VM'de uygulamayı derle ve çalıştır (PowerShell, repo klasöründe):
    ```powershell
    dotnet build FoxiDesk.sln -c Release
-   .\app\FoxiDesk.App\bin\Release\net10.0-windows\FoxiDesk.App.exe
+   .\app\FoxiDesk.Desktop\bin\Release\net10.0-windows\FoxiDesk.exe
    ```
 2. Hızlı test için ayarları komut satırından da verebilirsin (dosyaya kaydedilmez):
    ```powershell
-   .\FoxiDesk.App.exe --relay 192.168.1.10:8443 --pin <64 karakterlik pin>
+   .\FoxiDesk.exe --relay 192.168.1.10:8443 --pin <64 karakterlik pin>
    ```
 3. VM-A'da ekran düzeni **TR-Q**, VM-B'de önce **TR-Q**, sonra **EN-US** olacak (Ayarlar → Saat ve dil → Dil → Klavye).
 
