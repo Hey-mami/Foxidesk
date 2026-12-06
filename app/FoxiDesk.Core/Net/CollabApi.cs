@@ -179,7 +179,20 @@ public static class AnnotationLimits
     /// <summary>Renk dizini 0..7 (kırmızı, turuncu, sarı, yeşil, mavi, mor, beyaz, siyah).</summary>
     public const byte MaxColor = 7;
     public const byte MinWidth = 1;
-    public const byte MaxWidth = 32;
+    /// <summary>
+    /// Gönderilebilen en kalın çizgi (uzak piksel). S6-0: 32'den 12'ye indi — kalın çizgilerle ekranı örtmek zorlaşsın.
+    /// </summary>
+    public const byte MaxWidth = 12;
+    /// <summary>
+    /// Alınırken kabul edilen en büyük kalınlık (eski sürümler 32'ye kadar gönderebilir). <see cref="MaxWidth"/>'ten
+    /// kalın değerler hata sayılmaz, <see cref="MaxWidth"/>'e kırpılır; bunun üstü protokol ihlalidir.
+    /// </summary>
+    public const byte MaxWireWidth = 32;
+    /// <summary>
+    /// Kaplamadaki tüm çizimlerin TEK grup saydamlığı (S6-0, PLAN §5 kural 1: gizlilik perdesi yok). Çizgiler tek katmanda
+    /// birleştirilip bu saydamlıkla basılır: üst üste binen yüzlerce çizgi de ekranı bundan fazla örtemez (lazer dahil).
+    /// </summary>
+    public const double MaxOverlayOpacity = 0.5;
     public const int MaxPointsPerMessage = 128;
     /// <summary>Bir çizgide en fazla nokta (fazlası yok sayılır).</summary>
     public const int MaxPointsPerStroke = 4096;
@@ -264,7 +277,8 @@ public sealed class AnnotationBoard
                     return false;
                 foreach (var open in _strokes)
                     open.Ended = true; // tek etkin çizgi
-                var s = new AnnotationStroke(c.StrokeId, c.Tool, c.Color, c.Width, nowMs);
+                byte width = Math.Clamp(c.Width, AnnotationLimits.MinWidth, AnnotationLimits.MaxWidth); // S6-0: savunma
+                var s = new AnnotationStroke(c.StrokeId, c.Tool, c.Color, width, nowMs);
                 s.PointList.Add(c.Points[0]);
                 _strokes.Add(s);
                 if (_strokes.Count > AnnotationLimits.MaxStrokes)

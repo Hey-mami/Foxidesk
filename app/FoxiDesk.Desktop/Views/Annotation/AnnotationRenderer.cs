@@ -8,11 +8,16 @@ namespace FoxiDesk.Desktop.Views.Annotation;
 /// S5-1: çizimleri çizer (viewer'daki anlık önizleme ve host'taki kaplama aynı kodu kullanır). Koordinatlar normalize
 /// (0..65535) gelir ve verilen alana ölçeklenir. Yalnızca yarı saydam ÇİZGİ çizilir — dolgu yoktur: kaplama hiçbir zaman
 /// ekranı örten bir "gizlilik perdesi" olarak kullanılamaz (PLAN §5).
+/// <para>S6-0: tüm çizgiler TEK katmanda (grup) opak çizilir ve katman bir kez <see cref="GroupOpacity"/> ile basılır.
+/// Böylece üst üste binen yüzlerce çizgi (lazer dahil) hiçbir noktada altındaki ekranı bu orandan fazla örtemez.</para>
 /// </summary>
 internal static class AnnotationRenderer
 {
-    /// <summary>Çizgi saydamlığı (altındaki ekran her zaman görünür kalsın).</summary>
-    public const double StrokeAlpha = 0.85;
+    /// <summary>Katman içindeki çizgi saydamlığı (katmanın kendisi <see cref="GroupOpacity"/> ile basılır).</summary>
+    public const double StrokeAlpha = 1.0;
+
+    /// <summary>Tüm çizim katmanının tek saydamlığı (≤ 0,5): altındaki ekran her zaman en az yarı görünür kalır.</summary>
+    public const double GroupOpacity = AnnotationLimits.MaxOverlayOpacity;
 
     /// <summary>Renk paleti (renk numarası 0..7, protokolde <c>color</c>).</summary>
     public static readonly Color[] Palette =
@@ -41,13 +46,21 @@ internal static class AnnotationRenderer
     public static void Draw(DrawingContext dc, IReadOnlyList<AnnotationStroke> strokes, Size size, double pixelScale, long nowMs)
     {
         if (size.Width <= 0 || size.Height <= 0) return;
+        BeginLayer(dc);
         foreach (var s in strokes)
         {
             var opacity = AnnotationBoard.Opacity(s, nowMs);
             if (opacity <= 0 || s.Points.Count == 0) continue;
             DrawStroke(dc, s.Tool, s.Color, s.Width, s.Points, size, pixelScale, opacity);
         }
+        dc.Pop();
     }
+
+    /// <summary>
+    /// Grup katmanını açar: bundan sonra çizilen her şey tek yüzeyde birleşir ve <see cref="GroupOpacity"/> ile BİR KEZ
+    /// basılır (WPF grup saydamlığı; çizgiler birbirinin üstünde yığılıp koyulaşmaz). <c>dc.Pop()</c> ile kapatılmalı.
+    /// </summary>
+    public static void BeginLayer(DrawingContext dc) => dc.PushOpacity(GroupOpacity);
 
     private static Pen MakePen(Color c, double thickness, double opacity)
     {
@@ -63,12 +76,13 @@ internal static class AnnotationRenderer
         return pen;
     }
 
-    /// <summary>Tek çizgi (viewer'ın yerel önizlemesi de kullanır).</summary>
+    /// <summary>Tek çizgi; <see cref="BeginLayer"/> içinde çağrılmalı (viewer'ın yerel önizlemesi de kullanır).</summary>
     public static void DrawStroke(DrawingContext dc, AnnotationTool tool, byte colorIndex, byte width, IReadOnlyList<AnnotationPoint> pts,
                                   Size size, double pixelScale, double opacity)
     {
         if (pts.Count == 0 || opacity <= 0) return;
         var color = ColorOf(colorIndex);
+        width = Math.Clamp(width, AnnotationLimits.MinWidth, AnnotationLimits.MaxWidth); // S6-0: savunma
         var thickness = Math.Max(1, width * Math.Max(0.25, pixelScale));
         switch (tool)
         {

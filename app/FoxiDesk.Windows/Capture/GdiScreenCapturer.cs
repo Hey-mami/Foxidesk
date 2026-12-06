@@ -19,6 +19,13 @@ namespace FoxiDesk.Windows.Capture;
 /// </summary>
 public sealed class GdiScreenCapturer : IScreenCapturer
 {
+    /// <summary>
+    /// S6-0: CAPTUREBLT — katmanlı (layered) pencereler de kopyalanır. Çizim kaplaması ve oturum bandı katmanlı/üstte
+    /// pencerelerdir; bu bayrak olmadan viewer gerçek ekranı görürken host bir "perde" görebilirdi. Host ne görüyorsa
+    /// viewer da onu görür (PLAN §5 kural 1).
+    /// </summary>
+    internal const CopyPixelOperation CopyOperation = CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt;
+
     private static readonly TimeSpan MinInterval = TimeSpan.FromMilliseconds(100);
     private const int MaxCursorSide = 256;
     private static readonly TimeSpan EnumerateInterval = TimeSpan.FromSeconds(2);
@@ -117,7 +124,7 @@ public sealed class GdiScreenCapturer : IScreenCapturer
             try
             {
                 using var g = Graphics.FromImage(_bitmap);
-                g.CopyFromScreen(mon.X, mon.Y, 0, 0, new Size(mon.Width, mon.Height), CopyPixelOperation.SourceCopy);
+                g.CopyFromScreen(mon.X, mon.Y, 0, 0, new Size(mon.Width, mon.Height), CopyOperation);
             }
             catch (Exception e) when (e is Win32Exception or ExternalException)
             {

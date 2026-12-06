@@ -136,7 +136,7 @@ Tüm çok baytlı sayılar **big-endian**. JSON yükleri UTF-8.
 | 0x50 | SAS_REQ | V→H | boş — Ctrl+Alt+Del (S4-2). Yalnızca host HELLO'da `caps.sas=true` dediyse ve `perms.control=true` ise; aksi hâlde host **yok sayar**. Host saniyede en fazla bir SAS işler |
 | 0x51 | UNATTENDED_AUTH | V→H | JSON `{"password":"..."}` (1–256 karakter) — katılımsız erişim (S4-2). Yalnızca viewer HELLO'da `caps.unattended=true` dediyse, HELLO'dan sonra **bir kez**; aksi protokol ihlali |
 | 0x60 | CHAT | ↔ | ikili: `u8 n, n bayt gönderen adı (UTF-8, 0..192; 0 = ad yok), metin (UTF-8, 1..12000 bayt, ≤ 4000 karakter)` — oturum içi sohbet (S5-1, §4.4) |
-| 0x61 | ANNOTATE_STATE | H→V | JSON `{"enabled":true}` — host ekranda çizime izin veriyor mu (S5-1, §4.4) |
+| 0x61 | ANNOTATE_STATE | H→V | JSON `{"enabled":true}` — bu oturum şu an çizebilir mi (host izni + kontrol izni; S5-1/S6-0, §4.4) |
 | 0x62 | ANNOTATE | V→H | ikili çizim komutu (S5-1, §4.4) |
 | 0x63–0x6F | — | — | S5-1 için ayrılmış (kullanılmıyor) |
 
@@ -244,6 +244,7 @@ V: FILE_DONE(id) →
 - **Hız sınırı:** her iki yönde, gönderen ve alıcıda kova: 10 mesaj birikir, saniyede 2 dolar. Alıcıda sınırı aşan mesajlar atılır (bağlantı kapatılmaz).
 
 **ANNOTATE_STATE (0x61, H→V):** host `caps.annotate=true` ve viewer `caps.annotate=true` ise, CONSENT'ten hemen sonra ve host kullanıcısının "çizime izin ver" seçimi değiştikçe (yalnızca değişince) gönderilir. `enabled` zorunlu; eksik → ihlal. Viewer'dan gelirse ihlal. `enabled=false` iken viewer ANNOTATE göndermez; host gelenleri yok sayar.
+- **İzin (S6-0):** çizim oturumun **kontrol** iznini (`perms.control=true`) gerektirir. `enabled = host destekliyor ∧ "çizime izin ver" ∧ perms.control`. Yalnızca izleme oturumuna her zaman `enabled=false` gider (host kullanıcısı izni açsa da) ve gelen ANNOTATE (biçim yine doğrulanır, kimlik sayacı ilerler) yok sayılır. Viewer kontrol izni yoksa çizim düğmesini pasif gösterir (ipucu: kontrol izni gerekir).
 
 **ANNOTATE (0x62, V→H):** koordinatlar o an yakalanan monitöre göre 0..65535 normalize (INPUT_MOUSE gibi). Yük uzunluğu komuta göre **tam** olmalı; aksi ihlal. Host'tan gelirse ihlal.
 
@@ -255,11 +256,11 @@ V: FILE_DONE(id) →
 | 4 | CLEAR | `u8 op` | 1 |
 | 5 | UNDO | `u8 op` (son lazer olmayan çizgiyi siler) | 1 |
 
-- `tool`: 0 kalem, 1 ok, 2 dikdörtgen, 3 elips, 4 lazer işaretçi. `color` 0..7 (palet: kırmızı, turuncu, sarı, yeşil, mavi, mor, beyaz, siyah). `width` 1..32 (uzak piksel). Aralık dışı → ihlal.
+- `tool`: 0 kalem, 1 ok, 2 dikdörtgen, 3 elips, 4 lazer işaretçi. `color` 0..7 (palet: kırmızı, turuncu, sarı, yeşil, mavi, mor, beyaz, siyah). `width` (uzak piksel): gönderen **1..12** yazar (S6-0; eskiden 32). Alıcı **1..32**'yi kabul eder ve 12'den kalını **12'ye kırpar** (eski sürümlerle uyum; ihlal değil); 0 veya 33+ → ihlal. Diğer alanlarda aralık dışı → ihlal.
 - BEGIN `id`'leri oturum içinde **kesin artan** olmalı (eşit/küçük → ihlal; izin yokken gelenler de sayılır). Yeni BEGIN önceki açık çizgiyi bitirir. Bilinmeyen/bitmiş `id`'ye POINTS/END yok sayılır.
 - Şekillerde (ok/dikdörtgen/elips) yalnızca başlangıç ve son nokta tutulur. Çizgi başına en fazla 4096 nokta, tahtada en fazla 200 çizgi (en eskisi silinir). Lazer izi son 32 noktadır ve son hareketten sonra 1,5 sn içinde söner.
 - **Hız sınırı:** host'ta kova 240 komut, saniyede 120 dolar; aşan komutlar atılır (END hiç atılmaz).
-- **Gösterim (host):** yakalanan monitörün üstünde saydam, tıklama geçirgen, odak almayan bir kaplama; yalnızca yarı saydam çizgi (dolgu yok) — ekranı örtemez, oturum bandının altında kalır. Host kullanıcısı istediği an temizler veya izni kapatır (kaplama kapanır). Kaplama yakalamadan hariç tutulmaz: viewer çizimleri ekran görüntüsünde görür. Viewer monitör değiştirirse host çizimleri siler.
+- **Gösterim (host):** yakalanan monitörün üstünde saydam, tıklama geçirgen, odak almayan bir kaplama; yalnızca çizgi (dolgu yok), oturum bandının altında kalır. **Tek katman, tek saydamlık (S6-0):** tüm çizgiler (lazer dahil) tek yüzeyde birleştirilip bir kez **≤ %50** grup saydamlığıyla basılır; üst üste binen çizgiler koyulaşmaz, yani 200 çizgi × 4096 nokta ile bile ekranın hiçbir noktası yarıdan fazla örtülemez (PLAN §5 kural 1, gizlilik perdesi yok). Viewer'ın yerel önizlemesi de aynı kuralla çizilir. Host kullanıcısı istediği an temizler veya izni kapatır (kaplama kapanır). Kaplama yakalamadan hariç tutulmaz: viewer çizimleri ekran görüntüsünde görür (GDI yedek yakalayıcısı da `CAPTUREBLT` ile katmanlı pencereleri kopyalar — host ne görüyorsa viewer da onu görür). Viewer monitör değiştirirse host çizimleri siler.
 
 ### 4.2.1 Dosya göz atma ve indirme (S5-2: host → viewer) + klasör gönderimi
 

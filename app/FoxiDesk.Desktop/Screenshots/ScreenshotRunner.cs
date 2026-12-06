@@ -397,7 +397,14 @@ public static class ScreenshotRunner
             return new SessionBannerWindow(s, null, default, live: false);
         });
         // S5-4: iki izleyici — her satırda ad + ID + izinler + kendi "Bağlantıyı kes"; sağda "Hepsini kes".
-        yield return ("73-banner-two-viewers", () => new SessionBannerWindow(TwoSessions(), null, default, live: false));
+        // S6-0: her satırda kendi "Dosyalarıma erişebilir" düğmesi (ilkinde açık, ikincisinde kapalı/soluk).
+        yield return ("73-banner-two-viewers", () =>
+        {
+            var all = TwoSessions();
+            foreach (var s in all.Items) s.FileReadSupported = true;
+            all.Items[0].ApplyFileRead(true);
+            return new SessionBannerWindow(all, null, default, live: false);
+        });
         yield return ("74-banner-four-viewers", () =>
         {
             var s = TwoSessions();

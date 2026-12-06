@@ -285,8 +285,9 @@ public static class ChatText
 public enum AnnotationTool : byte { Pen, Arrow, Rectangle, Ellipse, Laser }
 public enum AnnotationOp : byte { Begin = 1, Points, End, Clear, Undo }
 public readonly record struct AnnotationPoint(ushort X, ushort Y);    // 0..65535 normalize (yakalanan monitör)
-public static class AnnotationLimits { MaxColor = 7; MinWidth = 1; MaxWidth = 32; MaxPointsPerMessage = 128;
-    MaxPointsPerStroke = 4096; MaxStrokes = 200; LaserFadeMs = 1500; LaserTrailPoints = 32; }
+public static class AnnotationLimits { MaxColor = 7; MinWidth = 1; MaxWidth = 12; MaxWireWidth = 32; MaxPointsPerMessage = 128;
+    MaxPointsPerStroke = 4096; MaxStrokes = 200; LaserFadeMs = 1500; LaserTrailPoints = 32;
+    MaxOverlayOpacity = 0.5; }   // S6-0: gönderim ≤12, alımda 13..32 → 12'ye kırpılır; tüm çizimler tek grup saydamlığı ≤0,5
 public sealed record AnnotationCommand   // Op, StrokeId, Tool, Color, Width, Points
 {
     public static AnnotationCommand Begin(uint strokeId, AnnotationTool tool, byte color, byte width, AnnotationPoint start);

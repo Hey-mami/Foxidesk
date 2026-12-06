@@ -215,11 +215,63 @@ public class CollabUiTests
         {
             if (gd.Geometry is RectangleGeometry or EllipseGeometry && gd.Pen != null)
                 Assert.Null(gd.Brush);
-            if (gd.Brush is SolidColorBrush b) Assert.True(b.Color.A < 255);
-            if (gd.Pen?.Brush is SolidColorBrush p) Assert.True(p.Color.A < 255);
         }
+        // S6-0: tek grup saydamlığı (≤ 0,5) tüm çizgileri kapsar.
+        Assert.Contains(Flatten(drawing).OfType<DrawingGroup>(), g => g.Opacity <= AnnotationLimits.MaxOverlayOpacity);
         Assert.Equal(8, AnnotationRenderer.Palette.Length);
         Assert.Equal(AnnotationLimits.MaxColor + 1, AnnotationRenderer.Palette.Length);
+    });
+
+    [WindowsFact]
+    public void Many_overlapping_black_strokes_never_darken_screen_beyond_group_opacity() => RunSta(() =>
+    {
+        // S6-0 (PLAN §5 kural 1, gizlilik perdesi yok): 200 siyah, en kalın çizgi aynı yere (ve tüm alana) üst üste
+        // çizilse de beyaz ekran en fazla %50 kararır; çizgiler birbirinin üstünde yığılıp koyulaşmaz.
+        const int W = 160, H = 120;
+        var board = new AnnotationBoard();
+        uint id = 0;
+        for (int i = 0; i < AnnotationLimits.MaxStrokes; i++)
+        {
+            id++;
+            var tool = (i % 5) switch { 0 => AnnotationTool.Laser, 1 => AnnotationTool.Rectangle, 2 => AnnotationTool.Ellipse, 3 => AnnotationTool.Arrow, _ => AnnotationTool.Pen };
+            ushort y = (ushort)(i % 40 * 65535 / 40);
+            board.Apply(AnnotationCommand.Begin(id, tool, 7, 32, new AnnotationPoint(0, y)), 0);
+            var pts = Enumerable.Range(0, 64).Select(k => new AnnotationPoint((ushort)(k * 1024), (ushort)((y + k * 997) % 65536))).ToArray();
+            board.Apply(AnnotationCommand.AddPoints(id, pts), 0);
+            board.Apply(AnnotationCommand.AddPoints(id, [new AnnotationPoint(32768, 32768), new AnnotationPoint(65535, 65535)]), 0);
+            board.Apply(AnnotationCommand.End(id), 0);
+        }
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, W, H));
+            AnnotationRenderer.Draw(dc, board.Strokes, new Size(W, H), 4.0, 100); // büyük ölçek: çizgiler alanı kaplar
+        }
+        var rtb = new RenderTargetBitmap(W, H, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        var px = new byte[W * H * 4];
+        rtb.CopyPixels(px, W * 4, 0);
+        int min = 255, darkened = 0;
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            int v = Math.Min(px[i], Math.Min(px[i + 1], px[i + 2]));
+            min = Math.Min(min, v);
+            if (v < 250) darkened++;
+        }
+        Assert.True(darkened > W * H / 4, $"çizimler alanı kaplamadı ({darkened})");
+        // Beyaz (255) üstünde %50 siyah ≈ 127; yuvarlama payı.
+        Assert.True(min >= 120, $"en koyu piksel {min}: çizimler ekranı örtüyor");
+    });
+
+    [WindowsFact]
+    public void View_only_viewer_cannot_annotate_and_sees_why() => RunSta(() =>
+    {
+        var w = ViewerWindow.CreateSample("viewonly");
+        Assert.False(w.ViewModel.CanAnnotate);
+        Assert.Equal(ViewerViewModel.AnnotateTipNoControl, w.ViewModel.AnnotateTip);
+        w.ViewModel.AnnotateMode = true;
+        Assert.False(w.ViewModel.AnnotateMode);
+        w.Close();
     });
 
     private static IEnumerable<Drawing> Flatten(Drawing d)

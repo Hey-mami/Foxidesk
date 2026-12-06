@@ -376,6 +376,11 @@ public sealed class FileManagerViewModel : ObservableObject
                 else
                     await RunUploadAsync(item);
             }
+            catch (RemoteFileException e)
+            {
+                // S6-0: klasör taranırken izin kalktı / bağlantı koptu: öğe başarısız, kuyruk sürer (takılı "Running" kalmaz).
+                Fail(item, ViewerText.RemoteFileMessage(e.Reason));
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 ViewerLog.Error("Dosya aktarımı", e);
@@ -386,8 +391,23 @@ public sealed class FileManagerViewModel : ObservableObject
                 item.State = TransferState.Cancelled;
                 item.Status = "İptal edildi";
             }
+            catch (Exception e)
+            {
+                // S6-0: beklenmeyen hata kuyruk işleyicisini öldürmesin: logla, öğeyi başarısız say, sıradakine geç.
+                ViewerLog.Error("Dosya aktarımı (beklenmeyen)", e);
+                Fail(item, ViewerText.RemoteFileMessage(RemoteFileReasons.Io));
+            }
+            if (item.State == TransferState.Running)
+                Fail(item, ViewerText.RemoteFileMessage(RemoteFileReasons.Io)); // güvenlik ağı: hiçbir öğe "Running"de kalmaz
         }
-        if (Local.Path.Length > 0 && Directory.Exists(Local.Path)) await RefreshLocalAsync(); // inen dosyalar görünsün
+        try
+        {
+            if (Local.Path.Length > 0 && Directory.Exists(Local.Path)) await RefreshLocalAsync(); // inen dosyalar görünsün
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ViewerLog.Error("Yerel klasör yenilenemedi", e);
+        }
     }
 
     private async Task RunDownloadAsync(TransferItem item)

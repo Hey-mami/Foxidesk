@@ -2,6 +2,7 @@ using System.IO;
 using FoxiDesk.Core.Net;
 using FoxiDesk.Core.Platform;
 using FoxiDesk.Desktop.Viewer.FileManager;
+using FoxiDesk.Desktop.Viewer.Logic;
 using FoxiDesk.Desktop.Views;
 
 namespace FoxiDesk.Desktop.Tests;
@@ -109,6 +110,42 @@ public sealed class FileManagerViewModelTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_dir, "Faturalar", "Eski", "2025.zip")));
         Assert.True(File.Exists(Path.Combine(_dir, "Faturalar (1)", "Eski", "2025.zip"))); // ikinci indirme ayrı klasöre
         Assert.Equal("3 dosya indirildi", vm.Queue[0].Status);
+    }
+
+    [WindowsTheory]
+    [InlineData(RemoteFileReasons.NoPermission)]
+    [InlineData(RemoteFileReasons.ConnectionLost)]
+    public async Task Folder_download_failing_while_scanning_fails_item_and_queue_continues(string reason)
+    {
+        // S6-0: klasör taranırken izin kalkarsa/bağlantı koparsa öğe "Running"de takılmaz, kuyruk sürer.
+        var (vm, remote) = await OpenAsync();
+        await vm.OpenRemoteAsync("desktop");
+        var folder = vm.Remote.Rows.Single(r => r.Name == "Faturalar");
+        await vm.OpenRemoteAsync("documents");
+        var file = vm.Remote.Rows.Single(r => r.Name == "notlar.txt");
+        remote.ListFault = p => p.StartsWith("desktop/Faturalar", StringComparison.Ordinal) ? new RemoteFileException(reason) : null;
+        vm.EnqueueDownloads([folder]);
+        vm.EnqueueDownloads([file]);
+        await vm.WhenIdle.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(TransferState.Failed, vm.Queue[0].State);
+        Assert.Equal(ViewerText.RemoteFileMessage(reason), vm.Queue[0].Status);
+        Assert.Equal(TransferState.Done, vm.Queue[1].State);
+        Assert.False(vm.HasActiveTransfers);
+    }
+
+    [WindowsFact]
+    public async Task Unexpected_error_fails_only_that_item_and_runner_keeps_going()
+    {
+        var (vm, remote) = await OpenAsync();
+        await vm.OpenRemoteAsync("documents");
+        var row = vm.Remote.Rows.Single();
+        int calls = 0;
+        remote.DownloadFault = _ => Interlocked.Increment(ref calls) == 1 ? new InvalidOperationException("beklenmeyen") : null;
+        vm.EnqueueDownloads([row, row]);
+        await vm.WhenIdle.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(TransferState.Failed, vm.Queue[0].State);
+        Assert.Equal(TransferState.Done, vm.Queue[1].State);
+        Assert.False(vm.HasActiveTransfers);
     }
 
     [WindowsFact]

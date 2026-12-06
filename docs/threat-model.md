@@ -177,7 +177,8 @@ Host aynı anda en fazla `MaxSessions` viewer kabul eder (varsayılan 2, en çok
 | E | Gizli ikinci izleyici (Kural 1) | Bant **tüm** izleyicileri listeler: ad + doğrulanmış anahtardan türetilen ID (`SessionInfo.PeerId`, ad gibi taklit edilemez) + izin simgeleri + satır başına "Bağlantıyı kes", ayrıca "Hepsini kes". Bildirim alanı ve ana pencere sayıyı gösterir | Düşük |
 | D | Onay penceresi seli | Onay bekleyen bağlantılar sınıra sayılır; sınır doluyken onay penceresi açılmadan `busy`; 3 ret → 10 dk soğuma tüm istekler için geçerli | Düşük |
 | D | Yavaş viewer diğerlerini yavaşlatır | Yakalama monitör başına tek iş parçacığı (`ScreenFeed`); değişen karolar her oturumun kendi kirli haritasına yazılır; kodlama okuma kilidinde, gönderme kilit dışında; kodlayıcı, kalite, geri basınç oturum başına | Düşük |
-| T | Kontrol izni olan iki viewer aynı anda girdi gönderir | Her biri kendi izniyle; girdiler karışabilir (tasarım gereği, AnyDesk ile aynı). Bir kontrol oturumu bitince "tüm tuşları bırak" paylaşılan klavyeyi etkiler | Düşük |
+| T | Kontrol izni olan iki viewer aynı anda girdi gönderir | Her biri kendi izniyle; girdiler karışabilir (tasarım gereği, AnyDesk ile aynı). S6-0: her oturum kendi basılı tuş/fare düğmelerini izler; bir kontrol oturumu bitince yalnızca **kendi** basılı tuttuklarını bırakır, genel "tüm tuşları bırak" yalnızca son kontrol oturumu bitince yapılır. Test `One_viewer_leaving_does_not_release_keys_held_by_other_viewer` | Düşük |
+| T | İkinci izleyici ilkinin seçtiği monitörde başlar (beklenmedik görüntü) | S6-0: yeni izleyici yalnızca şu an birincil monitörde olan yakalayıcıya katılır. Test `Second_viewer_starts_on_primary_monitor_not_on_first_viewers_choice` | Düşük |
 | R | Hangi izleyicinin ne yaptığı | Denetim logunda her olay `session` alanı taşır; oturum başı ayrı start/end kayıtları | Düşük |
 | E | Servis modunda çoklu oturum | Servis/arayüz ajanı kanalı tek oturumludur → `MaxSessions = 1` zorlanır | Düşük (sınırlama, ileride IPC çoklu oturum) |
 
@@ -277,6 +278,13 @@ Ayarlar `%ProgramData%\<Ürün>\Service\service.json` (SYSTEM + Administrators),
 | T | Ekran görüntüsü kaydı | Yalnızca viewer'da, kullanıcının seçtiği yere (Kaydet iletişim kutusu); host'a hiçbir mesaj gitmez. Teknisyen zaten ekranı görmektedir | Düşük |
 | T/I | **Oturum geçmişi dosyası ve CSV dışa aktarma** (formül enjeksiyonu: karşı tarafın bildirdiği ad `=HYPERLINK(...)` olabilir) | Yerel `%LOCALAPPDATA%\<Ürün>\session-history.jsonl`; yalnızca meta veri (başlangıç/bitiş, süre, yön, ID/parmak izi öneki, ad, sabit sözlükten özellik kodları, neden kodu). Okurken her satır düşman kabul edilir (bozuk satır atlanır, metin temizlenir, özellikler sözlükle süzülür), dosya 1 MiB'ı aşınca en eski kayıtlar atılır. CSV'de her hücre tırnaklanır, `= + - @` sekme/CR ile başlayan hücrelere `'` eklenir. Testler: `SessionHistoryTests` | Düşük |
 | D | Kalite tercihi ile host'u zorlama | QUALITY_PREF yalnızca AIMD sınırlarını sabit üç profilden birine çeker; sınırların dışına çıkılamaz | Düşük |
+
+### 4.4d Ekranda çizim kaplaması (S5-1, S6-0 bağımsız inceleme sonrası; A1'e karşı, PLAN §5 kural 1)
+
+| STRIDE | Tehdit | Önlem | Kalan risk |
+|---|---|---|---|
+| I/E | Kötü niyetli viewer, kalın/siyah çizgilerle host monitörünü karartır ("gizlilik perdesi"), arkada habersiz işlem yapar | **Tek grup saydamlığı:** tüm çizgiler tek katmanda birleşip bir kez ≤ %50 saydamlıkla basılır; üst üste binen çizgiler koyulaşmaz (lazer dahil). Dolgu yok; kalınlık en fazla 12 px (alımda kırpılır). Çizim yalnızca **kontrol izinli** oturumda; yalnızca izleme oturumunun komutları yok sayılır. Host banttan temizler/izni kapatır. Testler `Many_overlapping_black_strokes_never_darken_screen_beyond_group_opacity`, `View_only_session_cannot_annotate_and_host_ignores_forced_commands`, `Annotation_width_is_capped_at_12_but_old_wide_strokes_are_clamped_not_rejected` | Düşük: %50 karartma okunabilirliği azaltır ama ekranı gizlemez |
+| S | Host perdeyi görür ama viewer görmez (viewer'ın gördüğü ≠ host'un gördüğü) | Kaplama yakalamadan hariç tutulmaz; DXGI katmanlı pencereleri zaten yakalar, GDI yedeği `CAPTUREBLT` ile kopyalar. Test `Gdi_capture_includes_layered_windows_so_viewer_sees_what_host_sees` | Düşük |
 
 ### 4.9 Oturum açma bilgisi yazma (viewer → host, etki alanı şifresi)
 - Şifre yalnızca viewer'daki PasswordBox'ta durur; gönderimden sonra temizlenir. Diske, loga, oturum geçmişine, panoya yazılmaz.

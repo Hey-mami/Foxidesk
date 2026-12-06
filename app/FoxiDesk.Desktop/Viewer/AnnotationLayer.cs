@@ -208,10 +208,12 @@ internal sealed class AnnotationLayer : FrameworkElement
         var size = RenderSize;
         var scale = size.Width / _surface.RemoteWidth;
         var now = Now;
+        AnnotationRenderer.BeginLayer(dc); // S6-0: host kaplamasıyla aynı tek katman/grup saydamlığı
         foreach (var e in _echoes)
         {
             var opacity = e.EndedMs < 0 || e.EndedMs == long.MaxValue ? 1 : Math.Clamp(1 - (double)(now - e.EndedMs) / EchoFadeMs, 0, 1);
             AnnotationRenderer.DrawStroke(dc, e.Tool, e.Color, e.Width, e.Points, size, scale, opacity);
         }
+        dc.Pop();
     }
 }

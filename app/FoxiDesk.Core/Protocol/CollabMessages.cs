@@ -157,8 +157,10 @@ internal static class CollabMessages
                 var tool = (AnnotationTool)p[5];
                 byte color = p[6], width = p[7];
                 if (tool > AnnotationTool.Laser || color > AnnotationLimits.MaxColor
-                    || width is < AnnotationLimits.MinWidth or > AnnotationLimits.MaxWidth)
+                    || width is < AnnotationLimits.MinWidth or > AnnotationLimits.MaxWireWidth)
                     throw new ProtocolException("ANNOTATE BEGIN alanı geçersiz.");
+                // S6-0: eski viewer'lar 32'ye kadar gönderebilir; ihlal sayılmaz ama MaxWidth'e kırpılır.
+                width = Math.Min(width, AnnotationLimits.MaxWidth);
                 var start = new AnnotationPoint(BinaryPrimitives.ReadUInt16BigEndian(p[8..]), BinaryPrimitives.ReadUInt16BigEndian(p[10..]));
                 return AnnotationCommand.Begin(BinaryPrimitives.ReadUInt32BigEndian(p[1..]), tool, color, width, start);
             }

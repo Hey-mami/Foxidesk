@@ -82,7 +82,7 @@ public sealed class CollabProtocolTests
     public static TheoryData<AnnotationCommand> Commands => new()
     {
         AnnotationCommand.Begin(7, AnnotationTool.Arrow, 3, 6, new AnnotationPoint(100, 65535)),
-        AnnotationCommand.Begin(uint.MaxValue, AnnotationTool.Laser, 0, 32, new AnnotationPoint(0, 0)),
+        AnnotationCommand.Begin(uint.MaxValue, AnnotationTool.Laser, 0, AnnotationLimits.MaxWidth, new AnnotationPoint(0, 0)),
         AnnotationCommand.AddPoints(7, [new(1, 2), new(3, 4), new(65535, 0)]),
         AnnotationCommand.End(7),
         AnnotationCommand.Clear,
@@ -119,6 +119,31 @@ public sealed class CollabProtocolTests
     [InlineData("05 00")]                              // UNDO fazla
     public void Malformed_annotation_is_a_protocol_error(string hex) =>
         Assert.Throws<ProtocolException>(() => CollabMessages.DecodeAnnotation(Convert.FromHexString(hex.Replace(" ", "", StringComparison.Ordinal))));
+
+    [Fact]
+    public void Annotation_width_is_capped_at_12_but_old_wide_strokes_are_clamped_not_rejected()
+    {
+        // S6-0: gönderirken en fazla 12; alırken 13..32 (eski sürümler) ihlal değil, 12'ye kırpılır; 33+ ihlal.
+        Assert.Equal(12, AnnotationLimits.MaxWidth);
+        Assert.Throws<ArgumentException>(() => CollabMessages.EncodeAnnotation(AnnotationCommand.Begin(1, AnnotationTool.Pen, 0, 13, default)));
+        var wide = Convert.FromHexString("01" + "00000001" + "00" + "07" + "20" + "0000" + "0000"); // kalınlık 32
+        Assert.Equal(AnnotationLimits.MaxWidth, CollabMessages.DecodeAnnotation(wide).Width);
+        var b = new AnnotationBoard();
+        b.Apply(AnnotationCommand.Begin(1, AnnotationTool.Pen, 7, 32, new(0, 0)), 0); // doğrudan oluşturulmuş komut da kırpılır
+        Assert.Equal(AnnotationLimits.MaxWidth, b.Strokes[0].Width);
+    }
+
+    [Fact]
+    public void Overlay_group_opacity_cap_never_lets_strokes_cover_the_screen()
+    {
+        // S6-0 (PLAN §5 kural 1): tüm çizimler tek katmanda tek saydamlıkla basılır; çizgi başına saydamlık (lazer solması)
+        // 0..1 aralığındadır, yani 200 üst üste siyah çizgi de ekranın en fazla yarısını örtebilir.
+        Assert.InRange(AnnotationLimits.MaxOverlayOpacity, 0.1, 0.5);
+        var b = new AnnotationBoard();
+        for (uint i = 1; i <= AnnotationLimits.MaxStrokes; i++)
+            b.Apply(AnnotationCommand.Begin(i, i % 2 == 0 ? AnnotationTool.Laser : AnnotationTool.Pen, 7, 12, new(0, 0)), 0);
+        Assert.All(b.Strokes, st => Assert.InRange(AnnotationBoard.Opacity(st, 0), 0, 1));
+    }
 
     [Fact]
     public void Annotation_points_limit_and_invalid_commands_are_refused_when_encoding()
@@ -242,10 +267,12 @@ public sealed class CollabProtocolTests
 public sealed class CollabEndToEndTests
 {
     private static readonly Permissions ViewOnly = new(true, false, false);
+    /// <summary>S6-0: çizim kontrol izni ister.</summary>
+    private static readonly Permissions WithControl = new(true, true, false);
 
     private static async Task<(Harness H, ViewerSession V, ViewerRecorder Rec)> StartAsync(bool collab = true, IConsentPrompt? consent = null)
     {
-        var h = await Harness.StartAsync(new Harness(consent ?? FakeConsent.Accept(ViewOnly), collab: collab));
+        var h = await Harness.StartAsync(new Harness(consent ?? FakeConsent.Accept(WithControl), collab: collab));
         var v = await h.ConnectAsync("Ali");
         var rec = new ViewerRecorder(v).Start();
         return (h, v, rec);
@@ -409,6 +436,35 @@ public sealed class CollabEndToEndTests
         await Wait.UntilAsync(() => v.AnnotationAllowed, "annotation re-enabled");
         Assert.True(await v.SendAnnotationAsync(AnnotationCommand.Undo));
         await Wait.UntilAsync(() => events.Count == 4, "undo event");
+        Assert.False(rec.Closed.Task.IsCompleted);
+    }
+
+    [Fact]
+    public async Task View_only_session_cannot_annotate_and_host_ignores_forced_commands()
+    {
+        // S6-0: yalnızca izleme oturumu host ekranına çizemez (ANNOTATE_STATE enabled=false; zorla gönderilen yok sayılır).
+        var (h, v, rec) = await StartAsync(consent: FakeConsent.Accept(ViewOnly));
+        await using var _ = h;
+        await using var __ = v;
+        int count = 0;
+        h.Agent.AnnotationReceived += (_, _) => Interlocked.Increment(ref count);
+        Assert.True((await rec.Consent.Task.WaitAsync(TimeSpan.FromSeconds(10))).Accepted);
+        Assert.True(v.PeerSupportsAnnotation);
+        await Wait.UntilAsync(() => !rec.ScreenInfos.IsEmpty, "screen info");
+        await Task.Delay(200);
+        Assert.False(v.AnnotationAllowed);
+        Assert.False(await v.SendAnnotationAsync(AnnotationCommand.Clear));
+
+        v.EnforceLocalPermissions = false;
+        uint id = v.NextStrokeId();
+        Assert.True(await v.SendAnnotationAsync(AnnotationCommand.Begin(id, AnnotationTool.Pen, 7, 12, new(1, 1))));
+        Assert.True(await v.SendAnnotationAsync(AnnotationCommand.AddPoints(id, [new(60000, 60000)])));
+        // Host kullanıcısı izni açsa bile kontrol izni yoksa çizim etkinleşmez.
+        Assert.True(h.Agent.SetAnnotationAllowed(h.Started.First().SessionId, true));
+        Assert.True(await v.SendAnnotationAsync(AnnotationCommand.Undo));
+        await Task.Delay(300);
+        Assert.Equal(0, Volatile.Read(ref count));
+        Assert.False(v.AnnotationAllowed);
         Assert.False(rec.Closed.Task.IsCompleted);
     }
 

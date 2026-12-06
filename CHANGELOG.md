@@ -1,6 +1,24 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Düzeltildi (S6-0: bağımsız inceleme bulguları)
+- **Ekranda çizim ekranı karartamaz (PLAN §5 kural 1):** tüm çizgiler tek katmanda tek saydamlıkla (≤ %50) çizilir,
+  üst üste binmeler koyulaşmaz (lazer dahil); en kalın çizgi 32 → **12** px (alımda 12'ye kırpılır, eski sürüm uyumlu).
+  Çizim artık **kontrol izni** ister: yalnızca izleme oturumunda viewer düğmesi pasif (ipucuyla), host komutları yok sayar.
+  GDI yakalama `CAPTUREBLT` ile katmanlı pencereleri (kaplama, bant) de kopyalar: host ne görüyorsa viewer da onu görür.
+- Viewer dosya yöneticisi: klasör taranırken izin kalkarsa/bağlantı koparsa öğe "sürüyor"da takılıp kuyruğu
+  durdurmuyordu; artık öğe başarısız olur, kuyruk sürer; beklenmeyen hata da yalnızca o öğeyi düşürür.
+- Bantta her izleyicinin satırında klasör düğmesi → **"Dosyalarıma erişebilir"** (ikinci ve sonraki izleyicinin izni de
+  ayrı açılıp kapatılır; kapalıyken simge soluk).
+- Bir izleyici ayrılınca diğerinin basılı tuttuğu tuşlar bırakılmıyor: her oturum yalnızca kendi tuş/düğmelerini bırakır;
+  genel "hepsini bırak" yalnızca son kontrol oturumunda.
+- İkinci izleyici ilkinin seçtiği monitörde değil, birincil monitörde başlar.
+- Host durdurulurken oturumlar önce kesilir, bant en son kapanır (akış sürerken bantsız an yok); durdurma sırasında
+  başlayan oturum hemen kesilir.
+- Onaydan hemen sonra gelen sohbet/çizim kaybolmuyor: oturum arayüzü hazır olana kadar tamponda bekler (oturum başına
+  ≤ 50, oturum bitince atılır).
+- Host klasör listelemesinde beklenmeyen hata viewer'ı 30 sn bekletmez: hemen `io` yanıtı.
+
 ### Eklendi (oturum açma bilgisi yazma)
 - Viewer → Oturum araçları → **Kullanıcı adı ve şifre yaz…**: uzak bilgisayarın oturum açma / etki alanı (domain) ekranına
   kullanıcı adı + Tab + şifre (+ isteğe bağlı Enter) klavyeden yazılmış gibi gönderilir (INPUT_TEXT, iç TLS). Aynı pencerede

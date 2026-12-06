@@ -30,6 +30,14 @@ public sealed class CaptureSmokeTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void Gdi_capture_includes_layered_windows_so_viewer_sees_what_host_sees()
+    {
+        // S6-0: çizim kaplaması / bant katmanlı pencere; CAPTUREBLT olmadan GDI yakalamasında görünmezdi.
+        Assert.True(GdiScreenCapturer.CopyOperation.HasFlag(System.Drawing.CopyPixelOperation.CaptureBlt));
+        Assert.True(GdiScreenCapturer.CopyOperation.HasFlag(System.Drawing.CopyPixelOperation.SourceCopy));
+    }
+
     [WindowsFact]
     public void Gdi_capturer_returns_sane_frame_or_skips()
     {

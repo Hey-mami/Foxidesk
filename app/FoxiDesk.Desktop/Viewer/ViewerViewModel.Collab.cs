@@ -36,8 +36,8 @@ public sealed partial class ViewerViewModel
 
     private bool HasControl => _permissions is { Control: true };
 
-    public string AnnotateTip => !_peerAnnotate ? AnnotateTipUnsupported
-        : IsConnected && !HasControl ? AnnotateTipNoControl
+    public string AnnotateTip => IsConnected && !HasControl ? AnnotateTipNoControl
+        : !_peerAnnotate ? AnnotateTipUnsupported
         : !_hostAllowsAnnotation ? AnnotateTipDenied : AnnotateTipOn;
 
     /// <summary>Çizim kipi (araç paleti açık, fare uzak bilgisayara gitmez).</summary>
