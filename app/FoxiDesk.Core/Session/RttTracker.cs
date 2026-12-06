@@ -3,12 +3,14 @@ namespace FoxiDesk.Core.Session;
 /// <summary>
 /// PING/PONG ile gidiş-dönüş süresi (RTT) ölçümü (Faz 7, YOL-HARITASI §7.2). PING yükü gönderenin zaman
 /// damgasıdır; karşılığı olan PONG gelince süre yerel tekdüze saatle (gönderim anından) hesaplanır — duvar saati
-/// atlamaları sonucu bozmaz. Yalnızca en son birkaç PING hatırlanır; bilinmeyen/eski PONG yok sayılır.
+/// atlamaları sonucu bozmaz. Son <see cref="Remember"/> PING hatırlanır; bilinmeyen/daha eski PONG yok sayılır.
+/// Kararlılık: eskiden yalnızca 4 PING hatırlanıyordu — RTT 4 PING aralığını aşınca (ör. kuyrukta bekleyen karelerin
+/// arkasındaki PONG, yüklü makine) her PONG'un kaydı silinmiş oluyor ve RTT hiç ölçülemiyordu.
 /// İş parçacığı güvenli (PING döngüsü ve okuma döngüsü ayrı iş parçacıklarıdır).
 /// </summary>
 internal sealed class RttTracker(Func<long>? clockMs = null)
 {
-    private const int Remember = 4;
+    internal const int Remember = 32;
     private readonly Func<long> _clock = clockMs ?? (() => Environment.TickCount64);
     private readonly Lock _lock = new();
     private readonly (ulong Value, long SentAt, bool Used)[] _pending = new (ulong, long, bool)[Remember];

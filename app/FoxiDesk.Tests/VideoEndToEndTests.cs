@@ -341,11 +341,14 @@ public sealed class VideoEndToEndTests
     {
         // S7 (P5): 200 ms RTT'de sabit 2 karelik pencere en çok ~10 fps verirdi; bant × RTT / kare boyutu penceresiyle
         // (≤ 8) yazılım tavanı olan 30 fps'e yaklaşılır. Yalnızca pencereyi sınamak için AIMD sabitlenir (fps 30, tıkanıklık
-        // eşikleri yüksek): yüklü CI makinesinde gecikmeli sahte relay'in zamanlayıcı titremesi kare hızını düşürmesin.
+        // eşikleri yüksek) ve kuyruk yaşı kapısı devre dışı (pay 10 sn; kapı Slow_decoder_… testinde sınanır).
+        // Kararlılık: Windows CI'da (3 test süreci, 4 çekirdek) süreç 300 ms'ye varan takılmalar yaşıyor (StallWatch); o
+        // zaman gerçek RTT de büyür ve hiçbir pencere 2 sn'de 30 kare veremez. Bu yüzden ölçüt ölçülen gecikmeye göre:
+        // sabit 2 karelik pencerenin aynı gecikmede verebileceğinin en az iki katı (normal koşulda bu da 30 kare demektir).
         var video = new FakeVideoFactory { Padding = 2000 };
         var timings = Fast with
         {
-            QueueDelaySlack = TimeSpan.FromMilliseconds(100), // Windows'ta Task.Delay ~15 ms adımlı: relay titremesine pay
+            QueueDelaySlack = TimeSpan.FromSeconds(10),
             Adaptive = AdaptiveLimits.Default with
             {
                 MinFps = 30,
@@ -360,7 +363,14 @@ public sealed class VideoEndToEndTests
         await Wait.UntilAsync(() => rec.Frames.Count >= 15, "warm-up frames", 20_000);
         // Tanı: ölçüm penceresinde karelerin geliş zamanları (250 ms'lik dilimler).
         var arrivals = new ConcurrentQueue<long>();
-        rec.OnFrame = _ => arrivals.Enqueue(Environment.TickCount64);
+        var latencies = new ConcurrentQueue<double>(); // kodlama → viewer'a varış (tek yön), ms
+        rec.OnFrame = f =>
+        {
+            arrivals.Enqueue(Environment.TickCount64);
+            uint seq = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(f.Data.AsSpan(5));
+            if (video.EncodedAt.TryGetValue(seq, out long at))
+                latencies.Enqueue(System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds);
+        };
         long start = Environment.TickCount64;
         int before = rec.Frames.Count;
         await Task.Delay(2000);
@@ -370,7 +380,12 @@ public sealed class VideoEndToEndTests
         var a = arrivals.ToArray();
         var slices = string.Join(",", Enumerable.Range(0, 8).Select(i => a.Count(t => t - start >= i * 250 && t - start < (i + 1) * 250)));
         long maxGap = a.Length < 2 ? -1 : a.Zip(a.Skip(1), (x, y) => y - x).Max();
-        Assert.True(frames >= 30, $"2 sn'de {frames} kare (pencere {session!.LastWindow}, uçuşta en çok {session.MaxInFlightObserved}; " +
+        // RTT ≈ 2 × tek yön gecikmesi; 2 karelik pencere RTT başına en çok 2 kare verir → span / tek yön.
+        double oneWay = latencies.IsEmpty ? 100 : Math.Max(100, latencies.Average());
+        double twoFrameWindow = span / oneWay;
+        int required = (int)Math.Min(30, Math.Ceiling(2 * twoFrameWindow));
+        Assert.True(frames >= required, $"2 sn'de {frames} kare, gereken {required} (tek yön ort. {oneWay:F0} ms; " +
+                                  $"pencere {session!.LastWindow}, uçuşta en çok {session.MaxInFlightObserved}; " +
                                   $"ölçüm {span} ms, dilimler [{slices}], en uzun ara {maxGap} ms, taban RTT {session.Adaptive.BaseDelayMs} ms, " +
                                   $"son ACK gecikmesi {session.Adaptive.LastAckDelayMs} ms, fps {session.Adaptive.Fps}) {StallWatch.Report(5000)}");
         Assert.InRange(session!.MaxInFlightObserved, 3, Timings.Default.MaxUnackedFrames);
