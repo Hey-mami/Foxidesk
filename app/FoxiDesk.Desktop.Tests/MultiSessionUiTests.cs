@@ -123,4 +123,79 @@ public class MultiSessionUiTests
         vm.MoreSessionsText = "ve 1 kişi daha bağlı";
         Assert.Equal("Hepsini kes", vm.DisconnectLabel);
     }
+
+    [WindowsFact]
+    public void File_read_can_be_revoked_per_viewer_including_second_one()
+    {
+        // S6-0: bant satırındaki klasör düğmesi her izleyicinin kendi SessionViewModel'ine bağlı; ikinci izleyicinin
+        // "Dosyalarıma erişebilir" izni de ayrı kapatılabilir (ana penceredeki anahtar yalnızca ilk izleyiciyi gösterir).
+        var s = new HostSessionsViewModel(_ => { }, () => { });
+        var a = s.Add(Info("s1", "Ali", Fp1, control: true));
+        var b = s.Add(Info("s2", "Veli", Fp2, control: false));
+        var requests = new List<(string, bool)>();
+        foreach (var row in s.Items)
+        {
+            var r = row;
+            r.FileReadSupported = true;
+            r.FileReadRequested += on =>
+            {
+                requests.Add((r.SessionId, on));
+                r.ApplyFileRead(on); // Core onayladı
+            };
+            r.ApplyFileRead(true);
+        }
+        Assert.Equal("Dosyalarınıza erişebilir. Kapatmak için tıklayın.", b.FileReadTip);
+        Assert.Equal(1.0, b.FileReadIconOpacity);
+
+        b.FileRead = false; // ikinci satırın menüsü
+        Assert.Equal([("s2", false)], requests);
+        Assert.False(b.FileRead);
+        Assert.True(a.FileRead); // ilk izleyici etkilenmez
+        Assert.Equal("Dosyalarınıza erişemez. İzin vermek için tıklayın.", b.FileReadTip);
+        Assert.True(b.FileReadIconOpacity < 1);
+
+        b.FileRead = true; // yeniden izin
+        Assert.Equal([("s2", false), ("s2", true)], requests);
+        Assert.True(b.FileRead);
+    }
+
+    private sealed class Sink : ICollabSink
+    {
+        public List<string> Got { get; } = [];
+        public void OnChat(ChatMessage message) => Got.Add("chat:" + message.Text);
+        public void OnAnnotation(AnnotationEvent annotation) => Got.Add("ann:" + annotation.Command.Op);
+    }
+
+    [WindowsFact]
+    public void Collab_inbox_buffers_until_session_ui_exists_and_drops_on_end()
+    {
+        // S6-0: onaydan hemen sonra gelen sohbet/çizim, oturumun HostCollab'ı oluşana kadar kaybolmaz.
+        var inbox = new CollabInbox();
+        inbox.PostChat("s1", new ChatMessage("merhaba", DateTimeOffset.Now));
+        inbox.PostAnnotation("s1", new AnnotationEvent(AnnotationCommand.Clear, null));
+        inbox.PostChat("s2", new ChatMessage("öteki", DateTimeOffset.Now));
+        var sink = new Sink();
+        inbox.Attach("s1", sink);
+        Assert.Equal(["chat:merhaba", "ann:Clear"], sink.Got);
+        inbox.PostChat("s1", new ChatMessage("sonra", DateTimeOffset.Now));
+        Assert.Equal("chat:sonra", sink.Got[^1]);
+
+        // Sınır: oturum başına en fazla 50 öğe beklenir.
+        for (int i = 0; i < CollabInbox.MaxBuffered + 10; i++)
+            inbox.PostChat("s3", new ChatMessage("m" + i, DateTimeOffset.Now));
+        Assert.Equal(CollabInbox.MaxBuffered, inbox.PendingCount("s3"));
+
+        // Oturum bitti: tampon atılır, sonradan bağlanan alıcı eski mesajları almaz.
+        inbox.Remove("s2");
+        Assert.Equal(0, inbox.PendingCount("s2"));
+        var late = new Sink();
+        inbox.Attach("s2", late);
+        Assert.Empty(late.Got);
+
+        inbox.Remove("s1");
+        inbox.PostChat("s1", new ChatMessage("bitti", DateTimeOffset.Now));
+        Assert.Equal("chat:sonra", sink.Got[^1]); // ayrılan alıcıya teslim edilmez
+        inbox.Clear();
+        Assert.Equal(0, inbox.PendingCount("s1"));
+    }
 }

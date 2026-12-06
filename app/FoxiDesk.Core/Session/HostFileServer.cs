@@ -165,6 +165,13 @@ internal sealed class HostFileServer
         {
             msg = new FsListMessage(req, false, path, [], false, RemoteFileReasons.Io);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            // S6-0: beklenmeyen hata (platform/kök sağlayıcı) viewer'ı 30 sn bekletmesin: hemen "io" yanıtı.
+            // Logda yol yok: CoreLog yalnızca istisna türünü yazar (ileti yol içerebilir).
+            CoreLog.Warn("file list failed unexpectedly", ex);
+            msg = new FsListMessage(req, false, path, [], false, RemoteFileReasons.Io);
+        }
         if (msg.Ok && Interlocked.Exchange(ref _browsed, 1) == 0)
             _audit("file_browse", "");
         // Uzun bir listeleme bittiğinde izin kapanmış olabilir: sonucu gönderme.

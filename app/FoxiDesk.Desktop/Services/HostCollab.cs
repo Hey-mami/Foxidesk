@@ -10,10 +10,11 @@ namespace FoxiDesk.Desktop.Services;
 
 /// <summary>
 /// S5-1: bir host oturumunun sohbeti ve ekranda çizim kaplaması (oturum başına bir örnek; olaylar oturum kimliğine göre
-/// süzülür — çoklu viewer'a hazır). UI iş parçacığında oluşturulur ve kullanılır; <see cref="Dispose"/> her şeyi kapatır.
+/// süzülür — çoklu viewer'a hazır). Olaylar <see cref="CollabInbox"/>'tan gelir (S6-0: onaydan hemen sonra gelenler
+/// bu nesne oluşana kadar tamponda bekler). UI iş parçacığında oluşturulur ve kullanılır; <see cref="Dispose"/> her şeyi kapatır.
 /// Mesaj içeriği diske/loga yazılmaz.
 /// </summary>
-internal sealed class HostCollab : IDisposable
+internal sealed class HostCollab : IDisposable, ICollabSink
 {
     private readonly HostAgent _agent;
     private readonly SessionViewModel _session;
@@ -35,7 +36,8 @@ internal sealed class HostCollab : IDisposable
         _bringBannersToFront = bringBannersToFront;
 
         session.ChatEnabled = agent.ChatEnabled;
-        session.AnnotationEnabled = agent.AnnotationSupported;
+        // S6-0: çizim yalnızca kontrol izinli oturumda (yalnızca izleme oturumunun bandında çizim düğmesi yok).
+        session.AnnotationEnabled = agent.AnnotationSupported && session.Control;
         session.AnnotationAllowed = agent.IsAnnotationAllowed(_sessionId) || !agent.AnnotationSupported;
         session.Chat.PeerName = session.PeerName;
         session.Chat.SetSender(text => agent.SendChatAsync(_sessionId, text, null).AsTask());
@@ -43,17 +45,12 @@ internal sealed class HostCollab : IDisposable
         session.ClearAnnotationsRequested += ClearAnnotations;
         session.AnnotationAllowedChanged += OnAllowedChanged;
         session.Chat.MessageArrived += OnMessageArrived;
-        agent.ChatReceived += OnChatReceived;
-        agent.AnnotationReceived += OnAnnotationReceived;
     }
 
     // ── Sohbet ──────────────────────────────────────────────────────────────
 
-    private void OnChatReceived(SessionInfo info, ChatMessage m)
-    {
-        if (info.SessionId != _sessionId) return;
-        Post(() => _session.Chat.Receive(m.Text, m.At, m.Sender));
-    }
+    /// <summary>Herhangi bir iş parçacığından (<see cref="CollabInbox"/>): UI'a aktarılır.</summary>
+    public void OnChat(ChatMessage m) => Post(() => _session.Chat.Receive(m.Text, m.At, m.Sender));
 
     private void OnMessageArrived(ChatItem _) => EnsureChatWindow().Notify();
 
@@ -63,15 +60,12 @@ internal sealed class HostCollab : IDisposable
 
     // ── Çizim ───────────────────────────────────────────────────────────────
 
-    private void OnAnnotationReceived(SessionInfo info, AnnotationEvent e)
-    {
-        if (info.SessionId != _sessionId) return;
-        Post(() => Apply(e));
-    }
+    /// <summary>Herhangi bir iş parçacığından (<see cref="CollabInbox"/>): UI'a aktarılır.</summary>
+    public void OnAnnotation(AnnotationEvent e) => Post(() => Apply(e));
 
     private void Apply(AnnotationEvent e)
     {
-        if (!_session.AnnotationAllowed) return;
+        if (!_session.AnnotationAllowed || !_session.Control) return;
         var monitor = e.Monitor;
         if (monitor == null || monitor.Width <= 0 || monitor.Height <= 0) return;
         var overlay = _overlay ??= new AnnotationOverlayWindow(_board, _clock);
@@ -119,8 +113,6 @@ internal sealed class HostCollab : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _agent.ChatReceived -= OnChatReceived;
-        _agent.AnnotationReceived -= OnAnnotationReceived;
         _session.ChatRequested -= OpenChat;
         _session.ClearAnnotationsRequested -= ClearAnnotations;
         _session.AnnotationAllowedChanged -= OnAllowedChanged;

@@ -42,9 +42,19 @@ public sealed partial class SessionViewModel
     /// <summary>Core'dan gelen güncel izin.</summary>
     public void ApplyFileRead(bool on)
     {
-        if (Set(ref _fileRead, on, nameof(FileRead)))
-            OnPropertyChanged(nameof(FileReadText));
+        if (!Set(ref _fileRead, on, nameof(FileRead))) return;
+        OnPropertyChanged(nameof(FileReadText));
+        OnPropertyChanged(nameof(FileReadTip));
+        OnPropertyChanged(nameof(FileReadIconOpacity));
     }
+
+    /// <summary>Banttaki klasör düğmesinin ipucu (S6-0: her izleyici için ayrı anahtar).</summary>
+    public string FileReadTip => FileRead
+        ? "Dosyalarınıza erişebilir. Kapatmak için tıklayın."
+        : "Dosyalarınıza erişemez. İzin vermek için tıklayın.";
+
+    /// <summary>Klasör simgesi: izin açıkken tam, kapalıyken soluk.</summary>
+    public double FileReadIconOpacity => FileRead ? 1.0 : 0.45;
 
     public string FileReadText => FileRead ? "Dosyalarınıza erişebilir" : "Dosyalarınıza erişemez";
 

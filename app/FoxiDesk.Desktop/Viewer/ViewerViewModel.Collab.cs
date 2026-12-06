@@ -11,6 +11,7 @@ public sealed partial class ViewerViewModel
     public const string AnnotateTipOn = "Ekranda çiz: karşı tarafın ekranında ok, kutu, kalem veya lazerle gösterin.";
     public const string AnnotateTipUnsupported = "Karşı taraftaki uygulama ekranda çizimi desteklemiyor.";
     public const string AnnotateTipDenied = "Karşı taraf ekranda çizime izin vermiyor.";
+    public const string AnnotateTipNoControl = "Ekranda çizim için kontrol izni gerekir (bu oturum yalnızca izleme).";
     public const string AnnotateHint = "Çizim açık: fare karşı tarafa gitmez. Bitirince Kapat'a basın.";
 
     private readonly ChatViewModel _chat = new();
@@ -27,10 +28,17 @@ public sealed partial class ViewerViewModel
 
     public string ChatTip => !IsConnected ? "Sohbet (bağlı değil)" : _peerChat ? "Sohbet" : ChatTexts.NotSupported;
 
-    /// <summary>Ekranda çizim yapılabilir: bağlı, host destekliyor ve izin veriyor.</summary>
-    public bool CanAnnotate => IsConnected && _peerAnnotate && _hostAllowsAnnotation;
+    /// <summary>
+    /// Ekranda çizim yapılabilir: bağlı, kontrol izni var (S6-0: yalnızca izleme oturumu çizemez), host destekliyor ve izin
+    /// veriyor.
+    /// </summary>
+    public bool CanAnnotate => IsConnected && HasControl && _peerAnnotate && _hostAllowsAnnotation;
 
-    public string AnnotateTip => !_peerAnnotate ? AnnotateTipUnsupported : !_hostAllowsAnnotation ? AnnotateTipDenied : AnnotateTipOn;
+    private bool HasControl => _permissions is { Control: true };
+
+    public string AnnotateTip => IsConnected && !HasControl ? AnnotateTipNoControl
+        : !_peerAnnotate ? AnnotateTipUnsupported
+        : !_hostAllowsAnnotation ? AnnotateTipDenied : AnnotateTipOn;
 
     /// <summary>Çizim kipi (araç paleti açık, fare uzak bilgisayara gitmez).</summary>
     public bool AnnotateMode

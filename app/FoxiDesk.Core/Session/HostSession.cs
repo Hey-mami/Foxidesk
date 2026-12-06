@@ -171,6 +171,8 @@ internal sealed partial class HostSession
             // işleyebilir. Eskiden o arada _perms null olduğundan yasal mesaj "no_permission" alıyor/yok sayılıyordu.
             // Güvenlik: kullanıcı onayı zaten verildi (yukarıda); onaydan önce gelen mesajlar yine yok sayılır.
             _perms = perms;
+            if (perms.Control)
+                EnterControl(); // S6-0: oturum sonunda yalnızca son kontrol oturumu genel bırakma yapar
             await _conn.SendAsync(MessageType.Consent,
                 Messages.EncodeConsent(new ConsentMessage(true, perms, null)), ct).ConfigureAwait(false);
             startedTicks = Environment.TickCount64;
@@ -239,10 +241,7 @@ internal sealed partial class HostSession
             await StopFileServerAsync().ConfigureAwait(false); // S5-2: süren indirmeyi durdur
 
             if (_perms?.Control == true)
-            {
-                try { _platform.Input.ReleaseAll(); }
-                catch (Exception ex) { CoreLog.Warn("ReleaseAll failed", ex); }
-            }
+                ReleaseInputOnEnd(); // S6-0: başka kontrol oturumu sürüyorsa yalnızca bu oturumun basılı tuttukları
             if (info is not null)
             {
                 Audit("end", info.Permissions, TimeSpan.FromMilliseconds(Environment.TickCount64 - startedTicks), reason);
@@ -469,12 +468,18 @@ internal sealed partial class HostSession
             case MessageType.InputKey:
                 var key = Messages.DecodeKey(p);
                 if (perms?.Control == true)
+                {
+                    TrackKey(key.ScanCode, key.Up, key.Extended);
                     Inject(() => _platform.Input.Key(key.ScanCode, key.Up, key.Extended));
+                }
                 break;
             case MessageType.InputMouse:
                 var mouse = Messages.DecodeMouse(p);
                 if (perms?.Control == true && _monitor is { } mon)
+                {
+                    TrackMouse(mouse);
                     Inject(() => _platform.Input.Mouse(mouse, mon));
+                }
                 break;
             case MessageType.InputText:
                 string text = Messages.DecodeText(p, ProtocolLimits.MaxInputTextBytes);
@@ -484,7 +489,7 @@ internal sealed partial class HostSession
             case MessageType.ReleaseAll:
                 Messages.DecodeEmpty(p);
                 if (perms?.Control == true)
-                    Inject(_platform.Input.ReleaseAll);
+                    ReleaseRequested();
                 break;
             case MessageType.Clipboard:
                 string clip = Messages.DecodeText(p, ProtocolLimits.MaxClipboardBytes);

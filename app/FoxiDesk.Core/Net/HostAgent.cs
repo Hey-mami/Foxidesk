@@ -28,6 +28,8 @@ public sealed partial class HostAgent : IAsyncDisposable
     private SslStreamCertificateContext? _serverContext;
     private Task? _runTask;
     private readonly List<SessionSlot> _slots = [];
+    /// <summary>S6-0: Control izinli oturum sayısı (son çıkan genel "hepsini bırak" yapar).</summary>
+    private readonly ControlSessionCounter _controlSessions = new();
     private ScreenFeeds? _screens;
     private Task? _busyTask;
     private int _maxSessions = DefaultMaxSessions;
@@ -368,6 +370,7 @@ public sealed partial class HostAgent : IAsyncDisposable
                 FileActivity = busy ? null : a => OnFileActivity(sid, a),              // S5-2 (+ S5-4 oturum kimliği)
                 PermissionsChanged = busy ? null : p => OnPermissionsChanged(sid, p),  // S5-2
                 Tools = busy ? null : Tools,
+                ControlSessions = _controlSessions, // S6-0
             };
             if (!slot.Attach(session))
             {

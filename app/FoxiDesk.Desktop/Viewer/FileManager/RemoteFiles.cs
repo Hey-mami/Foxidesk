@@ -81,6 +81,12 @@ public sealed class SampleRemoteFiles : IRemoteFiles
     /// <summary>Testler: true ise indirme/gönderme <c>ct</c> iptal edilene dek bekler.</summary>
     public bool Hang { get; set; }
 
+    /// <summary>Testler: verilen yol listelenirken fırlatılacak hata (null = yok).</summary>
+    public Func<string, Exception?>? ListFault { get; set; }
+
+    /// <summary>Testler: verilen yol indirilirken fırlatılacak hata (null = yok).</summary>
+    public Func<string, Exception?>? DownloadFault { get; set; }
+
     public void SetPermissions(bool read, bool write)
     {
         CanRead = read;
@@ -98,6 +104,7 @@ public sealed class SampleRemoteFiles : IRemoteFiles
     public Task<RemoteListing> ListAsync(string path, CancellationToken ct)
     {
         lock (ListCalls) ListCalls.Add(path);
+        if (ListFault?.Invoke(path) is { } fault) throw fault;
         if (!CanRead) throw new RemoteFileException(RemoteFileReasons.NoPermission);
         if (!_dirs.TryGetValue(path, out var list))
             return path.Length > 0 && IsDir(path) ? Task.FromResult(new RemoteListing(path, [], false)) : throw new RemoteFileException(RemoteFileReasons.NotFound);
@@ -113,6 +120,7 @@ public sealed class SampleRemoteFiles : IRemoteFiles
     public async Task<FileTransferResult> DownloadAsync(string remotePath, string localFolder, IProgress<FileTransferProgress>? progress, CancellationToken ct)
     {
         var name = RemotePathRules.LastSegment(remotePath);
+        if (DownloadFault?.Invoke(remotePath) is { } fault) throw fault;
         if (!CanRead) return FileTransferResult.Fail(name, 0, RemoteFileReasons.NoPermission);
         try
         {

@@ -289,6 +289,27 @@ public sealed class FileBrowseTests : IDisposable
     }
 
     [Fact]
+    public async Task Unexpected_listing_error_answers_io_immediately()
+    {
+        // S6-0: kök sağlayıcısındaki beklenmeyen hata viewer'ı 30 sn bekletmez; hemen "io" yanıtı, bağlantı sürer.
+        var h0 = new Harness(FakeConsent.Accept(Read));
+        h0.Platform.FileRoots = new ThrowingRoots();
+        await using var h = await Harness.StartAsync(h0);
+        await using var s = await ConnectAsync(h);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(RemoteFileReasons.Io, (await ListFails(s, "")).Reason);
+        Assert.Equal(RemoteFileReasons.Io, (await ListFails(s, "R/Belgeler")).Reason);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), sw.Elapsed.ToString());
+        Assert.False(s.Closed.Task.IsCompleted);
+    }
+
+    private sealed class ThrowingRoots : IFileRoots
+    {
+        public IReadOnlyList<FileRoot> GetRoots() => throw new InvalidOperationException("kök sağlayıcı bozuk");
+        public IReadOnlyList<string> ExcludedPaths => [];
+    }
+
+    [Fact]
     public async Task Host_toggles_file_read_during_session()
     {
         await using var h = await StartAsync(NoRead);

@@ -7,6 +7,14 @@
 - Her push'ta indirilebilir `FoxiDesk-win-x64` (tek exe) ve `foxidesk-relay` üretiliyor (Actions → çalıştırma → Artifacts).
 - Güvenlik: `docs/threat-model.md`, `docs/security-checklist.md` (tek açık ❌: B-1, ürün sahibi kararıyla v0.1'de kabul).
 
+## S6-0 bağımsız inceleme düzeltmeleri (dal `faz/ci-s6-fix`, `faz/3-urun`'a henüz birleştirilmedi)
+- 8 bulgu kapatıldı (CHANGELOG "Düzeltildi (S6-0)"). Güvenlik özeti: çizim kaplaması tek grup saydamlığı ≤ %50 + en fazla
+  12 px + yalnızca kontrol izinli oturum → gizlilik perdesi olarak kullanılamaz; GDI yakalama `CAPTUREBLT` (viewer kaplamayı
+  görür); oturum başına tuş bırakma; sohbet/çizim tamponu sınırlı (50/oturum, 16 oturum) ve oturum bitince atılır.
+- Gerçek makinede bakılacaklar: çok sayıda üst üste çizimde ekranın yarı görünür kalması, GDI yedeğinde (DXGI yoksa)
+  kaplamanın viewer'da görünmesi ve imleç titremesi (CAPTUREBLT bazı sistemlerde imleci titretebilir), bantta ikinci
+  izleyicinin klasör menüsü.
+
 ## Sohbet + ekranda çizim (S5-1, dal `faz/ci-s5-1`)
 - Protokol §4.4 (0x60–0x62; 0x63–0x6F ayrılmış), API `docs/core-api.md` sonu. Durum oturum başına (S5-4 çoklu viewer için hazır:
   `SendChatAsync(sessionId, …)`, `SetAnnotationAllowed(sessionId, …)`, `ChatMessage.Sender`).

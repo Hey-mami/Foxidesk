@@ -94,7 +94,13 @@ internal sealed class ScreenFeeds(IHostPlatform platform, Timings timings)
         {
             if (ReferenceEquals(f, except) || f.Fault is not null)
                 continue;
-            if (monitor is null ? f.Requested is null || f.CurrentIsPrimary : f.CurrentIndex == monitor || (f.CurrentIndex < 0 && f.Requested == monitor))
+            // monitor null (yeni izleyici, birincil): yalnızca ŞU AN birincildeki (veya birincil için açılıp henüz
+            // hazır olmayan) yakalayıcı. Requested null ile açılıp sonra RequestSelect ile başka monitöre geçmiş tek
+            // kullanıcılı yakalayıcı eşleşmez (S6-0: ikinci izleyici ilkinin seçtiği monitörde başlamasın).
+            bool match = monitor is null
+                ? (f.CurrentIsPrimary && !f.SelectPending) || (f.CurrentIndex < 0 && f.Requested is null)
+                : f.CurrentIndex == monitor || (f.CurrentIndex < 0 && f.Requested == monitor);
+            if (match)
                 return f;
         }
         return null;
@@ -207,6 +213,9 @@ internal sealed class ScreenFeed : IDisposable
         if (_fault is { } f)
             throw new InvalidOperationException("Ekran yakalama başlatılamadı.", f);
     }
+
+    /// <summary>Monitör değişikliği istendi ama yakalama iş parçacığı henüz uygulamadı.</summary>
+    public bool SelectPending => Volatile.Read(ref _pendingSelect) >= 0;
 
     public void RequestSelect(int monitor)
     {

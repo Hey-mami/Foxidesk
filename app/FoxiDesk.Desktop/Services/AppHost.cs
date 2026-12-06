@@ -41,6 +41,8 @@ public sealed partial class AppHost : IMainActions, IDisposable
     private readonly HostSessionsViewModel _sessions;
     /// <summary>S5-1: oturum başına sohbet + çizim (oturum kimliğine göre).</summary>
     private readonly Dictionary<string, HostCollab> _collabs = [];
+    /// <summary>S6-0: sohbet/çizim olayları oturum kimliğine göre; oturumun HostCollab'ı oluşana kadar tamponlanır.</summary>
+    private readonly CollabInbox _collabInbox = new();
     private TrayIcon? _tray;
     private IKnownHosts? _knownHosts;
     private string? _discoveryError;
@@ -198,8 +200,15 @@ public sealed partial class AppHost : IMainActions, IDisposable
             };
             // S5-3: oturum araçları. Kullanıcı uygulamasında katılımsız erişim yok: yeniden başlatma her seferinde sorulur.
             agent.Tools = new FoxiDesk.Windows.Tools.WindowsSessionTools(() => _toolsUi, () => false, serviceMode: false);
-            agent.SessionStarted += info => _ui.BeginInvoke(() => OnSessionStarted(info));
-            agent.SessionEnded += (info, reason) => _ui.BeginInvoke(() => OnSessionEnded(info, reason));
+            agent.SessionStarted += info => _ui.BeginInvoke(() => OnSessionStarted(agent, info));
+            agent.SessionEnded += (info, reason) =>
+            {
+                _collabInbox.Remove(info.SessionId); // S6-0: bekleyen sohbet/çizim atılır
+                _ui.BeginInvoke(() => OnSessionEnded(info, reason));
+            };
+            // S6-0: tek abonelik; onaydan hemen sonra gelen sohbet/çizim HostCollab oluşana kadar bekler (kaybolmaz).
+            agent.ChatReceived += (info, m) => _collabInbox.PostChat(info.SessionId, m);
+            agent.AnnotationReceived += (info, e) => _collabInbox.PostAnnotation(info.SessionId, e);
             // S5-2: bant aktarım göstergesi ve "Dosya alabilir" izninin güncel durumu (yalnızca ad/boyut; yol yok).
             // S5-4: oturum kimliğine göre ilgili satıra.
             agent.SessionFileActivity += (id, a) => _ui.BeginInvoke(() =>
@@ -331,8 +340,15 @@ public sealed partial class AppHost : IMainActions, IDisposable
         _service = null;
         var h = _host;
         _host = null;
-        CloseSessionUi();
-        if (h == null) return;
+        if (h == null)
+        {
+            CloseSessionUi();
+            return;
+        }
+        // S6-0: önce oturumlar kesilir, bant/oturum arayüzü EN SON kapanır — akış sürerken bantsız an olmasın.
+        try { h.Agent.DisconnectActiveSession(); }
+        catch (Exception ex) { AppLog.Error("Oturumlar kesilemedi", ex); }
+        await h.Cts.CancelAsync();
         if (h.Discovery != null)
         {
             try
@@ -345,7 +361,6 @@ public sealed partial class AppHost : IMainActions, IDisposable
             }
             RefreshDevices();
         }
-        await h.Cts.CancelAsync();
         try
         {
             await h.Run.WaitAsync(TimeSpan.FromSeconds(5));
@@ -362,6 +377,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
         {
             AppLog.Error("HostAgent kapatılamadı", ex);
         }
+        CloseSessionUi(); // oturumlar bitti (veya ajan kapandı): şimdi bant kapanabilir
         h.Platform.Dispose();
         h.Cts.Dispose();
         _vm.MyId = null;
@@ -374,6 +390,15 @@ public sealed partial class AppHost : IMainActions, IDisposable
         _closeAfterShutdown = true;
         var h = _host;
         _host = null;
+        try
+        {
+            h?.Agent.DisconnectActiveSession(); // S6-0: önce oturumlar, sonra bant
+            h?.Cts.Cancel();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Kapatma sırasında hata", ex);
+        }
         try
         {
             CloseSessionUi();
@@ -483,9 +508,16 @@ public sealed partial class AppHost : IMainActions, IDisposable
     /// S5-4: her yeni izleyici bant listesine eklenir (bant zaten açıksa aynı bant büyür — bantsız an olmaz) ve
     /// bildirim balonu bu kişiyi ayrıca duyurur.
     /// </summary>
-    private void OnSessionStarted(SessionInfo info)
+    private void OnSessionStarted(HostAgent agent, SessionInfo info)
     {
-        if (_host == null) return; // durdurulurken gelen geç olay
+        if (_host?.Agent != agent)
+        {
+            // S6-0: host durdurulurken/başka ajan: bu oturum bantsız akmasın — hemen kesilir.
+            try { agent.DisconnectSession(info.SessionId); }
+            catch (Exception ex) { AppLog.Error("Geç oturum kesilemedi", ex); }
+            _collabInbox.Remove(info.SessionId);
+            return;
+        }
         _hostHistory.Started(info); // S5-3 (oturum başına kayıt)
         var session = _sessions.Add(info);
         WireSessionFiles(session); // S5-2
@@ -494,8 +526,12 @@ public sealed partial class AppHost : IMainActions, IDisposable
             _banners = new SessionBanners(_sessions); // her monitörde bir bant (W-4)
             _banners.Show();
         }
-        if (_host?.Agent is { } agent && !_collabs.ContainsKey(info.SessionId))
-            _collabs[info.SessionId] = new HostCollab(agent, session, () => _banners?.BringToFront()); // S5-1: oturum başına
+        if (!_collabs.ContainsKey(info.SessionId))
+        {
+            var collab = new HostCollab(agent, session, () => _banners?.BringToFront()); // S5-1: oturum başına
+            _collabs[info.SessionId] = collab;
+            _collabInbox.Attach(info.SessionId, collab); // S6-0: tamponda bekleyenler şimdi teslim edilir
+        }
         var peer = session.PeerName;
         var who = session.HasPeerId ? $"{peer} ({session.PeerId})" : peer;
         _tray ??= new TrayIcon($"{UiText.Product}: {_sessions.Summary}", Disconnect, ShowMain);
@@ -527,6 +563,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
     private void OnSessionEnded(SessionInfo info, string reason)
     {
         _sessions.Remove(info.SessionId);
+        _collabInbox.Remove(info.SessionId);
         if (_collabs.Remove(info.SessionId, out var collab)) collab.Dispose(); // S5-1: o kişinin sohbet/çizimi kapanır
         AppLog.Info($"Host oturumu bitti ({reason}); bağlı kalan: {_sessions.Count}.");
         _hostHistory.Ended(info.SessionId, reason); // S5-3
@@ -549,6 +586,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
     {
         foreach (var c in _collabs.Values) c.Dispose(); // S5-1: sohbet pencereleri + çizim kaplamaları kapanır, geçmiş silinir
         _collabs.Clear();
+        _collabInbox.Clear();
         _hostHistory.Ended(null, "closed"); // S5-3: açık kalan kayıt varsa kapanır
         _banners?.CloseAll();
         _banners = null;
