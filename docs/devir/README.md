@@ -1,0 +1,52 @@
+# Devir notu (başka bir Claude oturumu/hesabı için)
+
+Son güncelleme: 2026-12-06. Bu dosya, işi başka bir oturumun kaldığı yerden sürdürmesi içindir.
+Önce oku: `CLAUDE.md`, `PLAN.md` (§5 güvenlik kuralları pazarlık konusu değil), `docs/TEAM.md`, `docs/BACKLOG.md`.
+
+## Ürün sahibi hakkında
+- Türkçe konuşur, yazılıma yeni başlıyor: kısa, sade açıklama; kopyala-yapıştır komutlar.
+- Telefondan takip ediyor olabilir.
+- Commit yazarı `Claude <noreply@anthropic.com>`; her commit push edilir. Commit mesajlarında model adı geçmez.
+
+## Kararlar
+- Önce şirket içi kullanım. Yönetimi (teknik ekip) ikna etmek için istemci kusursuz olmalı.
+- Sıra:
+  1. Hız (Sprint 7).
+  2. İkinci bağımsız hata avı.
+  3. Görünüm cilası (ekran görüntüsü + düzen raporu).
+  4. Arkadaş testi (yerel ağ exe).
+  5. Teknik sunum + canlı demo senaryosu.
+- Domain işleri (S6-1/2/3/4) sürüyor ama öncelik istemci kalitesinde.
+- Kerberos-only: NTLM'e düşme varsayılan olarak kapalı. Domain grubu yalnızca müşteri ağı/VPN içindir; internetten erişim ileride teknisyen sertifikasıyla.
+- WiX (MSI) onaylandı. ADR-008 yazılmalı; lisans (OSMF ücreti) ürün sahibine sorulmalı.
+- Gizlilik/kara ekran modu YOK (Kural 1).
+
+## Dallar
+| Dal | Durum |
+|---|---|
+| `faz/3-urun` | Entegrasyon dalı. Sprint 5 + S6-0 düzeltmeleri birleşik; CI yeşil olmalı. Exe: Actions → son yeşil koşu → `FoxiDesk-Desktop-win-x64` |
+| `faz/ci-s6-msi` | S6-1 MSI (WiX) + S6-2 GPO/ADMX. Yarım; ayrıntı o daldaki `docs/devir/s6-msi.md` |
+| `faz/ci-s6-ad` | S6-3 domain grubuyla katılımsız yetki + S6-4 Olay Günlüğü/bilgisayar adı. Yarım; `docs/devir/s6-ad.md` |
+| `faz/ci-s7-perf` | Sprint 7 hız (P1–P7, bkz. `docs/arge/hiz-akicilik.md` §6). Yarım; `docs/devir/s7-perf.md` |
+| `faz/ci-s3-6`, `faz/ci-s3-8` | Sunucu tarafı, durduruldu (WIP) |
+
+## Nasıl devam edilir
+1. `git fetch origin`. Yarım dalların her birinde devir notunu oku, işi bitir.
+2. CI'ı yeşile getir (`gh run list --branch <dal>`; iş logları `gh api repos/Hey-mami/foxidesk/actions/jobs/<id>/logs`).
+3. İncele ve `faz/3-urun`'a birleştir. Önerilen sıra:
+   1. s7-perf
+   2. s6-msi
+   3. s6-ad
+
+   Birleştirmede çakışma beklenen yerler: `HostSession.cs`, `AppHost.cs`, `ScreenshotRunner.cs`, `CHANGELOG.md`, `docs/protocol.md`.
+   Her birleştirmeden sonra:
+   ```bash
+   dotnet build FoxiDesk.sln -c Release -p:EnableWindowsTargeting=true
+   dotnet test app/FoxiDesk.Tests -c Release
+   ```
+4. Sonra ikinci hata avı: bağımsız, salt okunur inceleme (Core + Windows + Desktop). Ardından bulguların düzeltilmesi.
+5. İki hesap aynı anda aynı dala yazmasın: bir oturum çalışırken diğeri dursun.
+
+## Ar-Ge raporları
+- `docs/arge/hiz-akicilik.md`: darboğazlar ve Sprint 7 planı.
+- `docs/arge/genel.md`: rakipler, MSP gereksinimleri, güvenlik kapısı (S3-8 CA anahtarı şifreleme → S3-7 B-1), altyapı/maliyet, KVKK, kararlar K1–K14.
