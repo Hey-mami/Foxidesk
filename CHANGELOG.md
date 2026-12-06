@@ -12,6 +12,18 @@
   viewer host'un ID'sine bağlanır, host'taki onay penceresinde "Kabul et"e UI Automation ile basılır (ürüne arka kapı yok),
   oturumun başladığı denetim kaydından doğrulanır, her adımın ekran görüntüsü artifact olur. Exe artifact'leri bu iş
   geçmeden yayınlanmaz. Betik: `.github/scripts/duman-iki-ornek.ps1`.
+- Duman testi genişletildi (hepsi gerçek arayüzle, UI Automation + gerçek fare girdisi):
+  - Ret yolu: host "Reddet" → viewer "Bağlantı reddedildi / Karşı taraf bağlantıyı reddetti." kartını gösterir, oturum
+    başlamaz, denetimde `reject` (`start` yok); ardından aynı viewer yeniden bağlanabilir.
+  - İzinli kabul: onay penceresinde "Fare ve klavyeyi kullanabilir" ve "Dosya gönderebilir" açılır; `start` kaydında
+    `control` ve `file` izinleri doğrulanır.
+  - Fare: viewer sağda, Not Defteri (host tarafı) solda; viewer'ın uzak ekranındaki noktaya gerçek fare hareketi →
+    host imleci Not Defteri'nin ortasına gider (birkaç piksel tolerans); gerçek tıklama → Not Defteri öne gelir.
+  - Dosya gönderme: viewer'ın dosya yöneticisinden host'a rastgele içerikli dosya → host'un İndirilenler klasöründe
+    aynı SHA256, denetimde `file_received`.
+  - Klavye bilerek test edilmez: iki kopya aynı masaüstünde olduğundan enjekte edilen tuşlar viewer'a geri düşer (döngü).
+  - UI Automation için: onay penceresindeki dosya izni kutusu (`FilesBox`), viewer bitti kartı (`EndTitleText`,
+    `EndBodyText`, `CardCloseButton`) adlandırıldı; uzak ekran yüzeyi ekran okuyuculara "Uzak ekran" bölmesi olarak görünür.
 
 ### Düzeltildi (duman testinin bulduğu)
 - Yerel ağda ID ile bağlanırken host henüz duyurulmadıysa (uygulama yeni açıldı) hemen "ID ağda bulunamadı" deniyordu:

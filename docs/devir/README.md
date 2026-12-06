@@ -32,14 +32,15 @@ Son güncelleme: 2026-12-06 (2. oturum). Bu dosya, işi başka bir oturumun kald
 ## Sıradaki
 1. Ürün sahibinin iki bilgisayarda denemesi (docs/HIZLI-TEST.md, docs/HIZ-TESTI.md). Donanım kodlayıcı, gerçek domain elle.
 2. Duman testi (CI `duman (iki kopya)`, `.github/scripts/duman-iki-ornek.ps1`) hazır; exe yayını ona bağlı. İleride: ekranın
-   gerçekten geldiğini piksel düzeyinde doğrula, fare tıklaması gönder.
+   gerçekten geldiğini piksel düzeyinde doğrula (fare tıklaması artık gönderiliyor, bkz. 5).
 3. Görünüm cilası → arkadaş testi → teknik sunum (BACKLOG "Karar notu").
 4. Kalan kararsız testler (yeniden koşturmada geçti): FileBrowseTests.Limits_busy_truncation_and_oversize,
    DomainAuthWindowsTests.Event_log_writes_metadata (EventLog Access denied), LanTests.Discovery_announce_is_seen_and_expires,
    SchannelInnerTlsTests.Cng_host… ve EndToEndTests.Select_monitor… (tanılama eklendi, neden henüz görülmedi).
    Windows CI artık test projelerini sırayla koşturuyor (-m:1).
-5. Duman testine eklenecekler (ürün sahibine önerildi, onay bekliyor): klavye/fare gerçekten gidiyor mu (Not Defteri),
-   Reddet yolu, dosya gönderme; sonra 10 dk uzun oturum ve MSI/servis sürümüyle duman.
+5. Duman testi eklemeleri: Reddet yolu, izinli kabul, fare (hareket + Not Defteri'ne tıklama) ve dosya gönderme
+   (SHA256) TAMAM (`faz/ci-duman2`). Kalan: klavye (aynı masaüstünde döngü yapar; ayrı makine/oturum gerekir),
+   ekranın piksel düzeyinde geldiğini doğrulama, 10 dk uzun oturum, MSI/servis sürümüyle duman.
 6. Ürün kararı bekleyen: S7 P5 kuyruk yaşı payı (50 ms) gerçek ağ titreşiminde pencereyi 2'de tutabilir — gerçek ağda ölç.
 
 ## Birleştirme notu (S6-msi + S6-ad)
