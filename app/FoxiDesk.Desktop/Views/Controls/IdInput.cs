@@ -51,7 +51,7 @@ public static class IdInput
         foreach (var c in e.Text)
         {
             if (char.IsAsciiDigit(c) || c == ' ') continue;
-            if (allowIp && c is '.' or ':') continue;
+            if (allowIp && (c is '.' or ':' or '-' || char.IsAsciiLetter(c))) continue; // S6-4: IP veya bilgisayar adı
             e.Handled = true;
             return;
         }

@@ -17,7 +17,8 @@ public sealed partial class SessionViewModel : ObservableObject
     public SessionViewModel(SessionInfo info)
     {
         Info = info;
-        var name = UiText.PeerNameOrNull(info.PeerName);
+        // S6-3: domain kimliğiyle doğrulanan kullanıcı (ALAN\kullanıcı) beyan edilen addan önce gelir.
+        var name = UiText.PeerNameOrNull(info.DomainUser) ?? UiText.PeerNameOrNull(info.PeerName);
         HasName = name != null;
         PeerName = name ?? "Adını belirtmeyen biri";
         PeerNameInSentence = name ?? "adını belirtmeyen biri";

@@ -23,7 +23,7 @@
         <TextBox x:Name="Target" Style="{StaticResource TextBox.Id}" Text="{Binding TargetText, UpdateSourceTrigger=PropertyChanged}"
                  c:Field.Placeholder="{Binding TargetPlaceholder}" c:IdInput.AllowIp="{Binding IsLanMode}"
                  c:Field.HasError="{Binding TargetError, Converter={x:Static c:NullToBool.Instance}}"
-                 AutomationProperties.Name="Uzak cihazın ID'si, 9 hane">
+                 AutomationProperties.Name="{Binding TargetPlaceholder}">
           <TextBox.InputBindings>
             <KeyBinding Key="Return" Command="{Binding ConnectCommand}"/>
           </TextBox.InputBindings>
@@ -33,12 +33,26 @@
       </Grid>
       <!-- S4-2: katılımsız bağlanma (şifre yalnızca bu bağlantı için kullanılır, saklanmaz). -->
       <CheckBox Style="{StaticResource CheckBox.Default}" Margin="2,10,0,0" IsChecked="{Binding UnattendedConnect}"
-                Content="Katılımsız bağlan (onay beklemeden, şifreyle)"/>
+                Content="Katılımsız bağlan (onay beklemeden)"/>
       <StackPanel Margin="2,6,0,0" Visibility="{Binding UnattendedConnect, Converter={x:Static c:VisibleIf.Instance}}">
-        <PasswordBox x:Name="UnattendedPassword" Style="{StaticResource PasswordBox.Default}" MaxLength="256"
-                     AutomationProperties.Name="Katılımsız erişim şifresi"/>
-        <TextBlock Style="{StaticResource Text.Hint}" Margin="2,4,0,0" TextWrapping="Wrap"
-                   Text="Karşı bilgisayarda servis kurulu, katılımsız erişim açık ve bu cihaz izin listesinde olmalı. Şifre saklanmaz."/>
+        <!-- S6-3: yöntem — şifre veya Windows (domain) hesabı. -->
+        <Border Style="{StaticResource Segmented}" Margin="0,0,0,8">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Style="{StaticResource RadioButton.Segment}" GroupName="UnattendedMethod" Content="Şifreyle"
+                         IsChecked="{Binding PasswordConnect}"/>
+            <RadioButton Style="{StaticResource RadioButton.Segment}" GroupName="UnattendedMethod" Content="Windows hesabımla bağlan"
+                         IsChecked="{Binding DomainConnect}"/>
+          </StackPanel>
+        </Border>
+        <StackPanel Visibility="{Binding PasswordConnect, Converter={x:Static c:VisibleIf.Instance}}">
+          <PasswordBox x:Name="UnattendedPassword" Style="{StaticResource PasswordBox.Default}" MaxLength="256"
+                       AutomationProperties.Name="Katılımsız erişim şifresi"/>
+          <TextBlock Style="{StaticResource Text.Hint}" Margin="2,4,0,0" TextWrapping="Wrap"
+                     Text="Karşı bilgisayarda servis kurulu, katılımsız erişim açık ve bu cihaz izin listesinde olmalı. Şifre saklanmaz."/>
+        </StackPanel>
+        <TextBlock Style="{StaticResource Text.Hint}" Margin="2,0,0,0" TextWrapping="Wrap"
+                   Visibility="{Binding DomainConnect, Converter={x:Static c:VisibleIf.Instance}}"
+                   Text="Şirket ağında (veya VPN'de) oturum açtığınız Windows hesabı kullanılır; şifre yazılmaz. Karşı bilgisayarda servis kurulu olmalı ve yöneticiniz hesabınızın grubuna izin vermiş olmalı."/>
       </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="2,6,0,0" Visibility="{Binding TargetError, Converter={x:Static c:VisibleIf.Instance}}">
         <c:Icon Data="{StaticResource Icon.alert}" Width="15" Height="15" Foreground="{DynamicResource Brush.DangerText}" Margin="0,0,6,0" VerticalAlignment="Top"/>
@@ -61,7 +75,7 @@
         <TextBlock Text="{Binding DevicesHeader}" Style="{StaticResource Text.GroupLabel}" Margin="0" VerticalAlignment="Center"/>
       </DockPanel>
       <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Text.Hint}" Margin="4,8,4,0"
-                 Text="Listede yalnızca ID ve adres görünür; adlar paylaşılmaz. Doğru cihaz olduğundan emin olmak için ID'yi karşı taraftan teyit edin."/>
+                 Text="Listede ID ve adres görünür; bilgisayar adı yalnızca yöneticiniz açtıysa görünür ve doğrulanmaz. Doğru cihaz olduğundan emin olmak için ID'yi karşı taraftan teyit edin."/>
       <c:Callout DockPanel.Dock="Top" Kind="Warning" Margin="0,0,0,8" Visibility="{Binding DiscoveryError, Converter={x:Static c:VisibleIf.Instance}}">
         <TextBlock Text="{Binding DiscoveryError.Body}"/>
       </c:Callout>
@@ -100,7 +114,7 @@
                     <c:Icon Data="{StaticResource Icon.monitor}" Foreground="{DynamicResource Brush.Text2}" Width="17" Height="17"/>
                   </Border>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding IdText}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Address}">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
@@ -112,6 +126,11 @@
                         </Style>
                       </TextBlock.Style>
                     </TextBlock>
+                    <!-- S6-4: aynı ad birden fazla cihazda: ID'yi teyit edin. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0" Visibility="{Binding NameCollision, Converter={x:Static c:VisibleIf.Instance}}">
+                      <c:Icon Data="{StaticResource Icon.alert}" Width="13" Height="13" Foreground="{DynamicResource Brush.WarningText}" Margin="0,0,4,0"/>
+                      <TextBlock Text="Bu ad başka bir cihazda da var — ID'yi teyit edin" FontSize="12" Foreground="{DynamicResource Brush.WarningText}" TextWrapping="Wrap"/>
+                    </StackPanel>
                   </StackPanel>
                   <TextBlock Grid.Column="2" Text="{Binding Ago}" Style="{StaticResource Text.Hint}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="8,0"/>
                   <Button Grid.Column="3" Style="{StaticResource Button.Secondary}" Content="Bağlan" MinHeight="28" Height="28" Padding="12,0" FontSize="13"

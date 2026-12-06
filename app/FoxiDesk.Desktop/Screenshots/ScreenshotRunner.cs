@@ -244,6 +244,29 @@ public static class ScreenshotRunner
             vm.Session = new SessionViewModel(SampleSession(control: false));
             vm.HostState = HostState.InSession;
         }));
+        // S6-3: katılımsız bağlanma yöntemi "Windows hesabımla bağlan" seçili.
+        yield return ("25-main-connect-domain", () => Main(vm =>
+        {
+            vm.Page = MainPage.Connect;
+            vm.SetDevices(SampleNamedDevices());
+            vm.UnattendedConnect = true;
+            vm.DomainConnect = true;
+            vm.TargetText = "MUHASEBE-PC03";
+        }));
+        // S6-4: duyurulan bilgisayar adları (ilkeyle açık) + aynı ad iki cihazda uyarısı.
+        yield return ("26-main-connect-names", () => Main(vm =>
+        {
+            vm.Page = MainPage.Connect;
+            vm.SetDevices(SampleNamedDevices());
+            vm.SelectedDevice = vm.Devices[0];
+        }));
+        yield return ("27-main-connect-name-ambiguous", () => Main(vm =>
+        {
+            vm.Page = MainPage.Connect;
+            vm.SetDevices(SampleNamedDevices());
+            vm.TargetText = "DEPO-PC";
+            vm.TargetError = "Bu adla ağda birden fazla cihaz var (biri adı taklit ediyor olabilir). Listeden ID'sine bakarak seçin.";
+        }));
 
         yield return ("30-main-devices-list", () => Main(vm =>
         {
@@ -514,6 +537,15 @@ public static class ScreenshotRunner
         new("482913075", new IPEndPoint(IPAddress.Parse("192.168.1.23"), 45000), "şimdi", false),
         new("907112563", new IPEndPoint(IPAddress.Parse("192.168.1.41"), 45000), "şimdi", false),
         new("221498307", new IPEndPoint(IPAddress.Parse("192.168.1.57"), 45001), "4 sn önce", false),
+        new("613052884", new IPEndPoint(IPAddress.Parse("192.168.1.62"), 45000), "18 sn önce", true),
+    ];
+
+    /// <summary>S6-4: ad duyuran cihazlar; "DEPO-PC" iki cihazda (çakışma uyarısı).</summary>
+    private static IEnumerable<LanDeviceItem> SampleNamedDevices() =>
+    [
+        new("482913075", new IPEndPoint(IPAddress.Parse("192.168.1.23"), 45000), "şimdi", false, "MUHASEBE-PC03"),
+        new("907112563", new IPEndPoint(IPAddress.Parse("192.168.1.41"), 45000), "şimdi", false, "DEPO-PC", nameCollision: true),
+        new("221498307", new IPEndPoint(IPAddress.Parse("192.168.1.57"), 45001), "4 sn önce", false, "DEPO-PC", nameCollision: true),
         new("613052884", new IPEndPoint(IPAddress.Parse("192.168.1.62"), 45000), "18 sn önce", true),
     ];
 
