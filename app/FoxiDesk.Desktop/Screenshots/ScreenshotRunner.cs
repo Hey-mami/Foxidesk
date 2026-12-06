@@ -258,6 +258,7 @@ public static class ScreenshotRunner
             vm.SetHistory(SampleHistory());
         }));
         yield return ("34-main-history-empty", () => Main(vm => vm.Page = MainPage.History));
+        yield return ("65-credentials", () => new CredentialWindow("Ayşe Demir — Muhasebe", _ => { }, () => { }));
         yield return ("63-sysinfo", () => new SystemInfoWindow(Viewer.Logic.SystemInfoText.Sample(), "Ayşe Demir — Muhasebe"));
         yield return ("64-restart-confirm", () =>
             new RestartConfirmWindow(new RestartConfirmViewModel("Ali Yılmaz — X Bilişim", DateTime.UtcNow), live: false));

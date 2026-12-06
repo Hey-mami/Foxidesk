@@ -278,6 +278,12 @@ Ayarlar `%ProgramData%\<Ürün>\Service\service.json` (SYSTEM + Administrators),
 | T/I | **Oturum geçmişi dosyası ve CSV dışa aktarma** (formül enjeksiyonu: karşı tarafın bildirdiği ad `=HYPERLINK(...)` olabilir) | Yerel `%LOCALAPPDATA%\<Ürün>\session-history.jsonl`; yalnızca meta veri (başlangıç/bitiş, süre, yön, ID/parmak izi öneki, ad, sabit sözlükten özellik kodları, neden kodu). Okurken her satır düşman kabul edilir (bozuk satır atlanır, metin temizlenir, özellikler sözlükle süzülür), dosya 1 MiB'ı aşınca en eski kayıtlar atılır. CSV'de her hücre tırnaklanır, `= + - @` sekme/CR ile başlayan hücrelere `'` eklenir. Testler: `SessionHistoryTests` | Düşük |
 | D | Kalite tercihi ile host'u zorlama | QUALITY_PREF yalnızca AIMD sınırlarını sabit üç profilden birine çeker; sınırların dışına çıkılamaz | Düşük |
 
+### 4.9 Oturum açma bilgisi yazma (viewer → host, etki alanı şifresi)
+- Şifre yalnızca viewer'daki PasswordBox'ta durur; gönderimden sonra temizlenir. Diske, loga, oturum geçmişine, panoya yazılmaz.
+- Metin mevcut INPUT_TEXT ile iç TLS içinde gider; relay göremez. Host yalnızca "Kontrol" izni varsa yazar (yeni yetki yok).
+- Alan içindeki denetim karakterleri atılır (alan gizlice Enter/Tab basamaz); Tab/Enter yalnızca pencerenin kendisinden eklenir.
+- Kalıntı risk: host'ta tuş kaydedici varsa yazılan şifreyi görür (elle yazmayla aynı). .NET dizeleri bellekte GC'ye kadar kalabilir.
+
 ## 5. Açık bulgular (S1-4)
 
 | ID | Önem | Bulgu | Durum |

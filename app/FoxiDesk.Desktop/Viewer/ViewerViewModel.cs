@@ -748,7 +748,7 @@ public sealed partial class ViewerViewModel : ObservableObject
     }
 
     /// <summary>Karşı tarafın adı; ad yoksa (boş/"?") hedef ID.</summary>
-    private string PeerLabel => ViewerText.PeerNameOrNull(_current?.Session?.PeerName) ?? ViewerText.FormatTarget(_targetId);
+    internal string PeerLabel => ViewerText.PeerNameOrNull(_current?.Session?.PeerName) ?? ViewerText.FormatTarget(_targetId);
 
     private void UpdateTitle()
     {

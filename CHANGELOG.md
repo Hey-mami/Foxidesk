@@ -1,6 +1,11 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Eklendi (oturum açma bilgisi yazma)
+- Viewer → Oturum araçları → **Kullanıcı adı ve şifre yaz…**: uzak bilgisayarın oturum açma / etki alanı (domain) ekranına
+  kullanıcı adı + Tab + şifre (+ isteğe bağlı Enter) klavyeden yazılmış gibi gönderilir (INPUT_TEXT, iç TLS). Aynı pencerede
+  "Ctrl+Alt+Del gönder". Hiçbir yere kaydedilmez/loglanmaz; yalnızca "Kontrol" izni varken çalışır. Yeni protokol kodu yok.
+
 ### Eklendi (S5-4: aynı anda birden fazla bağlantı)
 - Host aynı anda birden fazla viewer kabul eder: varsayılan **2**, Ayarlar → Güvenlik → "Aynı anda bağlantı" ile 1–4.
   Her bağlanan kişi **ayrı onaydan** ve ayrı izinlerden geçer (katılımsızda ayrı kimlik doğrulama); otomatik kabul yok.

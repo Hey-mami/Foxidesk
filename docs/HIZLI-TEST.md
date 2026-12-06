@@ -71,6 +71,12 @@ A'da bağlıyken araç çubuğundaki **çanta simgesi (Oturum araçları)**:
 8. A'da sol menüde **Oturum geçmişi**: az önceki oturumlar (tarih, süre, kullanılanlar) listelenmeli; **CSV olarak kaydet…** dosyası Excel'de açılmalı. B'de de "Bu bilgisayara bağlandı" satırı olmalı.
 9. B'yi kapatın (Wake-on-LAN BIOS'ta açıksa), A'da **Cihazlar → ⋯ → Uyandır**: B açılmalı. ("Uyandır" yalnızca B ile en az bir kez bağlandıktan sonra görünür.)
 
+### Domain şifresi yaz
+1. B kilitliyken veya oturum açma ekranındayken A'dan bağlan (servis modu gerekir; bkz. SERVIS-TEST.md).
+2. A: araç çubuğu → **Oturum araçları** → **Kullanıcı adı ve şifre yaz…**
+3. Gerekirse **Ctrl+Alt+Del gönder**, sonra B'de kullanıcı adı kutusuna tıkla.
+4. `FIRMA\kullanici` ve şifreyi yaz → **Yaz**. B'de oturum açılmalı.
+
 ## Sorun giderme
 
 | Sorun | Çözüm |

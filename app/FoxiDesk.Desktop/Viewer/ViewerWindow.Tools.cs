@@ -40,6 +40,21 @@ public partial class ViewerWindow : IViewerToolsView
         init => _vm.History = value;
     }
 
+    private MenuItem? _credentialItem;
+
+    /// <summary>Oturum açma ekranına (etki alanı dahil) kullanıcı adı + şifre yazdırma penceresi.</summary>
+    private void OpenCredentialWindow()
+    {
+        if (!_vm.CanUseShortcuts) return;
+        Action? sas = _vm.SasCommand.CanExecute(null) ? () => _vm.SasCommand.Execute(null) : null;
+        var w = new CredentialWindow(_vm.PeerLabel, text =>
+        {
+            _vm.SendText(text);
+            FocusRemote();
+        }, sas) { Owner = this };
+        w.ShowDialog();
+    }
+
     private ContextMenu BuildToolsMenu()
     {
         _qualityItems.Clear();
@@ -88,6 +103,13 @@ public partial class ViewerWindow : IViewerToolsView
         quality.Items.Add(_qualityInfoItem);
         menu.Items.Add(quality);
 
+        _credentialItem = new MenuItem
+        {
+            Header = Label("Kullanıcı adı ve şifre yaz…"),
+            ToolTip = "Uzak bilgisayarın oturum açma (etki alanı) ekranına yazar. Hiçbir yere kaydedilmez.",
+        };
+        _credentialItem.Click += (_, _) => OpenCredentialWindow();
+        menu.Items.Add(_credentialItem);
         menu.Items.Add(new MenuItem { Header = Label("Sistem bilgisi…"), Command = _vm.SystemInfoCommand });
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem { Header = Label("Bilgisayarı yeniden başlat…"), Command = _vm.RestartCommand });
@@ -105,6 +127,7 @@ public partial class ViewerWindow : IViewerToolsView
             _captureItem.IsEnabled = _vm.CanUseShortcuts;
         }
         foreach (var (item, p) in _qualityItems) item.IsChecked = _vm.QualityPreset == p;
+        if (_credentialItem != null) _credentialItem.IsEnabled = _vm.CanUseShortcuts;
         if (_qualityInfoItem != null) _qualityInfoItem.Header = Label($"Şu an: {_vm.FpsText} · {_vm.BitrateText}");
     }
 
