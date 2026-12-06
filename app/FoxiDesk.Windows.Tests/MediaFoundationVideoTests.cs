@@ -211,4 +211,60 @@ public sealed class MediaFoundationVideoTests(ITestOutputHelper output)
         Assert.Equal((256, 192), (last!.Width, last.Height));
         dec?.Dispose();
     }
+
+    /// <summary>
+    /// S7 (P4/P6/P7): 1080p ölçüm profili — kaydırma benzeri içerik (her karede ~%6 değişen bant), kare başına kodlama ve
+    /// çözme süresinin ortanca/p95/en büyük değerleri, çözme sırasında Gen2 GC sayısı. Yalnızca sayıları günlüğe yazar
+    /// (CI'da donanım yok: yazılım yolu); eşik yalnızca "çalışıyor" düzeyinde.
+    /// </summary>
+    [WindowsFact]
+    public void Profile_1080p_encode_decode_latency()
+    {
+        const int w = 1920, h = 1080, frames = 60;
+        var factory = new MfVideoEncoderFactory("software");
+        using var enc = factory.Create(VideoCodecs.H264, new VideoEncoderSettings(w, h, 8_000_000, 30));
+        using var dec = MfVideoDecoderFactory.Shared.Create(VideoCodecs.H264, w, h);
+        var screen = Frame(w, h, 0);
+        var encMs = new List<double>();
+        var decMs = new List<double>();
+        int keys = 0, bytes = 0, decoded = 0;
+        int gen2Before = GC.CollectionCount(2);
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int t = 0; t < frames; t++)
+        {
+            // Kaydırma: 64 piksellik bir bant değişir (yazı benzeri çizgiler kayar).
+            int band = (t * 64) % (h - 64);
+            for (int y = band; y < band + 64; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int o = (y * w + x) * 4;
+                    byte v = (byte)(((x / 3 + y + t * 5) % 7) < 2 ? 20 : 235);
+                    screen[o] = v; screen[o + 1] = v; screen[o + 2] = v;
+                }
+            long t0 = Stopwatch.GetTimestamp();
+            var e = enc.Encode(screen, w * 4, forceKeyframe: t == 0);
+            encMs.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+            if (e is null) continue;
+            if (e.Keyframe) keys++;
+            bytes += e.AnnexB.Length;
+            long t1 = Stopwatch.GetTimestamp();
+            var d = dec.Decode(e.AnnexB, e.Keyframe);
+            decMs.Add(Stopwatch.GetElapsedTime(t1).TotalMilliseconds);
+            if (d is not null) decoded++;
+        }
+        int gen2 = GC.CollectionCount(2) - gen2Before;
+        long alloc = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        static string P(List<double> v)
+        {
+            if (v.Count == 0) return "-";
+            var s = v.Order().ToList();
+            return $"ortanca {s[s.Count / 2]:F1} / p95 {s[Math.Min(s.Count - 1, (int)(s.Count * 0.95))]:F1} / en çok {s[^1]:F1} ms";
+        }
+        output.WriteLine($"PERF 1080p kodlayıcı {factory.LastEncoderName} (donanım {enc.IsHardware}, profil {enc.Profile})");
+        output.WriteLine($"PERF 1080p kodlama: {P(encMs)}");
+        output.WriteLine($"PERF 1080p çözme: {P(decMs)}");
+        output.WriteLine($"PERF 1080p {frames} kare, {decoded} çözüldü, anahtar {keys}, {bytes / 1024} KiB, " +
+                         $"Gen2 GC {gen2}, ayrılan {alloc / (1024 * 1024)} MiB");
+        Assert.True(decoded >= frames - 3, $"çözülen {decoded}/{frames}");
+    }
 }
