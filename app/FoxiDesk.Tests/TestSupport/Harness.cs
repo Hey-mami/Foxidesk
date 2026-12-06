@@ -29,13 +29,19 @@ internal static class TestTimings
 
 internal static class Wait
 {
-    public static async Task UntilAsync(Func<bool> condition, string what, int timeoutMs = 10_000)
+    public static Task UntilAsync(Func<bool> condition, string what, int timeoutMs = 10_000) =>
+        UntilAsync(condition, what, null, timeoutMs);
+
+    /// <param name="details">Zaman aşımında iletiye eklenecek durum (tanı).</param>
+    public static async Task UntilAsync(Func<bool> condition, string what, Func<string>? details, int timeoutMs = 10_000)
     {
+        StallWatch.EnsureStarted();
         var deadline = Environment.TickCount64 + timeoutMs;
         while (!condition())
         {
             if (Environment.TickCount64 > deadline)
-                throw new TimeoutException("Beklenen durum oluşmadı: " + what);
+                throw new TimeoutException("Beklenen durum oluşmadı: " + what +
+                                           (details is null ? "" : " — " + details()) + " " + StallWatch.Report());
             await Task.Delay(10);
         }
     }
@@ -59,6 +65,7 @@ internal sealed class Harness : IAsyncDisposable
         ISecureAttention? sas = null, Func<FakePlatform, IHostPlatform>? wrapPlatform = null, bool collab = false,
         FoxiDesk.Core.Service.DomainUnattendedAccess? domainAuth = null)
     {
+        StallWatch.EnsureStarted();
         Platform = new FakePlatform(consent);
         Agent = new HostAgent(Relay.Endpoint, HostIdentity, wrapPlatform?.Invoke(Platform) ?? Platform, Audit)
         {

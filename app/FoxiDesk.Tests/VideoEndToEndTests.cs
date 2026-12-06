@@ -295,7 +295,10 @@ public sealed class VideoEndToEndTests
         var measured = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
         v.RoundTripMeasured += rtt => measured.TrySetResult(rtt);
         var rec = new VideoViewer(v).Start();
-        var rtt = await measured.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Wait.UntilAsync(() => measured.Task.IsCompleted, "RTT ölçümü",
+            () => $"PING/PONG {v.RttCounters}, kapandı: {(rec.Closed.Task.IsCompleted ? rec.Closed.Task.Result : "hayır")}, " +
+                  $"karo {rec.Tiles.Count}");
+        var rtt = await measured.Task;
         Assert.InRange(rtt, TimeSpan.Zero, TimeSpan.FromSeconds(5));
         Assert.NotNull(v.RoundTripTime);
     }
@@ -355,11 +358,21 @@ public sealed class VideoEndToEndTests
         await using var v = await h.ConnectAsync(H264);
         var rec = new VideoViewer(v).Start();
         await Wait.UntilAsync(() => rec.Frames.Count >= 15, "warm-up frames", 20_000);
+        // Tanı: ölçüm penceresinde karelerin geliş zamanları (250 ms'lik dilimler).
+        var arrivals = new ConcurrentQueue<long>();
+        rec.OnFrame = _ => arrivals.Enqueue(Environment.TickCount64);
+        long start = Environment.TickCount64;
         int before = rec.Frames.Count;
         await Task.Delay(2000);
         int frames = rec.Frames.Count - before;
+        long span = Environment.TickCount64 - start;
         Assert.True(h.Sessions.TryPeek(out var session));
-        Assert.True(frames >= 30, $"2 sn'de {frames} kare (pencere {session!.LastWindow}, uçuşta en çok {session.MaxInFlightObserved})");
+        var a = arrivals.ToArray();
+        var slices = string.Join(",", Enumerable.Range(0, 8).Select(i => a.Count(t => t - start >= i * 250 && t - start < (i + 1) * 250)));
+        long maxGap = a.Length < 2 ? -1 : a.Zip(a.Skip(1), (x, y) => y - x).Max();
+        Assert.True(frames >= 30, $"2 sn'de {frames} kare (pencere {session!.LastWindow}, uçuşta en çok {session.MaxInFlightObserved}; " +
+                                  $"ölçüm {span} ms, dilimler [{slices}], en uzun ara {maxGap} ms, taban RTT {session.Adaptive.BaseDelayMs} ms, " +
+                                  $"son ACK gecikmesi {session.Adaptive.LastAckDelayMs} ms, fps {session.Adaptive.Fps}) {StallWatch.Report(5000)}");
         Assert.InRange(session!.MaxInFlightObserved, 3, Timings.Default.MaxUnackedFrames);
         Assert.Equal(0, rec.DecodeErrors);
     }

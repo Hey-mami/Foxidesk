@@ -339,7 +339,9 @@ public sealed class EndToEndTests
         await Wait.UntilAsync(() => !rec.Tiles.IsEmpty, "tiles");
 
         await v.SelectMonitorAsync(1);
-        await Wait.UntilAsync(() => rec.ScreenInfos.Count >= 2, "second screen info");
+        await Wait.UntilAsync(() => rec.ScreenInfos.Count >= 2, "second screen info",
+            () => $"karo {rec.Tiles.Count}, kapandı: {(rec.Closed.Task.IsCompleted ? rec.Closed.Task.Result : "hayır")}, " +
+                  $"yakalayıcı {h.Platform.CapturersCreated}");
         Assert.Equal(1, rec.ScreenInfos.Last().Active);
         await Wait.UntilAsync(() => rec.Tiles.Any(t => t.ScreenWidth == 128 && t.ScreenHeight == 64), "tiles of monitor 1");
 

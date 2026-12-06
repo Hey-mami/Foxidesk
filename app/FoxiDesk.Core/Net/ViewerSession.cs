@@ -66,6 +66,9 @@ public sealed partial class ViewerSession : IAsyncDisposable
     /// <summary>Faz 7: yumuşatılmış gidiş-dönüş süresi (PING/PONG, ~2 sn'de bir); henüz ölçülmediyse null.</summary>
     public TimeSpan? RoundTripTime => _conn.Rtt.Smoothed;
 
+    /// <summary>Tanı (test): PING/PONG sayaçları.</summary>
+    internal (int Sent, int Matched, int Unknown) RttCounters => _conn.Rtt.Counters;
+
     /// <summary>
     /// S4-2: host HELLO'da <c>caps.sas=true</c> bildirdi (servis modu + <c>SoftwareSASGeneration</c> ilkesi).
     /// Ctrl+Alt+Del düğmesi yalnızca bu true ve kontrol izni varken etkinleştirilmelidir.

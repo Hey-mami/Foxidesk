@@ -44,6 +44,8 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
     private readonly bool _providesSamples;
     private readonly uint _outputSize;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private long _nextSampleTime; // tekdüze zaman damgası: bir sonraki örnek en erken bu anda (100 ns)
+    private readonly int _vbvMs;
     private readonly Nv12Frame _nv12;
     private byte[]? _sequenceHeader;
     private int _pendingNeedInput;
@@ -72,9 +74,12 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
     public string Tuning { get; } = "";
 
     /// <exception cref="VideoCodecException">MFT bu ayarlarla yapılandırılamadı.</exception>
-    public MfH264Encoder(MftCandidate candidate, VideoEncoderSettings s, bool align16)
+    /// <param name="vbvMs">Kodlayıcı tamponu (CODECAPI_AVEncCommonBufferSize) milisaniye cinsinden; 0 = kodlayıcının
+    /// varsayılanı (ayarlanmaz). Ürün <see cref="DefaultVbvMs"/> kullanır; farklı değerler yalnızca ölçüm testi içindir.</param>
+    public MfH264Encoder(MftCandidate candidate, VideoEncoderSettings s, bool align16, int vbvMs = DefaultVbvMs)
     {
         _candidate = candidate;
+        _vbvMs = Math.Max(0, vbvMs);
         IsHardware = candidate.Hardware;
         Width = s.Width;
         Height = s.Height;
@@ -124,8 +129,9 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
                 (uint)eAVScenarioInfo.eAVScenarioInfo_DisplayRemoting) ? "ok" : "no"));
             MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonRateControlMode).GUID, MfCommon.RateControlCbr);
             MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonMeanBitRate).GUID, (uint)BitrateBps);
-            tuning.Add("vbv=" + (MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonBufferSize).GUID,
-                VbvBits(BitrateBps)) ? "ok" : "no"));
+            tuning.Add("vbv=" + (_vbvMs == 0 ? "default"
+                : MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonBufferSize).GUID, VbvBits(BitrateBps))
+                    ? _vbvMs.ToString(CultureInfo.InvariantCulture) + "ms" : "no"));
             MfCommon.SetCodecBool(_codecApi, typeof(CODECAPI_AVLowLatencyMode).GUID, true);
             tuning.Add("gop=" + SetGop(s.GopSeconds));
             MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncMPVDefaultBPictureCount).GUID, 0);
@@ -165,8 +171,11 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
         }
     }
 
-    /// <summary>Kodlayıcı tamponu (VBV, bit) ≈ 100 ms veri: kare boyutları düzgün kalır, kuyruk gecikmesi azalır.</summary>
-    private static uint VbvBits(int bitrateBps) => (uint)Math.Max(64_000, bitrateBps / 10);
+    /// <summary>Ürünün kodlayıcı tamponu (VBV), milisaniye veri.</summary>
+    internal const int DefaultVbvMs = 100;
+
+    /// <summary>Kodlayıcı tamponu (VBV, bit) = bit hızı × <see cref="_vbvMs"/>.</summary>
+    private uint VbvBits(int bitrateBps) => (uint)Math.Max(64_000, (long)bitrateBps * _vbvMs / 1000);
 
     /// <summary>GOP'u önce istenen değerle (600 sn ≈ sonsuz), reddedilirse 60 ve 10 sn ile dener. Sonuç tanılama metni.</summary>
     private string SetGop(double gopSeconds)
@@ -255,7 +264,8 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
         if (MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonMeanBitRate).GUID, (uint)bitrateBps))
         {
             BitrateBps = bitrateBps;
-            MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonBufferSize).GUID, VbvBits(bitrateBps)); // isteğe bağlı
+            if (_vbvMs > 0)
+                MfCommon.SetCodecUInt32(_codecApi, typeof(CODECAPI_AVEncCommonBufferSize).GUID, VbvBits(bitrateBps)); // isteğe bağlı
         }
     }
 
@@ -337,7 +347,11 @@ internal sealed unsafe class MfH264Encoder : IVideoEncoder
                 buffer->Unlock();
             }
             buffer->SetCurrentLength((uint)size);
-            long now = _clock.ElapsedTicks * 10_000_000L / Stopwatch.Frequency;
+            // Zaman damgası duvar saatinden (değişken kare hızı: hız denetimi gerçek süreyi görsün) ama tekdüze ve
+            // kare süresinden sık değil: art arda hızlı gelen kareler (ör. ACK sonrası birikmiş kare, testler) üst üste
+            // binen örnek süreleri oluşturmaz, hız denetiminin kare bütçesi koşudan koşuya değişmez.
+            long now = Math.Max(_clock.ElapsedTicks * 10_000_000L / Stopwatch.Frequency, _nextSampleTime);
+            _nextSampleTime = now + _frameDuration;
             sample->SetSampleTime(now);
             sample->SetSampleDuration(_frameDuration);
             var s = sample;
