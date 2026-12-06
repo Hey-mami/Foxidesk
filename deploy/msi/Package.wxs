@@ -9,7 +9,8 @@
   Değişkenler (ProductName vb.) FoxiDesk.Msi.wixproj'da brand/brand.json'dan gelir.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="$(ProductName)"
            Manufacturer="$(Manufacturer)"
            Version="$(ProductVersion)"
@@ -74,11 +75,9 @@
       <ServiceInstall Id="HostService" Name="$(ServiceName)" DisplayName="$(ProductName) Servisi"
                       Description="$(ProductName) uzaktan destek servisi. Her bağlantıda onay sorulur; katılımsız erişim yalnızca yönetici açarsa çalışır."
                       Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
-        <ServiceConfigFailureActions OnInstall="yes" OnReinstall="yes" ResetPeriod="86400">
-          <Failure Action="restart" Delay="5000" />
-          <Failure Action="restart" Delay="10000" />
-          <Failure Action="restart" Delay="60000" />
-        </ServiceConfigFailureActions>
+        <!-- Çökerse 10 sn sonra yeniden başlat; sayaç 1 günde sıfırlanır (MSI'ın kendi tablosu güvenilmez: WIX1149). -->
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
       </ServiceInstall>
       <ServiceControl Id="HostServiceControl" Name="$(ServiceName)" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
     </Component>

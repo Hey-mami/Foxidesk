@@ -13,7 +13,7 @@
 | Kendi MSI'mızı yazmak (msi.dll API) | Bağımlılık yok | Çok iş, hata riski yüksek |
 
 **Karar:** **WiX Toolset 5.0.2** kullanılır, sürüm **sabitlenir**:
-- `deploy/msi/FoxiDesk.Msi.wixproj` → `Sdk="WixToolset.Sdk/5.0.2"` + `WixToolset.Firewall.wixext` 5.0.2 (aynı projenin güvenlik duvarı uzantısı). `packages.lock.json` ile kilitli; CI `--locked-mode` ile geri yükler.
+- `deploy/msi/FoxiDesk.Msi.wixproj` → `Sdk="WixToolset.Sdk/5.0.2"` + `WixToolset.Firewall.wixext` + `WixToolset.Util.wixext` 5.0.2 (aynı projenin güvenlik duvarı ve servis yapılandırma uzantıları). `packages.lock.json` ile kilitli; CI `--locked-mode` ile geri yükler.
 - Proje `FoxiDesk.sln`'ye **eklenmez** (WiX yalnızca Windows'ta çalışır); CI'daki `msi` işi derler ve sessiz kur/kaldır duman testi yapar.
 - Dependabot WiX için **ana sürüm** yükseltmesi önermez (v6+ lisansı aşağıda).
 
@@ -23,7 +23,7 @@
 - FoxiDesk ticari bir ürün olacağı için v6+ kullanmak ücret yükümlülüğü doğurur → **ücretsiz olan 5.0.2 seçildi.**
 - **Dikkat (ürün sahibi kararı bekliyor):** WiX 5'in güvenlik düzeltme desteği 2026-02-05'te bitti (WiX belgelerine göre). Derleme aracı olduğu için risk düşüktür (yalnızca bizim CI'ımızda çalışır, internetten girdi almaz) ama ileride seçenekler: (a) OSMF ücretini ödeyip v6/v7'ye geçmek, (b) WiX'i kaynaktan kendimiz derlemek, (c) 5.0.2'de kalmak.
 
-**ADR-006 ile ilişki:** MS-RL, ADR-006'nın izinli listesinde (MIT/BSD/Apache/ISC) yoktur ama yasaklı listede de değildir (GPL/AGPL/SSPL/ücretli değil). MS-RL "dosya düzeyinde" karşılıklılık ister: yalnızca **WiX'in kendi dosyalarını değiştirip dağıtırsak** o değişiklikleri MS-RL ile açmamız gerekir. Bu ADR şu istisnayı tanımlar: **WiX yalnızca derleme aracıdır**; bizim kodumuza lisans bulaştırmaz. Tek ayrıntı: güvenlik duvarı uzantısı MSI'ın içine WiX'in **değiştirilmemiş** özel eylem DLL'ini (`Wix4FirewallCA`) koyar. Değiştirmeden dağıttığımız için yükümlülüğümüz telif/lisans bildirimini korumaktır (üçüncü taraf bildirimleri dosyasına eklenecek — Faz 8).
+**ADR-006 ile ilişki:** MS-RL, ADR-006'nın izinli listesinde (MIT/BSD/Apache/ISC) yoktur ama yasaklı listede de değildir (GPL/AGPL/SSPL/ücretli değil). MS-RL "dosya düzeyinde" karşılıklılık ister: yalnızca **WiX'in kendi dosyalarını değiştirip dağıtırsak** o değişiklikleri MS-RL ile açmamız gerekir. Bu ADR şu istisnayı tanımlar: **WiX yalnızca derleme aracıdır**; bizim kodumuza lisans bulaştırmaz. Tek ayrıntı: güvenlik duvarı uzantısı MSI'ın içine WiX'in **değiştirilmemiş** özel eylem DLL'lerini (`Wix4FirewallCA`, `Wix4UtilCA`) koyar. Değiştirmeden dağıttığımız için yükümlülüğümüz telif/lisans bildirimini korumaktır (üçüncü taraf bildirimleri dosyasına eklenecek — Faz 8).
 
 **MSI içeriği ve kuralları:**
 - Makine başına kurulum: `C:\Program Files\<Ürün>` (self-contained .NET klasörü: `FoxiDesk.exe` + `FoxiDesk.Service.exe`). Ürün adı, şirket adı, servis adı ve sürüm `brand/brand.json` ve `FoxiDesk.Desktop.csproj`'dan okunur.

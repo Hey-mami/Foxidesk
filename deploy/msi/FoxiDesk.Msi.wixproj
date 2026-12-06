@@ -33,6 +33,8 @@
   <ItemGroup>
     <!-- ADR-008: WiX'in kendi güvenlik duvarı uzantısı (aynı sürüm, MS-RL). -->
     <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
+    <!-- ADR-008: servis hata eylemleri (yeniden başlatma) için util:ServiceConfig (aynı sürüm, MS-RL). -->
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
   </ItemGroup>
   <Target Name="FoxiCheckPayload" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(PayloadDir)FoxiDesk.exe') Or !Exists('$(PayloadDir)FoxiDesk.Service.exe')"
