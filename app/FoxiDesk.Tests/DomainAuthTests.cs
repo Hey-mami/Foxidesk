@@ -357,6 +357,8 @@ public sealed class DomainAuthTests
         Assert.Empty(consent.Requests);
         Assert.Equal("muhasebe-pc03.corp.example", v.DomainAuthTarget);
         Assert.Equal(Spn, Assert.Single(client.Spns));
+        // Hata avı 2: ID ile ilk başarılı karşılıklı doğrulamada SPN bu cihaz için sabitlendi (TOFU).
+        Assert.Equal(Spn, h.KnownHosts.GetDomainSpn(h.HostId));
 
         await Wait.UntilAsync(() => !h.Started.IsEmpty, "session started");
         var info = h.Started.Single();
@@ -453,6 +455,126 @@ public sealed class DomainAuthTests
         // Kötü niyetli host: DOMAIN_AUTH_INFO göndermeden doğrudan kabul eder.
         await host.SendAsync(MessageType.Consent, Messages.EncodeConsent(new ConsentMessage(true, new Permissions(true, true, false), null)));
         Assert.Equal(CloseReasons.DomainAuthFailed, await rec.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    // ── Hata avı 2: SPN denetimi (KrbRelay sınıfı: kötü niyetli host başka hizmete bilet ister) ──────────────
+    [Theory]
+    [InlineData("pc03", "pc03.corp.example", true)]
+    [InlineData("PC03", "pc03.corp.example", true)]
+    [InlineData("pc03.corp.example", "PC03.CORP.EXAMPLE", true)]
+    [InlineData("pc03.corp.example.", "pc03.corp.example", true)]
+    [InlineData("pc03.corp.example", "pc03", true)]
+    [InlineData("pc03", "pc03", true)]
+    [InlineData("pc03", "dc01.corp.example", false)]
+    [InlineData("pc03.corp.example", "pc03.other.example", false)]
+    [InlineData("pc03.corp.example", "dc01.corp.example", false)]
+    [InlineData("pc03", "pc031.corp.example", false)]
+    [InlineData("pc03", "pc0", false)]
+    [InlineData("corp", "pc03.corp.example", false)]
+    public void Spn_host_must_match_connected_name(string name, string spnHost, bool ok) =>
+        Assert.Equal(ok, DomainSpnRules.HostMatches(name, spnHost));
+
+    [Fact]
+    public async Task Viewer_refuses_ticket_when_host_asks_for_a_different_spn_than_the_pinned_one()
+    {
+        var auth = new FakeDomainAuthenticator { Spn = "HOST/dc01.corp.example" }; // kötü niyetli host: DC'nin SPN'i
+        await using var h = await Harness.StartAsync(new Harness(FakeConsent.Reject(), domainAuth: Access(auth)));
+        h.KnownHosts.PinDomainSpn(h.HostId, Spn); // bu ID daha önce muhasebe-pc03 olarak doğrulanmıştı
+        var client = new FakeDomainClient();
+        await using var v = await h.ConnectDomainAsync(client);
+        var rec = new ViewerRecorder(v).Start();
+        Assert.Equal(CloseReasons.DomainSpnMismatch, await rec.Closed.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Empty(client.Spns); // Begin HİÇ çağrılmadı: bilet yok
+        Assert.Null(v.DomainAuthTarget);
+        Assert.Equal(Spn, h.KnownHosts.GetDomainSpn(h.HostId)); // sabit değer değişmedi
+        Assert.DoesNotContain("unattended_ok", h.Audit.Names);
+    }
+
+    [Theory]
+    [InlineData("muhasebe-pc03", null, true)]
+    [InlineData("muhasebe-pc03.corp.example", null, true)]
+    [InlineData("pc07", null, false)]
+    [InlineData("pc07.corp.example", null, false)]
+    [InlineData(null, null, true)]              // ID: ilk kullanım (TOFU)
+    [InlineData(null, "HOST/pc07.corp.example", false)]
+    [InlineData(null, "HOST/MUHASEBE-PC03.corp.example", true)]
+    public async Task Viewer_checks_spn_against_name_or_pin_before_requesting_a_ticket(string? name, string? pinned, bool begins)
+    {
+        using var hostId = SoftwareDeviceIdentity.CreateEphemeral();
+        using var viewerId = SoftwareDeviceIdentity.CreateEphemeral();
+        var (hc, vc) = await SecurityTests.HandshakeAsync(hostId, viewerId, new MemoryKnownHosts());
+        await using var host = new PeerConnection(hc.Stream, TestTimings.Fast);
+        var pins = new MemoryKnownHosts();
+        if (pinned is not null)
+            pins.PinDomainSpn("lan:482913075", pinned);
+        var client = new FakeDomainClient();
+        await using var v = new ViewerSession(new PeerConnection(vc.Stream, TestTimings.Fast), "482913075", vc, "Host", TestTimings.Fast)
+        {
+            DomainAuthClient = client,
+            UnattendedRequested = true,
+            DomainSpn = new DomainSpnExpectation(name, "lan:482913075", pins),
+        };
+        string? started = null;
+        v.DomainAuthStarted += t => started = t;
+        var rec = new ViewerRecorder(v).Start();
+        await host.SendAsync(MessageType.DomainAuthInfo, DomainAuthMessages.EncodeInfo(new DomainAuthInfo(Spn, "Kerberos")));
+        if (begins)
+        {
+            var f = await host.ReadWithTimeoutAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            Assert.Equal(MessageType.DomainAuthToken, f.Type);
+            Assert.Equal(Spn, Assert.Single(client.Spns));
+            Assert.Equal("muhasebe-pc03.corp.example", started);
+        }
+        else
+        {
+            Assert.Equal(CloseReasons.DomainSpnMismatch, await rec.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Empty(client.Spns);
+            Assert.Null(started);
+            Assert.Equal(pinned, pins.GetDomainSpn("lan:482913075"));
+        }
+    }
+
+    [Fact]
+    public async Task Viewer_without_pin_store_refuses_domain_auth_by_id()
+    {
+        using var hostId = SoftwareDeviceIdentity.CreateEphemeral();
+        using var viewerId = SoftwareDeviceIdentity.CreateEphemeral();
+        var (hc, vc) = await SecurityTests.HandshakeAsync(hostId, viewerId, new MemoryKnownHosts());
+        await using var host = new PeerConnection(hc.Stream, TestTimings.Fast);
+        var client = new FakeDomainClient();
+        await using var v = new ViewerSession(new PeerConnection(vc.Stream, TestTimings.Fast), "482913075", vc, "Host", TestTimings.Fast)
+        {
+            DomainAuthClient = client,
+            UnattendedRequested = true,
+            DomainSpn = new DomainSpnExpectation(null, "482913075", null),
+        };
+        var rec = new ViewerRecorder(v).Start();
+        await host.SendAsync(MessageType.DomainAuthInfo, DomainAuthMessages.EncodeInfo(new DomainAuthInfo(Spn, "Kerberos")));
+        Assert.Equal(CloseReasons.DomainAuthFailed, await rec.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(client.Spns);
+    }
+
+    [Fact]
+    public void File_known_hosts_persists_spn_pins_and_rejects_bad_ones()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fd-spn-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(dir, "known_hosts.json");
+            var a = new FileKnownHosts(path);
+            Assert.Null(a.GetDomainSpn("482913075"));
+            a.PinDomainSpn("482913075", Spn);
+            Assert.Throws<ArgumentException>(() => a.PinDomainSpn("482913075", "HTTP/x"));
+            Assert.Equal(Spn, new FileKnownHosts(path).GetDomainSpn("482913075"));
+            File.WriteAllText(path, "{\"version\":1,\"hosts\":{},\"spns\":{\"1\":\"cifs/dc01\"}}");
+            Assert.Throws<InvalidDataException>(() => new FileKnownHosts(path));
+            File.WriteAllText(path, "{\"version\":1,\"hosts\":{}}"); // eski biçim
+            Assert.Null(new FileKnownHosts(path).GetDomainSpn("1"));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
     }
 
     [Fact]

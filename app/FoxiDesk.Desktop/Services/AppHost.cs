@@ -188,7 +188,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
             platform.Downloads.FileSaved += (name, _) => _ui.BeginInvoke(() => OnFileSaved(name));
             // S6-4: Olay Günlüğü kaynağı (MSI kaydeder) varsa denetim oraya da yazılır; yoksa yalnızca dosya.
             IAuditLog audit = EventLogAuditLog.SourceExists()
-                ? new CompositeAuditLog(new JsonLinesAuditLog(AppPaths.AuditFile()), new EventLogAuditLog(() => DomainPolicy.Read().WriteEventLog))
+                ? new CompositeAuditLog(new JsonLinesAuditLog(AppPaths.AuditFile()), new EventLogAuditLog(DomainPolicy.WriteEventLog)) // hata avı 2: hafif okuma (UI iş parçacığında donma yok)
                 : new JsonLinesAuditLog(AppPaths.AuditFile());
             var agent = lan
                 ? new HostAgent(new LanHostOptions(), _identity, platform, audit) { ChatEnabled = true, AnnotationSupported = true } // S5-1
@@ -529,6 +529,8 @@ public sealed partial class AppHost : IMainActions, IDisposable
     private void PollPolicy()
     {
         if (++_policyTick % 5 != 0) return;
+        // Hata avı 2 (W-6): ad yayını ilkesi (AllowLanNameBroadcast) kapatılınca/açılınca duyuru yeniden başlatmasız güncellenir.
+        _host?.Discovery?.SetAnnounceName(AnnouncedName());
         var p = HostPolicyReader.Current();
         if (p == _policy) return;
         AppLog.Info("Kurum ilkesi değişti.");
@@ -742,13 +744,24 @@ public sealed partial class AppHost : IMainActions, IDisposable
 
     public void RetryHost() => _ = RestartHostAsync();
 
+    /// <summary>Hata avı 2: "ateşle ve unut" çağrılarında istisna sessizce kaybolmaz — loglanır ve hata durumu gösterilir.</summary>
     private async Task RestartHostAsync()
     {
-        await StopHostAsync();
-        _vm.HostError = null;
-        _vm.HostState = HostState.Starting;
-        ApplyModeUi();
-        StartHost();
+        try
+        {
+            await StopHostAsync();
+            _vm.HostError = null;
+            _vm.HostState = HostState.Starting;
+            ApplyModeUi();
+            StartHost();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Host yeniden başlatılamadı", ex);
+            _vm.HostError = new ErrorText("Bağlantı kabul edilemiyor", "Bağlantı kabul etme yeniden başlatılamadı. Ayrıntı app.log dosyasında.");
+            _vm.HostErrorCode = "error";
+            _vm.HostState = HostState.Error;
+        }
     }
 
     public void RefreshDevices()
@@ -761,7 +774,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
         _vm.HostWarning = _service != null
             ? new ErrorText($"{UiText.Product} servisi bağlantıları kabul ediyor",
                 "Bu bilgisayara gelen bağlantılar servis tarafından kabul edilir: onay penceresi ve üstteki bant yine bu ekranda görünür."
-                + (_service.UnattendedEnabled ? " Katılımsız erişim AÇIK (Ayarlar › Güvenlik)." : ""))
+                + (_service.UnattendedEnabled && _policy.UnattendedAllowed ? " Katılımsız erişim AÇIK (Ayarlar › Güvenlik)." : ""))
             : _discoveryError != null ? UiText.HostDiscoveryWarning(_discoveryError, UiText.LocalIPv4()) : null;
     }
 
@@ -786,7 +799,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
     /// <summary>S6-4: yerel ağ duyurusunda bilgisayar adı — yalnızca ilke <c>AllowLanNameBroadcast=1</c> ise.</summary>
     private static string? AnnouncedName()
     {
-        if (!DomainPolicy.Read().AnnounceComputerName) return null;
+        if (!DomainPolicy.AnnounceComputerName()) return null;
         var name = Environment.MachineName;
         return HostNames.IsValidComputerName(name) ? name : null;
     }
@@ -808,7 +821,7 @@ public sealed partial class AppHost : IMainActions, IDisposable
         if (!_vm.UnattendedConnect) return true;
         if (_vm.DomainConnect)
         {
-            auth = new UnattendedAuth(null, new NegotiateDomainClient { AllowNtlm = DomainPolicy.Read().DomainAuthAllowNtlm == true });
+            auth = new UnattendedAuth(null, new NegotiateDomainClient { AllowNtlm = DomainPolicy.ReadFlag(ManagedPolicyRegistrySource.DomainAuthAllowNtlm) == true });
             return true;
         }
         var password = _vm.TakeUnattendedPassword();

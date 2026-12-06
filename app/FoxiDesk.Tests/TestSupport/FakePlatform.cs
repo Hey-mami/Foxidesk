@@ -294,9 +294,14 @@ internal sealed class MemoryAuditLog : IAuditLog
     public IEnumerable<string> Names => Events.Select(e => e.Event);
 }
 
-internal sealed class MemoryKnownHosts : IKnownHosts
+internal sealed class MemoryKnownHosts : IKnownHosts, IDomainSpnPins
 {
     public ConcurrentDictionary<string, byte[]> Hosts { get; } = new();
+    public ConcurrentDictionary<string, string> Spns { get; } = new();
+
+    public string? GetDomainSpn(string targetKey) => Spns.TryGetValue(targetKey, out var s) ? s : null;
+
+    public void PinDomainSpn(string targetKey, string spn) => Spns[targetKey] = spn;
 
     public KnownHostResult Check(string targetId, byte[] spkiSha256, out byte[]? expected)
     {

@@ -76,6 +76,9 @@ public class DomainUiTests
     {
         Assert.Contains("Windows hesabıyla", ViewerText.EndTitle("domain_denied"), StringComparison.Ordinal);
         Assert.Contains("Kerberos", ViewerText.EndReason("domain_auth_failed"), StringComparison.Ordinal);
+        Assert.Contains("bilet", ViewerText.EndReason("domain_spn_mismatch"), StringComparison.Ordinal);
+        Assert.Equal("Güvenlik uyarısı", ViewerText.EndTitle("domain_spn_mismatch"));
+        Assert.Equal("Windows hesabıyla doğrulanıyor: pc03.corp.example", ViewerText.DomainAuthInProgress("pc03.corp.example"));
         Assert.Equal("Ad bulunamadı", ViewerText.ErrorTitle("lan_name_not_found", lan: true));
         Assert.Contains("DNS", ViewerText.LanMessage(LanErrorCodes.NameNotFound), StringComparison.Ordinal);
     }

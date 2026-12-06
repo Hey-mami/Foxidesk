@@ -93,6 +93,22 @@ public interface IKnownHosts
     void Trust(string targetId, byte[] spkiSha256);
 }
 
+/// <summary>
+/// Hata avı 2: "Windows hesabımla bağlan" için host'un bildirdiği Kerberos hizmet adının (SPN, <c>HOST/pc03.corp…</c>)
+/// TOFU sabitlemesi. ID/IP ile bağlanıldığında viewer SPN'i adla karşılaştıramaz; ilk başarılı karşılıklı doğrulamada
+/// SPN bu depoya yazılır, sonraki bağlantılarda farklı SPN isteyen host'a bilet ÜRETİLMEZ (KrbRelay sınıfı saldırı).
+/// <see cref="FileKnownHosts"/> bunu uygular; <see cref="IKnownHosts"/> bu arabirimi uygulamıyorsa ID ile domain
+/// doğrulaması reddedilir (güvenli taraf).
+/// </summary>
+public interface IDomainSpnPins
+{
+    /// <summary>Anahtar (<see cref="IKnownHosts"/> ile aynı: relay'de ID, yerel ağda <c>lan:&lt;ID&gt;</c>) için sabit SPN; yoksa null.</summary>
+    string? GetDomainSpn(string targetKey);
+
+    /// <summary>SPN'i sabitler (yalnızca karşılıklı doğrulama tamamlandıktan sonra çağrılır).</summary>
+    void PinDomainSpn(string targetKey, string spn);
+}
+
 public sealed record AuditEvent(
     DateTimeOffset Time,
     string Event,          // request | accept | reject | start | end | error

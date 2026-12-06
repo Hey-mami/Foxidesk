@@ -208,6 +208,8 @@ internal sealed class KnownHostsFileDto
 {
     public int Version { get; set; } = 1;
     public Dictionary<string, string>? Hosts { get; set; }
+    /// <summary>Hata avı 2: hedef anahtarı → sabitlenmiş domain SPN'i (<see cref="Net.IDomainSpnPins"/>). Eski dosyada yok.</summary>
+    public Dictionary<string, string>? Spns { get; set; }
 }
 
 internal sealed class AuditLineDto

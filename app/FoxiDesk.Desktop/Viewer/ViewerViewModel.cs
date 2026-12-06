@@ -614,6 +614,12 @@ public sealed partial class ViewerViewModel : ObservableObject
         a.Session = s;
         _targetId = s.TargetId; // yerel ağda IP ile bağlanıldıysa: anahtardan türetilen ID
         s.ConsentReceived += r => Post(a, () => OnConsent(a, r));
+        // Hata avı 2: hangi bilgisayar hesabına Windows bileti verildiği bağlanırken görünür.
+        s.DomainAuthStarted += target => Post(a, () =>
+        {
+            if (a.Ended || State != ViewerState.AwaitingConsent) return;
+            CardTitle = ViewerText.DomainAuthInProgress(target);
+        });
         s.ScreenInfoReceived += (mons, active) => Post(a, () => OnScreenInfo(a, mons, active));
         var video = new VideoPresenter(VideoDecoders);
         a.Video = video;

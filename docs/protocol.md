@@ -220,6 +220,12 @@ V: DOMAIN_AUTH_TOKEN (Kerberos AP-REQ, kanal bağlı) →
   SSPI'ye verir. Belirteç başka bir TLS bağlantısına aktarılırsa (MITM/relay saldırısı) SSPI reddeder.
 - **SPN:** `HOST/<bilgisayar>.<dns soneki>` (bilgisayar hesabının kendiliğinden kayıtlı adı; servis SYSTEM olarak çalışır).
   Viewer bileti bu SPN için ister; host'ta SPN ilkesi (ExtendedProtectionPolicy) de denetlenir.
+- **Viewer SPN'i denetler (hata avı 2):** SPN tamamen host'tan geldiği için viewer bilet istemeden önce: yalnızca `HOST/`
+  sınıfı; kullanıcı adla/DNS adıyla bağlandıysa SPN'in bilgisayar kısmı o adla eşleşmeli (kısa ad ↔ FQDN'in ilk etiketi,
+  büyük/küçük harf duyarsız); ID veya IP ile bağlandıysa SPN o cihaz için **TOFU ile sabitlenir** (ilk başarılı karşılıklı
+  doğrulamada) ve sonra değişirse bilet üretilmez. Uymazsa viewer belirteç göndermeden kapatır (yerel neden
+  `domain_spn_mismatch`, kabloda `error`). Amaç: kötü niyetli host'un başka bir hizmete (ör. `HOST/dc01…`) bilet aldırıp
+  aktarması (KrbRelay sınıfı). Viewer, doğrulanan bilgisayar adını bağlanırken gösterir.
 - **Karşılıklı doğrulama zorunlu:** viewer, kabul eden CONSENT geldiğinde kendi bağlamı Kerberos ile *tamamlanmış ve
   karşılıklı doğrulanmış* değilse oturumu kapatır (protokol). Taklit düzeyi yalnızca **Identification**: host belirteçle
   teknisyen adına hiçbir kaynağa erişemez.

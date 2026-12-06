@@ -142,7 +142,8 @@ kayıt defteri yolu ve olay kaynağı `brand/brand.json`'daki adla değişir (`B
 
 ### 3.1. Grup İlkesi değerleri
 Yol: `HKLM\Software\Policies\FoxiDesk` (yalnızca yöneticiler/GPO yazar; servis her denemede okur, yeniden başlatma gerekmez).
-Değer yoksa "yapılandırılmamış" sayılır; DWORD yalnızca `0` veya `1` kabul edilir (başka değer/tür = yapılandırılmamış).
+Değer yoksa "yapılandırılmamış" sayılır; DWORD `0` = kapalı, sıfırdan farklı her sayı = açık (yukarıdaki genel ilkelerle
+aynı kural); yanlış tür (ör. metin) = yapılandırılmamış. 64 bit kayıt defteri görünümü okunur.
 
 | Değer | Tür | Varsayılan | Anlamı |
 |---|---|---|---|

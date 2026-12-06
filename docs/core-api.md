@@ -151,7 +151,9 @@ public static class RelayErrorCodes
 // (FOXIDESK_VIDEO=jpeg → H.264 kapalı, =software → yalnızca yazılım kodlayıcı).
 
 // Kalıcı dosya tabanlı uygulamalar
-public sealed class FileKnownHosts : IKnownHosts { public FileKnownHosts(string path); }
+public sealed class FileKnownHosts : IKnownHosts, IDomainSpnPins { public FileKnownHosts(string path); }
+// Hata avı 2: domain SPN TOFU sabitlemesi (anahtar IKnownHosts ile aynı: ID veya "lan:<ID>"; dosyada "spns" alanı).
+public interface IDomainSpnPins { string? GetDomainSpn(string targetKey); void PinDomainSpn(string targetKey, string spn); }
 public sealed class JsonLinesAuditLog : IAuditLog { public JsonLinesAuditLog(string path); }
 ```
 
@@ -506,6 +508,11 @@ public interface IDomainAuthClient { IDomainAuthContext Begin(string spn, string
 public sealed class NegotiateDomainClient : IDomainAuthClient { bool AllowNtlm { init; } } // yalnızca Kerberos; AllowNtlm = teknisyen GPO'su
 ViewerOptions.DomainAuth   // IDomainAuthClient?; UnattendedPassword ile birlikte verilemez
 ViewerSession.DomainAuthRequested / DomainAuthTarget       // hedef bilgisayar (SPN'in host kısmı)
+ViewerSession.DomainAuthStarted   // event Action<string>: SPN denetimi geçti, Kerberos başlıyor (arayüz "Windows hesabıyla doğrulanıyor: …")
+// Hata avı 2 — SPN denetimi (bilet istenmeden önce): adla bağlanıldıysa SPN'in host kısmı o ad olmalı (kısa ad ↔ FQDN'in
+// ilk etiketi, harf duyarsız); ID/IP ile bağlanıldıysa IKnownHosts'un IDomainSpnPins'indeki sabit SPN'e eşit olmalı (ilk
+// başarılı karşılıklı doğrulamada yazılır). Uymazsa Closed("domain_spn_mismatch"); IKnownHosts IDomainSpnPins değilse ID
+// ile domain doğrulaması Closed("domain_auth_failed").
 
 // FoxiDesk.Core.Service — host
 public sealed record ManagedPolicy { bool? DomainAuthEnabled; IReadOnlyList<string>? DomainAuthGroups; bool? DomainAuthRequireKnownDevice;

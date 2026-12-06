@@ -77,7 +77,8 @@ public static class ViewerConnector
             }
         }
 
-        return await HelloAsync(channel, id, localName, options, timings, ct).ConfigureAwait(false);
+        return await HelloAsync(channel, id, localName, options, timings,
+            new DomainSpnExpectation(null, id, knownHosts as IDomainSpnPins), ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -128,7 +129,7 @@ public static class ViewerConnector
 
         var socket = await TryConnectTcpAsync(endpoint, timings.RelayHandshakeTimeout, ct).ConfigureAwait(false)
             ?? throw new RelayException(RelayErrorCodes.Unreachable, "Cihaza TCP bağlantısı kurulamadı.");
-        return await CompleteLanAsync(socket, want, identity, localName, knownHosts, options, timings, ct).ConfigureAwait(false);
+        return await CompleteLanAsync(socket, want, null, identity, localName, knownHosts, options, timings, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -173,6 +174,8 @@ public static class ViewerConnector
             .Where(a => a.AddressFamily == AddressFamily.InterNetwork).Distinct().Take(4).ToList();
         if (v4.Count == 0)
             throw new RelayException(LanErrorCodes.NameNotFound, "Bilgisayar adı çözülemedi.");
+        // Hata avı 2: domain doğrulamasında host'un SPN'i bu adla eşleşmeli. IP yazıldıysa ad yok: SPN TOFU ile sabitlenir.
+        string? spnName = IPAddress.TryParse(name, out _) ? null : name;
         var probe = TimeSpan.FromMilliseconds(Math.Min(1500, timings.RelayHandshakeTimeout.TotalMilliseconds));
         LanIdMismatchException? mismatch = null;
         foreach (var address in v4)
@@ -186,7 +189,7 @@ public static class ViewerConnector
                     continue;
                 try
                 {
-                    return await CompleteLanAsync(socket, want, identity, localName, knownHosts, options, timings, ct).ConfigureAwait(false);
+                    return await CompleteLanAsync(socket, want, spnName, identity, localName, knownHosts, options, timings, ct).ConfigureAwait(false);
                 }
                 catch (LanIdMismatchException ex) when (want is not null)
                 {
@@ -224,7 +227,7 @@ public static class ViewerConnector
         }
     }
 
-    private static async Task<ViewerSession> CompleteLanAsync(Socket socket, string? want, IDeviceIdentity identity, string localName,
+    private static async Task<ViewerSession> CompleteLanAsync(Socket socket, string? want, string? connectedName, IDeviceIdentity identity, string localName,
         IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
     {
         var stream = new NetworkStream(socket, ownsSocket: true);
@@ -262,7 +265,8 @@ public static class ViewerConnector
             await lanChannel.Stream.DisposeAsync().ConfigureAwait(false);
             throw new LanIdMismatchException(want, actualId);
         }
-        return await HelloAsync(lanChannel, actualId, localName, options, timings, ct).ConfigureAwait(false);
+        return await HelloAsync(lanChannel, actualId, localName, options, timings,
+            new DomainSpnExpectation(connectedName, LanId.KnownHostsKey(actualId), knownHosts as IDomainSpnPins), ct).ConfigureAwait(false);
     }
 
     private static void ValidateOptions(ViewerOptions options)
@@ -279,7 +283,8 @@ public static class ViewerConnector
     }
 
     private static async Task<ViewerSession> HelloAsync(
-        SecureChannelResult channel, string id, string localName, ViewerOptions options, Timings timings, CancellationToken ct)
+        SecureChannelResult channel, string id, string localName, ViewerOptions options, Timings timings,
+        DomainSpnExpectation domainSpn, CancellationToken ct)
     {
         var conn = new PeerConnection(channel.Stream, timings);
         bool ok = false;
@@ -317,6 +322,7 @@ public static class ViewerConnector
                 PeerSupportsAnnotation = hello.Annotate,
                 UnattendedRequested = options.UnattendedPassword is not null || options.DomainAuth is not null,
                 DomainAuthClient = options.DomainAuth,
+                DomainSpn = domainSpn, // hata avı 2
             };
         }
         catch (ProtocolException)

@@ -224,31 +224,40 @@ public sealed class DomainAuthWindowsTests(ITestOutputHelper output)
             {
                 key.SetValue(ManagedPolicyRegistrySource.DomainAuthEnabled, 1, RegistryValueKind.DWord);
                 key.SetValue(ManagedPolicyRegistrySource.DomainAuthAllowNtlm, 0, RegistryValueKind.DWord);
-                key.SetValue(ManagedPolicyRegistrySource.LanAnnounceComputerName, 7, RegistryValueKind.DWord); // geçersiz → yok
+                key.SetValue(ManagedPolicyRegistrySource.LanAnnounceComputerName, 7, RegistryValueKind.DWord); // 0/1 dışı sayı → açık (HostPolicy ile aynı)
                 key.SetValue(ManagedPolicyRegistrySource.EventLogEnabled, "1", RegistryValueKind.String);    // tür yanlış → yok
                 key.SetValue(ManagedPolicyRegistrySource.DomainAuthGroups, new[]
                 {
                     "s-1-5-21-1111111111-2222222222-3333333333-1105", "CORP\\IT-Destek", "çöp", "",
                 }, RegistryValueKind.MultiString);
             }
-            var src = new ManagedPolicyRegistrySource(Registry.CurrentUser, path)
+            var src = new ManagedPolicyRegistrySource(RegistryHive.CurrentUser, path)
             {
                 TranslateName = n => n == "CORP\\IT-Destek" ? "S-1-5-21-1111111111-2222222222-3333333333-1200" : null,
             };
             var p = src.Read();
             Assert.True(p.DomainAuthEnabled);
             Assert.False(p.DomainAuthAllowNtlm);
-            Assert.Null(p.LanAnnounceComputerName);
+            Assert.True(p.LanAnnounceComputerName);
             Assert.Null(p.EventLogEnabled);
             Assert.Null(p.DomainAuthRequireKnownDevice);
             Assert.Equal(new[]
             {
                 "S-1-5-21-1111111111-2222222222-3333333333-1105", "S-1-5-21-1111111111-2222222222-3333333333-1200",
             }, p.DomainAuthGroups);
-            Assert.False(p.AnnounceComputerName);
+            Assert.True(p.AnnounceComputerName);
             Assert.True(p.WriteEventLog);
+            // Hata avı 2: hafif tek-değer yolu aynı sonucu verir (grup çevirisi yapmaz).
+            Assert.True(src.AnnounceComputerName());
+            Assert.True(src.WriteEventLog());
+            Assert.True(src.ReadFlag(ManagedPolicyRegistrySource.DomainAuthEnabled));
+            Assert.Null(src.ReadFlag(ManagedPolicyRegistrySource.EventLogEnabled));
+            using (var key = Registry.CurrentUser.OpenSubKey(path, writable: true)!)
+                key.SetValue(ManagedPolicyRegistrySource.EventLogEnabled, 0, RegistryValueKind.DWord);
+            Assert.False(src.WriteEventLog());
+            Assert.False(src.Read().WriteEventLog);
 
-            Assert.Equal(ManagedPolicy.None, new ManagedPolicyRegistrySource(Registry.CurrentUser, path + @"\yok").Read());
+            Assert.Equal(ManagedPolicy.None, new ManagedPolicyRegistrySource(RegistryHive.CurrentUser, path + @"\yok").Read());
         }
         finally
         {
