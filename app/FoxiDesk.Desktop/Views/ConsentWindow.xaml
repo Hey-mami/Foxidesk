@@ -111,7 +111,7 @@
             <Border Style="{StaticResource Separator.Line}" Visibility="{Binding OfferFiles, Converter={x:Static c:VisibleIf.Instance}}"/>
             <DockPanel Margin="14,0" MinHeight="44" Visibility="{Binding OfferFiles, Converter={x:Static c:VisibleIf.Instance}}">
               <c:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.file}" Width="16" Height="16" Foreground="{DynamicResource Brush.Text3}"/>
-              <CheckBox Style="{StaticResource CheckBox.Default}" IsChecked="{Binding AllowFiles}">
+              <CheckBox x:Name="FilesBox" Style="{StaticResource CheckBox.Default}" IsChecked="{Binding AllowFiles}">
                 <StackPanel>
                   <TextBlock Text="Dosya gönderebilir"/>
                   <TextBlock Text="İndirilenler klasörünüze dosya bırakabilir." Style="{StaticResource Text.Hint}"/>

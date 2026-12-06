@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -111,6 +112,20 @@ internal sealed class RemoteSurface : Border
         _keys.Text += t => RemoteTextInput?.Invoke(t);
         _keys.FullscreenToggle += () => FullscreenToggleRequested?.Invoke();
         _keys.StatsToggle += () => StatsToggleRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Erişilebilirlik / UI Automation: yüzey ekran okuyuculara ve otomasyona "Uzak ekran" bölmesi olarak görünür
+    /// (Border varsayılan olarak UIA ağacında yer almaz). Duman testi konumunu buradan okur; davranış değişmez.
+    /// </summary>
+    protected override AutomationPeer OnCreateAutomationPeer() => new SurfaceAutomationPeer(this);
+
+    private sealed class SurfaceAutomationPeer(RemoteSurface owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Pane;
+        protected override string GetClassNameCore() => nameof(RemoteSurface);
+        protected override bool IsControlElementCore() => true;
+        protected override bool IsContentElementCore() => true;
     }
 
     /// <summary>Görüntü var mı (ilk karo geldi mi)?</summary>

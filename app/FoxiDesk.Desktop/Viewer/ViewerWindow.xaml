@@ -488,7 +488,7 @@
 
     <!-- ═══════════ Tuval ═══════════ -->
     <Grid x:Name="CanvasHost" Grid.Row="1" Background="{DynamicResource Viewer.CanvasBrush}" AllowDrop="True" ClipToBounds="True">
-      <v:RemoteSurface x:Name="Surface"/>
+      <v:RemoteSurface x:Name="Surface" AutomationProperties.Name="Uzak ekran"/>
       <v:AnnotationPalette x:Name="AnnotatePalette" Visibility="{Binding AnnotateMode, Converter={StaticResource Viewer.BoolVis}}"/>
 
       <!-- S7: ölçüm paneli (Ctrl+Shift+D). Yalnızca sayılar. -->
@@ -593,8 +593,8 @@
                 </Path.Style>
               </Path>
             </Border>
-            <TextBlock Text="{Binding CardTitle}" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
-            <TextBlock Text="{Binding CardBody}" FontSize="13" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock x:Name="EndTitleText" Text="{Binding CardTitle}" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
+            <TextBlock x:Name="EndBodyText" Text="{Binding CardBody}" FontSize="13" Foreground="{DynamicResource Brush.Text2}" TextAlignment="Center" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding CardHint}" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"
                        Visibility="{Binding ReconnectSecondary, Converter={StaticResource Viewer.BoolVis}}"/>
             <!-- Kapat solda, varsayılan (Primary) sağda. Ret sonrası Yeniden bağlan ikincil. -->
@@ -605,7 +605,7 @@
                       Visibility="{Binding ShowReconnectPrimary, Converter={StaticResource Viewer.BoolVis}}"/>
               <Button Style="{StaticResource Viewer.Button.Secondary}" Content="Yeniden bağlan" Command="{Binding ReconnectCommand}" Margin="0,0,8,0"
                       Visibility="{Binding ShowReconnectSecondary, Converter={StaticResource Viewer.BoolVis}}"/>
-              <Button Style="{StaticResource Viewer.Button.Primary}" Content="Kapat" Command="{Binding CloseCommand}" MinWidth="96"
+              <Button x:Name="CardCloseButton" Style="{StaticResource Viewer.Button.Primary}" Content="Kapat" Command="{Binding CloseCommand}" MinWidth="96"
                       Visibility="{Binding ShowReconnectPrimary, Converter={StaticResource Viewer.InvBoolVis}}"/>
             </StackPanel>
             <TextBlock Text="{Binding CardCode}" FontSize="12" Foreground="{DynamicResource Brush.Text3}" TextAlignment="Center" Margin="0,12,0,0">
