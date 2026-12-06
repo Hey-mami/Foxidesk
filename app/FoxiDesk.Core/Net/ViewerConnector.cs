@@ -45,7 +45,7 @@ public static class ViewerConnector
         IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ValidatePassword(options.UnattendedPassword);
+        ValidateOptions(options);
         ArgumentNullException.ThrowIfNull(relay);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(targetId);
@@ -118,7 +118,7 @@ public static class ViewerConnector
         IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ValidatePassword(options.UnattendedPassword);
+        ValidateOptions(options);
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(knownHosts);
@@ -182,6 +182,13 @@ public static class ViewerConnector
         return await HelloAsync(lanChannel, actualId, localName, options, timings, ct).ConfigureAwait(false);
     }
 
+    private static void ValidateOptions(ViewerOptions options)
+    {
+        ValidatePassword(options.UnattendedPassword);
+        if (options.UnattendedPassword is not null && options.DomainAuth is not null)
+            throw new ArgumentException("Katılımsız şifre ve Windows hesabı birlikte kullanılamaz.", nameof(options));
+    }
+
     private static void ValidatePassword(string? password)
     {
         if (password is not null && (password.Length == 0 || password.Length > ProtocolLimits.MaxUnattendedPasswordChars))
@@ -198,7 +205,13 @@ public static class ViewerConnector
             var codecs = VideoMessages.AdvertisedCodecs(options.Codecs);
             await conn.SendAsync(MessageType.Hello,
                 Messages.EncodeHello(HelloMessage.Create(TextSanitizer.DisplayName(localName), ProtocolLimits.RoleViewer, codecs)
-                    with { Unattended = options.UnattendedPassword is not null, Chat = true, Annotate = true }), ct)
+                    with
+                    {
+                        Unattended = options.UnattendedPassword is not null || options.DomainAuth is not null,
+                        DomainAuth = options.DomainAuth is not null, // S6-3
+                        Chat = true,
+                        Annotate = true,
+                    }), ct)
                 .ConfigureAwait(false);
             var f = await conn.ReadWithTimeoutAsync(timings.HelloTimeout, ct).ConfigureAwait(false);
             if (f.Type != MessageType.Hello)
@@ -219,7 +232,8 @@ public static class ViewerConnector
                 HostSupportsSas = hello.Sas,
                 PeerSupportsChat = hello.Chat,
                 PeerSupportsAnnotation = hello.Annotate,
-                UnattendedRequested = options.UnattendedPassword is not null,
+                UnattendedRequested = options.UnattendedPassword is not null || options.DomainAuth is not null,
+                DomainAuthClient = options.DomainAuth,
             };
         }
         catch (ProtocolException)

@@ -41,6 +41,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
         SecurityCode = channel.SecurityCode;
         PeerFingerprintHex = channel.PeerFingerprintHex;
         PeerName = peerName;
+        _tls = channel.Stream;
     }
 
     public string TargetId { get; }
@@ -139,6 +140,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
             // G/Ç hatası (ör. kapanan bağlantıya PING yazılamadı) bu nedeni ezmemeli.
             FailFileTransfers();
             FailToolWaits();
+            DisposeDomainAuth(); // S6-3
             RaiseClosed(CloseReasons.PreferPeer(reason, _peerReason));
         }
     }
@@ -175,6 +177,8 @@ public sealed partial class ViewerSession : IAsyncDisposable
                         throw new ProtocolException("İkinci CONSENT.");
                     _consentReceived = true;
                     var c = Messages.DecodeConsent(p);
+                    if (c.Accepted)
+                        RequireDomainAuthCompleted(); // S6-3: karşılıklı doğrulama bitmeden kabul yok
                     if (c.Accepted)
                         _permissions = c.Permissions;
                     CoreLog.Raise(ConsentReceived, new ConsentResult(c.Accepted, c.Permissions), nameof(ConsentReceived));
@@ -240,6 +244,12 @@ public sealed partial class ViewerSession : IAsyncDisposable
                 case MessageType.FsPerms:
                     RequireAccepted();
                     await HandleFsMessageAsync(f).ConfigureAwait(false);
+                    break;
+                case MessageType.DomainAuthInfo:  // S6-3
+                    await HandleDomainAuthInfoAsync(p).ConfigureAwait(false);
+                    break;
+                case MessageType.DomainAuthToken: // S6-3
+                    await HandleDomainAuthTokenAsync(p).ConfigureAwait(false);
                     break;
                 case MessageType.FsListRequest: // S5-2: yalnızca viewer → host
                 case MessageType.FsGet:
@@ -418,6 +428,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
     private static string WireReason(string reason) => reason switch
     {
         CloseReasons.Timeout or CloseReasons.Protocol or CloseReasons.Error => reason,
+        CloseReasons.DomainAuthFailed => CloseReasons.Error,
         _ => CloseReasons.User,
     };
 
@@ -433,6 +444,7 @@ public sealed partial class ViewerSession : IAsyncDisposable
     private static string ReasonFor(Exception ex) => ex switch
     {
         ProtocolException => CloseReasons.Protocol,
+        DomainAuthException => CloseReasons.DomainAuthFailed,
         TimeoutException => CloseReasons.Timeout,
         IOException or ObjectDisposedException => CloseReasons.ConnectionLost,
         OperationCanceledException => CloseReasons.User,
