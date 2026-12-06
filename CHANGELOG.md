@@ -1,6 +1,18 @@
 # Değişiklik günlüğü
 
 ## [Yayınlanmadı]
+### Eklendi (duman testi)
+- CI `duman (iki kopya)` işi: gerçek `FoxiDesk.exe` iki ayrı Windows kullanıcısıyla (iki cihaz) yerel ağ modunda açılır;
+  viewer host'un ID'sine bağlanır, host'taki onay penceresinde "Kabul et"e UI Automation ile basılır (ürüne arka kapı yok),
+  oturumun başladığı denetim kaydından doğrulanır, her adımın ekran görüntüsü artifact olur. Exe artifact'leri bu iş
+  geçmeden yayınlanmaz. Betik: `.github/scripts/duman-iki-ornek.ps1`.
+
+### Düzeltildi (duman testinin bulduğu)
+- Onay penceresinde "Kabul et" 1,5 sn sonra etkinleşiyor ama fare/klavye girdisi olmadıkça pasif görünmeye devam ediyordu.
+- Profili yarım kurulmuş (hiç etkileşimli oturum açmamış) bir Windows hesabında AppData yolu boş gelince program
+  "cihaz kimliği oluşturulamadı" ile açılmıyordu: artık ortam değişkenine düşer, göreli yol hiç kullanılmaz.
+- Tek örnek kilidi kullanıcı başına (aynı bilgisayarda farklı Windows kullanıcıları ayrı cihazdır).
+
 ### Düzeltildi (hata avı 2)
 - **Güvenlik — Kerberos bileti yalnızca doğru bilgisayara:** viewer, host'un bildirdiği SPN'i bilet istemeden önce denetler.
   Adla bağlanıldıysa SPN'in bilgisayar kısmı o adla eşleşmeli (kısa ad ↔ FQDN'in ilk etiketi); ID/IP ile bağlanıldıysa SPN

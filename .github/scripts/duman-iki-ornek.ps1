@@ -72,28 +72,6 @@ $sec = ConvertTo-SecureString $pw -AsPlainText -Force
 New-LocalUser -Name 'fxduman' -Password $sec -PasswordNeverExpires -AccountNeverExpires | Out-Null
 $cred = New-Object System.Management.Automation.PSCredential('fxduman', $sec)
 
-# Tanılama: ikinci kullanıcı olarak klasör yolları ve CNG anahtarı oluşturma denemesi.
-$probeDir = 'C:\fxprobe'; New-Item -ItemType Directory -Force $probeDir | Out-Null
-icacls $probeDir /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
-$probe = @'
-$o = 'C:\fxprobe\probe.txt'
-"user=$([Security.Principal.WindowsIdentity]::GetCurrent().Name)" | Out-File $o
-"appdata(env)=$env:APPDATA" | Out-File $o -Append
-"appdata(api)=$([Environment]::GetFolderPath('ApplicationData', 'Create'))" | Out-File $o -Append
-"localappdata(api)=$([Environment]::GetFolderPath('LocalApplicationData', 'Create'))" | Out-File $o -Append
-try {
-  $p = New-Object Security.Cryptography.CngKeyCreationParameters
-  $p.Provider = [Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
-  $k = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, 'FoxiDeskProbe', $p)
-  "cng=ok" | Out-File $o -Append; $k.Delete()
-} catch { "cng=HATA $($_.Exception.GetType().FullName): $($_.Exception.Message)" | Out-File $o -Append }
-'@
-Set-Content (Join-Path $probeDir 'probe.ps1') $probe
-$pp = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $probeDir 'probe.ps1') `
-    -Credential $cred -LoadUserProfile -UseNewEnvironment -WorkingDirectory $probeDir -PassThru -Wait
-Write-Host "probe çıkış kodu: $($pp.ExitCode)"
-if (Test-Path (Join-Path $probeDir 'probe.txt')) { Get-Content (Join-Path $probeDir 'probe.txt') | ForEach-Object { Write-Host "probe: $_" } }
-
 $hostP = $null; $viewP = $null
 try {
     # 3) Host: koşucu kullanıcısı. Viewer: fxduman. İkisi de --lan (ilk kurulum sihirbazı açılmaz).

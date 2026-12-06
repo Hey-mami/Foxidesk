@@ -412,7 +412,7 @@ jobs:
 
   release-artifacts:
     name: release artifacts
-    needs: [go, go-tools, server, dotnet-linux, windows, msi]
+    needs: [go, go-tools, server, dotnet-linux, windows, msi, smoke]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
