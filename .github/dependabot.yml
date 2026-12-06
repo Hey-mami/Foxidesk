@@ -17,6 +17,20 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # ADR-008: WiX 6+ "Open Source Maintenance Fee" EULA'sı ile gelir; ana sürüm yükseltmesi ürün sahibi kararıdır.
+      - dependency-name: 'WixToolset.*'
+        update-types: ['version-update:semver-major']
+
+  # S6-1: MSI projesi (deploy/msi) çözümde değil; yalnızca yama/küçük sürümler önerilir (5.0.x).
+  - package-ecosystem: nuget
+    directory: /deploy/msi
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: 'WixToolset.*'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: gomod
     directory: /relay

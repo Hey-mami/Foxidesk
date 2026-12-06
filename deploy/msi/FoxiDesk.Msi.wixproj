@@ -1,0 +1,43 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    S6-1 (ADR-008): kurumsal dağıtım için MSI paketi (GPO / Intune / SCCM, msiexec /qn).
+    WiX 5.0.2 SABİT: MS-RL lisanslı, ücretsiz. WiX 6+ "Open Source Maintenance Fee" EULA'sı ile gelir
+    (gelir elde eden kullanıcılar ücret öder) — sürüm yükseltmek ADR-008'e göre ürün sahibi kararıdır.
+    Çözüme (FoxiDesk.sln) EKLENMEZ: MSI yalnızca Windows'ta derlenir (CI 'msi' işi).
+    Ürün adı / şirket / sürüm brand/brand.json ve FoxiDesk.Desktop.csproj'dan okunur (elle yazılmaz).
+    İmza YOK: kod imzası ileride, sertifika ürün sahibinin donanım token'ında (PLAN.md §5 madde 8).
+
+    Kullanım (Windows):
+      dotnet publish app/FoxiDesk.Desktop -c Release -r win-x64 (self-contained) -o out/msi-payload  (tam komut: .github/workflows/ci.yml, msi işi)
+      dotnet build deploy/msi/FoxiDesk.Msi.wixproj -c Release -p:PayloadDir=%CD%\out\msi-payload\
+  -->
+  <PropertyGroup>
+    <!-- Kök Directory.Build.props C# ayarları getirir; WiX için yalnızca uyarı=hata ve kilit dosyası anlamlıdır. -->
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Platform>x64</Platform>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\out\msi-payload\</PayloadDir>
+    <PayloadDir>$([MSBuild]::EnsureTrailingSlash('$(PayloadDir)'))</PayloadDir>
+
+    <_BrandJson>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\brand\brand.json'))</_BrandJson>
+    <BrandProductName>$([System.Text.RegularExpressions.Regex]::Replace('$(_BrandJson)', '(?s)^.*?"productName"\s*:\s*"([^"]+)".*$', '$1'))</BrandProductName>
+    <BrandCompanyName>$([System.Text.RegularExpressions.Regex]::Replace('$(_BrandJson)', '(?s)^.*?"companyName"\s*:\s*"([^"]+)".*$', '$1'))</BrandCompanyName>
+    <!-- ServicePaths.ServiceName ile aynı kural: ürün adındaki harf/rakamlar + "Service". -->
+    <BrandServiceName>$([System.Text.RegularExpressions.Regex]::Replace('$(BrandProductName)', '[^A-Za-z0-9]', ''))Service</BrandServiceName>
+    <_DesktopProj>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\app\FoxiDesk.Desktop\FoxiDesk.Desktop.csproj'))</_DesktopProj>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Replace('$(_DesktopProj)', '(?s)^.*?&lt;Version&gt;([0-9]+\.[0-9]+\.[0-9]+)[^&lt;]*&lt;/Version&gt;.*$', '$1'))</ProductVersion>
+
+    <OutputName>$(BrandProductName)-$(ProductVersion)-x64</OutputName>
+    <DefineConstants>ProductName=$(BrandProductName);Manufacturer=$(BrandCompanyName);ServiceName=$(BrandServiceName);ProductVersion=$(ProductVersion);PayloadDir=$(PayloadDir)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ADR-008: WiX'in kendi güvenlik duvarı uzantısı (aynı sürüm, MS-RL). -->
+    <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
+  </ItemGroup>
+  <Target Name="FoxiCheckPayload" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(PayloadDir)FoxiDesk.exe') Or !Exists('$(PayloadDir)FoxiDesk.Service.exe')"
+           Text="MSI içeriği bulunamadı: $(PayloadDir) (önce 'dotnet publish app/FoxiDesk.Desktop ... -o' çalıştırın)." />
+    <Error Condition="'$(BrandProductName)' == '' Or '$(BrandProductName)' == '$(_BrandJson)'" Text="brand.json'dan ürün adı okunamadı." />
+    <Message Importance="high" Text="MSI: $(BrandProductName) $(ProductVersion) ($(BrandCompanyName)), servis $(BrandServiceName), içerik $(PayloadDir)" />
+  </Target>
+</Project>
