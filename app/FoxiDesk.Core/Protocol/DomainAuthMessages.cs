@@ -14,6 +14,12 @@ internal static class DomainAuthMessages
     /// <summary>Protokolde izin verilen güvenlik paketi. v1: yalnızca Kerberos (NTLM bilinçli olarak yok, ADR-009).</summary>
     public const string Kerberos = "Kerberos";
 
+    /// <summary>
+    /// Kerberos alınamazsa NTLM'e düşülebilen SPNEGO. Yalnızca host'ta <c>DomainAuthAllowNtlm</c> ilkesi açıksa gönderilir;
+    /// viewer de kendi ilkesi açık değilse reddeder.
+    /// </summary>
+    public const string Negotiate = "Negotiate";
+
     /// <summary>Test paketi: yalnızca Windows CI'da yerel hesapla döngü testi (üretim istemcisi asla kabul etmez).</summary>
     public const string Ntlm = "NTLM";
 
@@ -24,7 +30,7 @@ internal static class DomainAuthMessages
         ArgumentNullException.ThrowIfNull(info);
         if (!IsValidSpn(info.Spn))
             throw new ArgumentException("Geçersiz SPN.", nameof(info));
-        if (info.Package is not (Kerberos or Ntlm))
+        if (info.Package is not (Kerberos or Negotiate or Ntlm))
             throw new ArgumentException("Geçersiz paket.", nameof(info));
         return JsonSerializer.SerializeToUtf8Bytes(new DomainAuthInfoDto { Spn = info.Spn, Pkg = info.Package },
             CoreJsonContext.Default.DomainAuthInfoDto);
@@ -37,7 +43,7 @@ internal static class DomainAuthMessages
         var d = CoreJsonContext.Parse(p, CoreJsonContext.Default.DomainAuthInfoDto);
         if (d.Spn is not { } spn || !IsValidSpn(spn))
             throw new ProtocolException("DOMAIN_AUTH_INFO.spn geçersiz.");
-        if (d.Pkg is not (Kerberos or Ntlm))
+        if (d.Pkg is not (Kerberos or Negotiate or Ntlm))
             throw new ProtocolException("DOMAIN_AUTH_INFO.pkg geçersiz.");
         return new DomainAuthInfo(spn, d.Pkg);
     }

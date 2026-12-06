@@ -42,16 +42,7 @@ internal sealed partial class HostSession
         }
 
         // Kanal bağı yoksa (platform desteklemiyor) devam edilmez: aradaki bir TLS ucu belirteci başka yere aktarabilirdi.
-        ChannelBinding? binding;
-        try
-        {
-            binding = _channel.Stream.TransportContext?.GetChannelBinding(ChannelBindingKind.Endpoint);
-        }
-        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or PlatformNotSupportedException)
-        {
-            CoreLog.Warn("channel binding unavailable", ex);
-            binding = null;
-        }
+        ChannelBinding? binding = Net.EndpointBinding.ForServer(_channel.Stream);
         if (binding is null)
         {
             Audit("unattended_fail", detail: "domain_no_binding");
@@ -63,7 +54,7 @@ internal sealed partial class HostSession
             IDomainAuthServerContext context;
             try
             {
-                context = access.Begin(binding);
+                context = access.Begin(binding, admission.Package);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

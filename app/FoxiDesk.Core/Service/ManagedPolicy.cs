@@ -20,6 +20,12 @@ public sealed record ManagedPolicy
     /// <summary><c>DomainAuthRequireKnownDevice</c> (DWORD): 1 = viewer cihazı ayrıca izin listesinde olmalı.</summary>
     public bool? DomainAuthRequireKnownDevice { get; init; }
 
+    /// <summary>
+    /// <c>DomainAuthAllowNtlm</c> (DWORD): 1 = Kerberos alınamazsa NTLM'e düşülebilir (Negotiate). Varsayılan KAPALI: yalnızca
+    /// Kerberos (ADR-009). Host'ta ve teknisyen bilgisayarında ayrı ayrı açılmalıdır.
+    /// </summary>
+    public bool? DomainAuthAllowNtlm { get; init; }
+
     /// <summary><c>LanAnnounceComputerName</c> (DWORD): 1 = yerel ağ duyurusunda bilgisayar adı yayınlanır (varsayılan kapalı, W-6).</summary>
     public bool? LanAnnounceComputerName { get; init; }
 
@@ -41,7 +47,9 @@ public interface IManagedPolicySource
 
 /// <summary>S6-3: etkin domain erişim kuralı (ilke + yerel ayar birleşimi).</summary>
 /// <param name="AllowedGroupSids">Büyük harfli, geçerli ve "çok geniş" olmayan grup SID'leri.</param>
-public sealed record DomainAuthPolicy(bool Enabled, IReadOnlyList<string> AllowedGroupSids, bool RequireKnownDevice, bool ByPolicy)
+/// <param name="AllowNtlm">Yalnızca Grup İlkesi açabilir (yerel ayarda yok); varsayılan false = yalnızca Kerberos.</param>
+public sealed record DomainAuthPolicy(bool Enabled, IReadOnlyList<string> AllowedGroupSids, bool RequireKnownDevice, bool ByPolicy,
+    bool AllowNtlm = false)
 {
     public static readonly DomainAuthPolicy Disabled = new(false, [], false, false);
 
@@ -60,7 +68,7 @@ public sealed record DomainAuthPolicy(bool Enabled, IReadOnlyList<string> Allowe
         var sids = groups.Where(DomainSids.IsValid).Select(s => s.ToUpperInvariant())
             .Where(s => !DomainSids.IsTooBroad(s)).Distinct(StringComparer.Ordinal).Take(DomainSids.MaxAllowedGroups).ToList();
         bool knownDevice = policy.DomainAuthRequireKnownDevice ?? local.RequireKnownDevice;
-        return new DomainAuthPolicy(enabled && sids.Count > 0, sids, knownDevice, byPolicy);
+        return new DomainAuthPolicy(enabled && sids.Count > 0, sids, knownDevice, byPolicy, policy.DomainAuthAllowNtlm == true);
     }
 }
 

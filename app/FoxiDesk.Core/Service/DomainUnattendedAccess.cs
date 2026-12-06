@@ -12,7 +12,8 @@ public sealed record DomainAuthAdmission(bool Admitted, string Detail, string? S
 /// S6-3: domain (AD) grubuyla katılımsız erişim kararı (docs/adr/009-domain-kimlik.md). Kurallar:
 /// <list type="bullet">
 /// <item>Varsayılan KAPALI; yalnızca Grup İlkesi veya yönetici ayarı açar; izinli grup yoksa erişim yok.</item>
-/// <item>Yalnızca Kerberos (NTLM kabul edilmez); anonim/misafir/sistem hesabı reddedilir.</item>
+/// <item>Yalnızca Kerberos; NTLM'e düşüş ancak <c>DomainAuthAllowNtlm</c> Grup İlkesi açıksa (varsayılan kapalı).
+///   Anonim/misafir/sistem hesabı reddedilir.</item>
 /// <item>Üyelik grup SID'iyle denetlenir (iç içe gruplar dahil; ad taklit edilemez). Çok geniş gruplar (Domain Users,
 ///   Everyone …) ilkede yazılsa bile yok sayılır.</item>
 /// <item>İsteğe bağlı: viewer cihazı ayrıca katılımsız izin listesinde olmalı.</item>
@@ -91,6 +92,9 @@ public sealed class DomainUnattendedAccess
             return Deny("domain_not_joined");
         if (package != DomainAuthMessages.Kerberos && !(AllowNtlmForTesting && package == DomainAuthMessages.Ntlm))
             return Deny("domain_pkg");
+        // NTLM'e düşüş yalnızca Grup İlkesi açıkça izin verdiyse (varsayılan: yalnızca Kerberos).
+        if (policy.AllowNtlm && package == DomainAuthMessages.Kerberos)
+            package = DomainAuthMessages.Negotiate;
         if (policy.RequireKnownDevice && _isKnownDevice?.Invoke(viewerSpkiSha256) != true)
         {
             RecordFailure(viewerSpkiSha256);
@@ -123,8 +127,8 @@ public sealed class DomainUnattendedAccess
         DomainAuthAdmission Deny(string detail) => new(false, detail, null, package);
     }
 
-    /// <summary>Alışverişi başlatır (bkz. <see cref="IDomainAuthenticator.Begin"/>).</summary>
-    public IDomainAuthServerContext Begin(ChannelBinding? binding) => _authenticator.Begin(binding);
+    /// <summary>Alışverişi başlatır (bkz. <see cref="IDomainAuthenticator.Begin"/>); paket <see cref="Admit"/>'in verdiğidir.</summary>
+    public IDomainAuthServerContext Begin(ChannelBinding? binding, string package) => _authenticator.Begin(binding, package);
 
     /// <summary>
     /// Tamamlanan alışverişten karar: paket Kerberos, hesap anonim/misafir değil, izinli gruplardan birinin üyesi.
@@ -139,12 +143,12 @@ public sealed class DomainUnattendedAccess
             return Fail("domain_incomplete", null);
         string user = TextSanitizer.DisplayName(principal.UserName, 256);
         string? sid = DomainSids.IsValid(principal.UserSid) ? principal.UserSid.ToUpperInvariant() : null;
+        var policy = CurrentPolicy(); // alışveriş sırasında ilke kapatıldıysa yine reddedilir
         if (principal.Package != DomainAuthMessages.Kerberos
-            && !(AllowNtlmForTesting && principal.Package == DomainAuthMessages.Ntlm))
+            && !((AllowNtlmForTesting || policy.AllowNtlm) && principal.Package == DomainAuthMessages.Ntlm))
             return Fail("domain_pkg", principal);
         if (principal.IsAnonymousOrGuest || sid is null)
             return Fail("domain_anonymous", principal);
-        var policy = CurrentPolicy(); // alışveriş sırasında ilke kapatıldıysa yine reddedilir
         if (!policy.Enabled)
             return Fail("domain_disabled", principal);
         bool member = false;

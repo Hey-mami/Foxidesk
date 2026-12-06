@@ -51,7 +51,7 @@ public sealed class DomainAuthTests
         foreach (var bad in new[]
         {
             "{}", "{\"spn\":\"HOST/pc\"}", "{\"pkg\":\"Kerberos\"}", "{\"spn\":5,\"pkg\":\"Kerberos\"}",
-            "{\"spn\":\"HOST/pc\",\"pkg\":\"Negotiate\"}", "{\"spn\":\"HOST/pc\",\"pkg\":\"kerberos\"}",
+            "{\"spn\":\"HOST/pc\",\"pkg\":\"SSP\"}", "{\"spn\":\"HOST/pc\",\"pkg\":\"kerberos\"}",
             "{\"spn\":\"http/pc\",\"pkg\":\"Kerberos\"}", "{\"spn\":\"HOST/\",\"pkg\":\"Kerberos\"}",
             "{\"spn\":\"HOST/pc/extra\",\"pkg\":\"Kerberos\"}", "{\"spn\":\"HOST/p c\",\"pkg\":\"Kerberos\"}",
             "{\"spn\":\"HOST/192.168.1.5\",\"pkg\":\"Kerberos\"}", "{\"spn\":\"HOST/p\\u0131c\",\"pkg\":\"Kerberos\"}",
@@ -60,7 +60,8 @@ public sealed class DomainAuthTests
             Assert.Throws<ProtocolException>(() => DomainAuthMessages.DecodeInfo(Encoding.UTF8.GetBytes(bad)));
         Assert.Throws<ProtocolException>(() => DomainAuthMessages.DecodeInfo(new byte[2000]));
         Assert.Throws<ArgumentException>(() => DomainAuthMessages.EncodeInfo(new DomainAuthInfo("HOST/-x", "Kerberos")));
-        Assert.Throws<ArgumentException>(() => DomainAuthMessages.EncodeInfo(new DomainAuthInfo(Spn, "Negotiate")));
+        Assert.Throws<ArgumentException>(() => DomainAuthMessages.EncodeInfo(new DomainAuthInfo(Spn, "Digest")));
+        Assert.Equal("Negotiate", DomainAuthMessages.DecodeInfo(DomainAuthMessages.EncodeInfo(new DomainAuthInfo(Spn, "Negotiate"))).Package);
     }
 
     [Fact]
@@ -248,6 +249,29 @@ public sealed class DomainAuthTests
     }
 
     [Fact]
+    public void Ntlm_fallback_only_when_policy_explicitly_allows_it()
+    {
+        var spki = Spki(1);
+        var ntlmUser = FakeServerContext.Completed(new DomainPrincipal("CORP\\ali", UserSid, "NTLM", false), Group);
+
+        var kerberosOnly = Access(new FakeDomainAuthenticator());
+        Assert.Equal("Kerberos", kerberosOnly.Admit(spki).Package);
+        Assert.Equal("domain_pkg", kerberosOnly.Complete(spki, ntlmUser).Detail);
+
+        var allowed = Access(new FakeDomainAuthenticator(), Policy(Group) with { AllowNtlm = true });
+        Assert.Equal("Negotiate", allowed.Admit(spki).Package);
+        Assert.Equal(UnattendedOutcome.Granted, allowed.Complete(spki, ntlmUser).Outcome);
+
+        // Yerel ayar (service.json) NTLM'i açamaz; yalnızca ilke.
+        Assert.False(DomainAuthPolicy.Effective(new ServiceConfig(), new ManagedPolicy { DomainAuthEnabled = true, DomainAuthGroups = [Group] }).AllowNtlm);
+        Assert.True(DomainAuthPolicy.Effective(new ServiceConfig(), new ManagedPolicy { DomainAuthEnabled = true, DomainAuthGroups = [Group], DomainAuthAllowNtlm = true }).AllowNtlm);
+
+        // Viewer: ilkesi yoksa host'un "Negotiate" isteğini reddeder.
+        using var binding = new FakeBinding([1]);
+        Assert.Throws<ArgumentException>(() => new NegotiateDomainClient().Begin(Spn, "Negotiate", binding));
+    }
+
+    [Fact]
     public void Failures_back_off_then_lock_per_device_and_success_resets()
     {
         var a = Access(new FakeDomainAuthenticator());
@@ -379,6 +403,26 @@ public sealed class DomainAuthTests
     }
 
     [Fact]
+    public async Task Channel_binding_is_the_same_on_both_ends_and_differs_per_host_key()
+    {
+        using var hostId = SoftwareDeviceIdentity.CreateEphemeral();
+        using var otherHost = SoftwareDeviceIdentity.CreateEphemeral();
+        using var viewerId = SoftwareDeviceIdentity.CreateEphemeral();
+        var (hc, vc) = await SecurityTests.HandshakeAsync(hostId, viewerId, new MemoryKnownHosts());
+        var (hc2, vc2) = await SecurityTests.HandshakeAsync(otherHost, viewerId, new MemoryKnownHosts());
+        using var server = EndpointBinding.ForServer(hc.Stream)!;
+        using var client = EndpointBinding.ForClient(vc.Stream)!;
+        using var other = EndpointBinding.ForClient(vc2.Stream)!;
+        Assert.Equal(BindingBytes(client), BindingBytes(server));
+        Assert.NotEqual(BindingBytes(client), BindingBytes(other));
+        var app = BindingBytes(server)[32..];
+        Assert.Equal("tls-server-end-point:", Encoding.ASCII.GetString(app[..21]));
+        Assert.Equal(SHA256.HashData(hostId.Certificate.RawData), app[21..]);
+        foreach (var s in new[] { hc.Stream, vc.Stream, hc2.Stream, vc2.Stream })
+            await s.DisposeAsync();
+    }
+
+    [Fact]
     public async Task Viewer_rejects_host_that_accepts_without_completing_mutual_authentication()
     {
         using var hostId = SoftwareDeviceIdentity.CreateEphemeral();
@@ -440,7 +484,7 @@ public sealed class DomainAuthTests
                 await v.SendAsync(MessageType.UnattendedAuth, Messages.EncodeUnattendedAuth("dogru-sifre-123"));
                 break;
             case "token_before_info":
-                await v.SendAsync(MessageType.DomainAuthToken, [1, 2, 3]);
+                await v.SendAsync(MessageType.DomainAuthToken, new byte[] { 1, 2, 3 });
                 break;
             default:
                 await v.SendAsync(MessageType.DomainAuthInfo, DomainAuthMessages.EncodeInfo(new DomainAuthInfo(Spn, "Kerberos")));
@@ -470,8 +514,11 @@ public sealed class DomainAuthTests
         public string? ServicePrincipalName => Spn;
         public string Package => PackageName;
 
-        public IDomainAuthServerContext Begin(ChannelBinding? binding)
+        public ConcurrentQueue<string> Packages { get; } = new();
+
+        public IDomainAuthServerContext Begin(ChannelBinding? binding, string package)
         {
+            Packages.Enqueue(package);
             var b = binding is null ? [] : BindingBytes(binding);
             Bindings.Enqueue(b);
             return new FakeServerContext(b) { MemberOf = MemberOf };

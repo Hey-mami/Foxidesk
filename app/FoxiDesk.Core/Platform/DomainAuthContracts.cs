@@ -58,14 +58,15 @@ public interface IDomainAuthenticator
     /// <summary>Viewer'ın bilet isteyeceği hizmet adı (<c>HOST/pc03.sirket.local</c>). Bilgisayar domain üyesi değilse null.</summary>
     string? ServicePrincipalName { get; }
 
-    /// <summary>Kullanılan paket: üretimde her zaman "Kerberos".</summary>
+    /// <summary>Varsayılan paket: üretimde "Kerberos" (ilke NTLM'e izin verirse çağıran "Negotiate" ister).</summary>
     string Package { get; }
 
     /// <summary>
     /// Yeni alışveriş başlatır. <paramref name="binding"/>: iç TLS'in <c>tls-server-end-point</c> kanal bağı — viewer'ın
     /// belirtecindeki bağ bununla eşleşmezse (arada başka bir TLS ucu varsa) doğrulama başarısız olur.
     /// </summary>
-    IDomainAuthServerContext Begin(ChannelBinding? binding);
+    /// <param name="package">"Kerberos" (varsayılan) veya ilke izin verdiyse "Negotiate".</param>
+    IDomainAuthServerContext Begin(ChannelBinding? binding, string package);
 }
 
 /// <summary>
@@ -75,8 +76,8 @@ public interface IDomainAuthenticator
 public interface IDomainAuthClient
 {
     /// <summary>
-    /// Alışveriş başlatır. Paket "Kerberos" değilse veya SPN geçersizse <see cref="ArgumentException"/> (üretim
-    /// istemcisi NTLM'e asla düşmez).
+    /// Alışveriş başlatır. Paket "Kerberos" değilse (veya yerel ilke NTLM'e izin vermiyorken "Negotiate" ise) ya da SPN
+    /// geçersizse <see cref="ArgumentException"/>.
     /// </summary>
     IDomainAuthContext Begin(string servicePrincipalName, string package, ChannelBinding? binding);
 }

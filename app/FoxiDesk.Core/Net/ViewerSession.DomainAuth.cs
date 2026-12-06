@@ -38,15 +38,7 @@ public sealed partial class ViewerSession
             throw new ProtocolException("Beklenmeyen DOMAIN_AUTH_INFO.");
         _domainStarted = true;
         var info = DomainAuthMessages.DecodeInfo(payload);
-        ChannelBinding? binding;
-        try
-        {
-            binding = _tls.TransportContext?.GetChannelBinding(ChannelBindingKind.Endpoint);
-        }
-        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or PlatformNotSupportedException)
-        {
-            binding = null;
-        }
+        ChannelBinding? binding = EndpointBinding.ForClient(_tls);
         if (binding is null)
             throw new DomainAuthException("Kanal bağı alınamadı.");
         _domainBinding = binding;

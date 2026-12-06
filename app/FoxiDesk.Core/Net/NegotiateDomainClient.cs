@@ -20,6 +20,12 @@ namespace FoxiDesk.Core.Net;
 /// </summary>
 public sealed class NegotiateDomainClient : IDomainAuthClient
 {
+    /// <summary>
+    /// S6-3: teknisyen bilgisayarında <c>DomainAuthAllowNtlm</c> Grup İlkesi açıksa true verilir: host "Negotiate"
+    /// isterse Kerberos alınamadığında NTLM'e düşülebilir. Varsayılan false: yalnızca Kerberos.
+    /// </summary>
+    public bool AllowNtlm { get; init; }
+
     /// <summary>Yalnızca Windows CI testleri: NTLM'e izin ver (domain olmayan koşucu). Üretimde açılmaz.</summary>
     internal bool AllowNtlmForTesting { get; init; }
 
@@ -30,8 +36,11 @@ public sealed class NegotiateDomainClient : IDomainAuthClient
     {
         if (!DomainAuthMessages.IsValidSpn(servicePrincipalName))
             throw new ArgumentException("Geçersiz SPN.", nameof(servicePrincipalName));
-        if (package != DomainAuthMessages.Kerberos && !(AllowNtlmForTesting && package == DomainAuthMessages.Ntlm))
-            throw new ArgumentException("Yalnızca Kerberos kabul edilir.", nameof(package));
+        bool ok = package == DomainAuthMessages.Kerberos
+                  || (AllowNtlm && package == DomainAuthMessages.Negotiate)
+                  || (AllowNtlmForTesting && package is DomainAuthMessages.Ntlm or DomainAuthMessages.Negotiate);
+        if (!ok)
+            throw new ArgumentException("Yalnızca Kerberos kabul edilir (NTLM ilkeyle kapalı).", nameof(package));
         ArgumentNullException.ThrowIfNull(binding);
         var auth = new NegotiateAuthentication(new NegotiateAuthenticationClientOptions
         {
@@ -57,9 +66,11 @@ public sealed class NegotiateDomainClient : IDomainAuthClient
                     return new DomainAuthStep(DomainAuthStatus.Continue, output);
                 case NegotiateAuthenticationStatusCode.Completed:
                     // Kerberos'ta karşılıklı doğrulama şart (host'un AP-REP'i); paket değişmiş olamaz.
-                    if (auth.Package != package)
+                    string used = auth.Package;
+                    if (package != DomainAuthMessages.Negotiate ? used != package
+                        : used is not (DomainAuthMessages.Kerberos or DomainAuthMessages.Ntlm))
                         return new DomainAuthStep(DomainAuthStatus.Failed, null, "package");
-                    if (package == DomainAuthMessages.Kerberos && !auth.IsMutuallyAuthenticated)
+                    if (used == DomainAuthMessages.Kerberos && !auth.IsMutuallyAuthenticated)
                         return new DomainAuthStep(DomainAuthStatus.Failed, null, "no_mutual");
                     return new DomainAuthStep(DomainAuthStatus.Completed, output);
                 default:
