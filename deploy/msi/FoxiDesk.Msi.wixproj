@@ -16,6 +16,8 @@
     <InstallerPlatform>x64</InstallerPlatform>
     <Platform>x64</Platform>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- ICE61: AllowSameVersionUpgrades (aynı sürümlü CI derlemeleri birbirini yükseltsin) bilinçli seçim; başka ICE bastırılmaz. -->
+    <SuppressIces>ICE61</SuppressIces>
     <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\out\msi-payload\</PayloadDir>
     <PayloadDir>$([MSBuild]::EnsureTrailingSlash('$(PayloadDir)'))</PayloadDir>
 

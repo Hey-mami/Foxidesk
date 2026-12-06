@@ -38,6 +38,7 @@
     <Feature Id="Main" Title="$(ProductName)" Level="1" AllowAbsent="no">
       <ComponentGroupRef Id="Payload" />
       <ComponentRef Id="AppExe" />
+      <ComponentRef Id="StartMenu" />
       <ComponentRef Id="ServiceExe" />
     </Feature>
   </Package>
@@ -54,14 +55,19 @@
 
     <Component Id="AppExe" Directory="INSTALLFOLDER" Guid="{0B6C3A51-7E2D-4F19-A8C4-2D9E61F05B72}">
       <File Id="AppExeFile" Source="$(PayloadDir)FoxiDesk.exe" KeyPath="yes">
-        <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="$(ProductName)"
-                  Description="$(ProductName) uzaktan destek" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
         <!-- Kullanıcı uygulaması da (servis yokken) yerel ağda bağlantı kabul eder ve cihazları bulur. -->
         <fw:FirewallException Id="FwAppTcpDomain" Name="$(ProductName) (TCP 45000-45009, etki alanı)" Port="45000-45009" Protocol="tcp" Profile="domain" Scope="any" />
         <fw:FirewallException Id="FwAppTcpPrivate" Name="$(ProductName) (TCP 45000-45009, özel)" Port="45000-45009" Protocol="tcp" Profile="private" Scope="any" />
         <fw:FirewallException Id="FwAppUdpDomain" Name="$(ProductName) (UDP 45100, etki alanı)" Port="45100" Protocol="udp" Profile="domain" Scope="any" />
         <fw:FirewallException Id="FwAppUdpPrivate" Name="$(ProductName) (UDP 45100, özel)" Port="45100" Protocol="udp" Profile="private" Scope="any" />
       </File>
+    </Component>
+
+    <!-- Başlat menüsü kısayolu ayrı bileşende; anahtar yolu HKMU (makine başına kurulumda HKLM) — ICE43/ICE57. -->
+    <Component Id="StartMenu" Directory="ProgramMenuFolder" Guid="{3C8E5F10-6A2B-4D7E-9F41-B2C07D18E5A9}">
+      <Shortcut Id="StartMenuShortcut" Name="$(ProductName)" Description="$(ProductName) uzaktan destek"
+                Target="[#AppExeFile]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKMU" Key="Software\$(Manufacturer)\$(ProductName)" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <Component Id="ServiceExe" Directory="INSTALLFOLDER" Guid="{9E47D2C8-1B53-4A6F-B0D7-83C5E2A14F06}">
