@@ -44,6 +44,7 @@ public sealed class LanDiscovery : IAsyncDisposable
     private ILanTransport? _transport;
     private Task? _receiveTask, _tickTask;
     private int? _announcePort;
+    private string? _announceName;
     private long _replyWindow;
     private int _replyCount;
     private bool _started, _disposed;
@@ -126,7 +127,27 @@ public sealed class LanDiscovery : IAsyncDisposable
             _announcePort = tcpPort;
         }
         if (tcpPort is { } port && _transport is { } t)
-            _ = SendSafeAsync(() => t.BroadcastAsync(LanPacket.Announce(_ownId, port), _cts.Token));
+            _ = SendSafeAsync(() => t.BroadcastAsync(AnnouncePacket(port), _cts.Token));
+    }
+
+    /// <summary>
+    /// S6-4: duyuruya eklenecek bilgisayar adı (null = ad yok, varsayılan; W-6). Yalnızca Grup İlkesi
+    /// <c>LanAnnounceComputerName</c> açıkken verilir. Geçersiz ad <see cref="ArgumentException"/>.
+    /// </summary>
+    public void SetAnnounceName(string? computerName)
+    {
+        if (computerName is not null && !Protocol.HostNames.IsValidComputerName(computerName))
+            throw new ArgumentException("Geçersiz bilgisayar adı.", nameof(computerName));
+        lock (_lock)
+            _announceName = computerName;
+    }
+
+    private byte[] AnnouncePacket(int port)
+    {
+        string? name;
+        lock (_lock)
+            name = _announceName;
+        return LanPacket.Announce(_ownId, port, name);
     }
 
     /// <summary>Ağa sorgu yayınlar (duyuru aralığını beklemeden liste dolsun).</summary>
@@ -164,7 +185,7 @@ public sealed class LanDiscovery : IAsyncDisposable
                 try
                 {
                     if (port is { } p)
-                        ok &= await transport.BroadcastAsync(LanPacket.Announce(_ownId, p), ct).ConfigureAwait(false);
+                        ok &= await transport.BroadcastAsync(AnnouncePacket(p), ct).ConfigureAwait(false);
                     // İlk turda ve paylaşılan port alınamadıysa her turda sorgu: yanıtlar unicast gelir.
                     if (first || !transport.ReceivesBroadcast)
                         ok &= await transport.BroadcastAsync(LanPacket.Query(), ct).ConfigureAwait(false);
@@ -245,7 +266,7 @@ public sealed class LanDiscovery : IAsyncDisposable
             }
             try
             {
-                await transport.SendAsync(LanPacket.Announce(_ownId, port.Value), new IPEndPoint(address, from.Port), ct)
+                await transport.SendAsync(AnnouncePacket(port.Value), new IPEndPoint(address, from.Port), ct)
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException)
@@ -263,8 +284,8 @@ public sealed class LanDiscovery : IAsyncDisposable
             bool exists = _devices.TryGetValue(msg.Id!, out var old);
             if (!exists && _devices.Count >= MaxDevices)
                 return;
-            _devices[msg.Id!] = new LanDevice(msg.Id!, endpoint, now);
-            if (!exists || !old!.Endpoint.Equals(endpoint))
+            _devices[msg.Id!] = new LanDevice(msg.Id!, endpoint, now) { Name = msg.Name };
+            if (!exists || !old!.Endpoint.Equals(endpoint) || old.Name != msg.Name)
                 changed = Snapshot();
         }
         if (changed is not null)

@@ -350,6 +350,8 @@ internal sealed class AgentSessionDto
     public PermsDto? Perms { get; set; }
     public DateTimeOffset? StartedAt { get; set; }
     public bool Unattended { get; set; }
+    /// <summary>S6-3: doğrulanmış domain kullanıcısı (ALAN\ad); bant bunu gösterir.</summary>
+    public string? DomainUser { get; set; }
     public string? Reason { get; set; }
 }
 
@@ -530,6 +532,7 @@ internal static class AgentCodec
         Perms = Perms(s.Permissions),
         StartedAt = s.StartedAt,
         Unattended = s.Unattended,
+        DomainUser = s.DomainUser,
     }, AgentJsonContext.Default.AgentSessionDto);
 
     public static Net.SessionInfo DecodeSessionStarted(ReadOnlySpan<byte> p)
@@ -542,6 +545,7 @@ internal static class AgentCodec
             new Permissions(pd.View, pd.Control, pd.Clipboard, pd.File), at)
         {
             Unattended = d.Unattended,
+            DomainUser = d.DomainUser is { Length: > 0 } du ? TextSanitizer.DisplayName(du, 256) : null,
         };
     }
 

@@ -403,6 +403,20 @@ public sealed class DomainAuthTests
     }
 
     [Fact]
+    public void Banner_ipc_carries_sanitised_domain_user()
+    {
+        var info = new SessionInfo("s", "Ali", new string('a', 64), "123 456", new Permissions(true, true, false), DateTimeOffset.UtcNow)
+        {
+            Unattended = true,
+            DomainUser = "CORP\\ali‮",
+        };
+        var back = AgentCodec.DecodeSessionStarted(AgentCodec.EncodeSessionStarted(info));
+        Assert.True(back.Unattended);
+        Assert.Equal("CORP\\ali", back.DomainUser);
+        Assert.Null(AgentCodec.DecodeSessionStarted(AgentCodec.EncodeSessionStarted(info with { DomainUser = null })).DomainUser);
+    }
+
+    [Fact]
     public async Task Channel_binding_is_the_same_on_both_ends_and_differs_per_host_key()
     {
         using var hostId = SoftwareDeviceIdentity.CreateEphemeral();

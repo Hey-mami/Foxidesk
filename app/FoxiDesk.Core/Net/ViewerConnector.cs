@@ -126,24 +126,94 @@ public static class ViewerConnector
         if (want is not null && !LanId.IsValid(want))
             throw new RelayException("bad_request", "Geçersiz ID.");
 
+        var socket = await TryConnectTcpAsync(endpoint, timings.RelayHandshakeTimeout, ct).ConfigureAwait(false)
+            ?? throw new RelayException(RelayErrorCodes.Unreachable, "Cihaza TCP bağlantısı kurulamadı.");
+        return await CompleteLanAsync(socket, want, identity, localName, knownHosts, options, timings, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// S6-4: bilgisayar adı / DNS adıyla yerel ağ bağlantısı. Ad DNS'te (yalnızca IPv4) çözülür, her adreste 45000–45009
+    /// portları sırayla denenir; ilk açık porta iç TLS kurulur. Ad kimlik kanıtı DEĞİLDİR: <paramref name="expectedId"/>
+    /// biliniyorsa (ör. listede bu adı duyuran tek cihaz) TLS'te türetilen ID ona eşit olmalıdır; bilinmiyorsa koruma
+    /// TOFU + güvenlik kodudur ve türetilen ID <see cref="ViewerSession.TargetId"/>'de gösterilir.
+    /// </summary>
+    /// <exception cref="RelayException">"bad_request" (geçersiz ad), "lan_name_not_found" (DNS), "unreachable".</exception>
+    public static Task<ViewerSession> ConnectLanByNameAsync(
+        string hostName, string? expectedId, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, ViewerOptions options, CancellationToken ct) =>
+        ConnectLanByNameAsync(hostName, expectedId, identity, localName, knownHosts, options, Timings.Default,
+            name => Dns.GetHostAddressesAsync(name, AddressFamily.InterNetwork, ct), ct);
+
+    internal static async Task<ViewerSession> ConnectLanByNameAsync(
+        string hostName, string? expectedId, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, ViewerOptions options, Timings timings, Func<string, Task<IPAddress[]>> resolve,
+        CancellationToken ct, int firstPort = LanHostOptions.DefaultPort, int portAttempts = 10)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ValidateOptions(options);
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(knownHosts);
+        string name = (hostName ?? "").Trim();
+        if (!HostNames.IsValidDnsName(name))
+            throw new RelayException("bad_request", "Geçersiz bilgisayar adı.");
+        string? want = expectedId?.Replace(" ", "", StringComparison.Ordinal);
+        if (want is not null && !LanId.IsValid(want))
+            throw new RelayException("bad_request", "Geçersiz ID.");
+
+        IPAddress[] addresses;
+        try
+        {
+            addresses = await resolve(name).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SocketException or ArgumentException)
+        {
+            throw new RelayException(LanErrorCodes.NameNotFound, "Bilgisayar adı çözülemedi.");
+        }
+        var v4 = addresses.Select(a => a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a)
+            .Where(a => a.AddressFamily == AddressFamily.InterNetwork).Distinct().Take(4).ToList();
+        if (v4.Count == 0)
+            throw new RelayException(LanErrorCodes.NameNotFound, "Bilgisayar adı çözülemedi.");
+        var probe = TimeSpan.FromMilliseconds(Math.Min(1500, timings.RelayHandshakeTimeout.TotalMilliseconds));
+        foreach (var address in v4)
+        {
+            for (int i = 0; i < Math.Clamp(portAttempts, 1, 10); i++)
+            {
+                int port = firstPort + i;
+                if (port > 65535) break;
+                var socket = await TryConnectTcpAsync(new IPEndPoint(address, port), probe, ct).ConfigureAwait(false);
+                if (socket is not null)
+                    return await CompleteLanAsync(socket, want, identity, localName, knownHosts, options, timings, ct).ConfigureAwait(false);
+            }
+        }
+        throw new RelayException(RelayErrorCodes.Unreachable, "Cihaza TCP bağlantısı kurulamadı.");
+    }
+
+    /// <summary>TCP bağlantısı; kurulamazsa (ret, zaman aşımı) null.</summary>
+    private static async Task<Socket?> TryConnectTcpAsync(IPEndPoint endpoint, TimeSpan timeout, CancellationToken ct)
+    {
         var socket = new Socket(endpoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
             using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            connectCts.CancelAfter(timings.RelayHandshakeTimeout);
+            connectCts.CancelAfter(timeout);
             await socket.ConnectAsync(endpoint, connectCts.Token).ConfigureAwait(false);
+            return socket;
         }
         catch (Exception ex) when (ex is SocketException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             socket.Dispose();
-            throw new RelayException(RelayErrorCodes.Unreachable, "Cihaza TCP bağlantısı kurulamadı.");
+            return null;
         }
         catch
         {
             socket.Dispose();
             throw;
         }
+    }
 
+    private static async Task<ViewerSession> CompleteLanAsync(Socket socket, string? want, IDeviceIdentity identity, string localName,
+        IKnownHosts knownHosts, ViewerOptions options, Timings timings, CancellationToken ct)
+    {
         var stream = new NetworkStream(socket, ownsSocket: true);
         SecureChannelResult lanChannel;
         using (var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
