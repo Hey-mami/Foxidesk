@@ -588,6 +588,7 @@ public static class ScreenshotRunner
         {
             if (w is SessionBannerWindow banner) banner.CloseBanner();
             else if (w is Views.Chat.HostChatWindow chat) chat.CloseForGood();
+            else if (w is Viewer.FileManager.FileManagerWindow fm) fm.ForceClose(); // kuyruk doluyken "iptal edilsin mi?" kutusu açılmasın
             else w.Close();
             Pump();
         }

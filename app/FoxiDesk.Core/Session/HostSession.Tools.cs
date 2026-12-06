@@ -168,6 +168,8 @@ internal sealed partial class HostSession
             if (deny is not null)
             {
                 Audit("restart_denied", detail: deny);
+                // Yanıttan ÖNCE serbest bırak: viewer yanıtı alır almaz yeniden isteyebilir (yoksa yarış → "busy").
+                Volatile.Write(ref _restartBusy, 0);
                 await _conn.SendAsync(MessageType.RestartResult, ToolMessages.EncodeRestartResult(new RestartResult(false, deny)), ct).ConfigureAwait(false);
                 return;
             }
@@ -183,6 +185,7 @@ internal sealed partial class HostSession
             {
                 CoreLog.Warn("restart failed", ex);
                 Audit("error", detail: "restart");
+                Volatile.Write(ref _restartBusy, 0);
                 await _conn.SendAsync(MessageType.RestartResult, ToolMessages.EncodeRestartResult(new RestartResult(false, RestartReasons.Error)), ct).ConfigureAwait(false);
                 return;
             }

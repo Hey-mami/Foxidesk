@@ -191,13 +191,7 @@ public class SessionToolsUiTests
         Assert.True(w.ViewModel.CaptureSystemKeys);
         w.Close();
 
-        var info = new SystemInfoWindow(SystemInfoText.Sample(), "Ayşe Demir") { Left = -20000, Top = -20000, ShowActivated = false };
-        info.WindowStartupLocation = WindowStartupLocation.Manual;
-        info.Show();
-        Pump(TimeSpan.FromMilliseconds(100));
-        var rtb = new RenderTargetBitmap((int)info.ActualWidth, (int)info.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        rtb.Render(info);
-        info.Close();
+        // SystemInfoWindow uygulama temasını (Controls.xaml) ister; ekran görüntüsü senaryosu "63-sysinfo" kapsar.
     });
 
     // ── Geçmiş ve Uyandır ────────────────────────────────────────────────────

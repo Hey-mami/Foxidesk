@@ -314,10 +314,14 @@ public sealed class CollabEndToEndTests
 
         // Yerel sınırı aşan (kötü niyetli) viewer: host yine en fazla kova kadar iletir, bağlantıyı kesmez.
         v.EnforceLocalPermissions = false;
+        var burst = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < 30; i++)
             Assert.Equal(ChatSendStatus.Sent, await v.SendChatAsync("x" + i));
         await Task.Delay(300);
-        Assert.InRange(Volatile.Read(ref received), 10, 16); // kova + birkaç saniyelik dolum
+        // Kova (10) + geçen sürede dolan (saniyede 2): yavaş CI makinesinde süre uzayabilir, üst sınır ona göre.
+        int refill = 2 + (int)Math.Ceiling(burst.Elapsed.TotalSeconds * 2) + 2;
+        Assert.InRange(Volatile.Read(ref received), 10, Math.Min(40, 10 + refill));
+        Assert.True(Volatile.Read(ref received) < 40, "host hız sınırı uygulamadı");
         Assert.False(rec.Closed.Task.IsCompleted);
     }
 
