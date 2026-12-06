@@ -65,7 +65,7 @@
                   </Button>
                   <Button Style="{StaticResource Button.Toolbar}" Focusable="False" Height="32" Margin="2,0,0,0" VerticalAlignment="Center"
                           Foreground="{DynamicResource Brush.HudText}" ToolTip="{Binding AnnotateTip}" AutomationProperties.Name="Ekranda çizim"
-                          Click="AnnotateButton_Click"
+                          Click="MenuButton_Click"
                           Visibility="{Binding AnnotationEnabled, Converter={x:Static c:VisibleIf.Instance}}">
                     <c:Icon Data="{StaticResource Icon.pen}" Width="16" Height="16"/>
                     <Button.ContextMenu>
@@ -94,8 +94,18 @@
                           Visibility="{Binding Clipboard, Converter={x:Static c:VisibleIf.Instance}}"/>
                   <c:Icon Data="{StaticResource Icon.file}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Dosya" Margin="0,0,8,0"
                           Visibility="{Binding Files, Converter={x:Static c:VisibleIf.Instance}}"/>
-                  <c:Icon Data="{StaticResource Icon.folder}" Width="16" Height="16" Foreground="{DynamicResource Brush.HudText2}" ToolTip="Dosyalarınıza erişebilir" Margin="0,0,8,0"
-                          Visibility="{Binding FileRead, Converter={x:Static c:VisibleIf.Instance}}"/>
+                  <!-- S6-0: "Dosyalarıma erişebilir" HER izleyici için ayrı açılıp kapatılır (klasör düğmesi → menü). Kapalıyken soluk. -->
+                  <Button x:Name="FileReadButton" Style="{StaticResource Button.Toolbar}" Focusable="False" Height="28" MinWidth="0" Padding="4,0"
+                          Margin="-4,0,4,0" VerticalAlignment="Center" Foreground="{DynamicResource Brush.HudText2}"
+                          ToolTip="{Binding FileReadTip}" AutomationProperties.Name="Dosyalarıma erişim" Click="MenuButton_Click"
+                          Visibility="{Binding FileReadSupported, Converter={x:Static c:VisibleIf.Instance}}">
+                    <c:Icon Data="{StaticResource Icon.folder}" Width="16" Height="16" Opacity="{Binding FileReadIconOpacity}"/>
+                    <Button.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem x:Name="FileReadMenuItem" Header="Dosyalarıma erişebilir" IsCheckable="True" IsChecked="{Binding FileRead, Mode=TwoWay}"/>
+                      </ContextMenu>
+                    </Button.ContextMenu>
+                  </Button>
                 </StackPanel>
                 <Button Grid.Column="3" Style="{StaticResource Button.Danger}" MinHeight="32" Padding="12,0" Margin="4,0,0,0" Focusable="False"
                         VerticalAlignment="Center" Command="{Binding DisconnectCommand}">

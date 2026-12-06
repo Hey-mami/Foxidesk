@@ -153,7 +153,7 @@ public partial class SessionBannerWindow : Window
     }
 
     /// <summary>S5-1: satırdaki çizim düğmesi — o kişinin çizim menüsü (temizle / izin).</summary>
-    private void AnnotateButton_Click(object sender, RoutedEventArgs e)
+    private void MenuButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.Button { ContextMenu: { } menu } button) return;
         menu.DataContext = button.DataContext;

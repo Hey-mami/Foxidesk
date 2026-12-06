@@ -40,7 +40,11 @@ internal sealed partial class HostSession
 
     public Action<SessionInfo, AnnotationEvent>? AnnotationIn { get; init; }
 
-    private bool AnnotationActive => AnnotationSupported && _viewerAnnotate && _annotationAllowed;
+    /// <summary>
+    /// Çizim etkin: host destekliyor, viewer anlıyor, host kullanıcısı izin veriyor VE oturumun kontrol izni var (S6-0:
+    /// yalnızca izleme oturumu host ekranına çizemez; ANNOTATE_STATE enabled=false gider, gelen ANNOTATE yok sayılır).
+    /// </summary>
+    private bool AnnotationActive => AnnotationSupported && _viewerAnnotate && _annotationAllowed && _perms?.Control == true;
 
     /// <summary>HELLO'dan sonra (okuma döngüsü başlamadan): viewer yetenekleri.</summary>
     private void SetViewerCaps(HelloMessage hello)

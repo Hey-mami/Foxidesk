@@ -450,7 +450,7 @@
               </StackPanel>
             </ToggleButton>
             <ToggleButton x:Name="AnnotateButton" Style="{StaticResource Viewer.Button.Icon}" ToolTip="{Binding AnnotateTip}" AutomationProperties.Name="Ekranda çiz"
-                          IsChecked="{Binding AnnotateMode, Mode=TwoWay}" IsEnabled="{Binding CanAnnotate}">
+                          IsChecked="{Binding AnnotateMode, Mode=TwoWay}" IsEnabled="{Binding CanAnnotate}" ToolTipService.ShowOnDisabled="True">
               <Path Style="{StaticResource Viewer.Ico}" Data="{StaticResource Icon.pen}"/>
             </ToggleButton>
           </StackPanel>
