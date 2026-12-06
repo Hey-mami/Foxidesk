@@ -30,9 +30,14 @@ Son güncelleme: 2026-12-06 (2. oturum). Bu dosya, işi başka bir oturumun kald
 
 ## Sıradaki
 1. Ürün sahibinin iki bilgisayarda denemesi (docs/HIZLI-TEST.md, docs/HIZ-TESTI.md). Donanım kodlayıcı, gerçek domain elle.
-2. Önerildi (onay bekliyor): CI'da gerçek exe'yi iki süreç olarak bağlayan duman testi.
+2. Duman testi (CI `duman (iki kopya)`, `.github/scripts/duman-iki-ornek.ps1`) hazır; exe yayını ona bağlı. İleride: ekranın
+   gerçekten geldiğini piksel düzeyinde doğrula, fare tıklaması gönder.
 3. Görünüm cilası → arkadaş testi → teknik sunum (BACKLOG "Karar notu").
-4. Açık: `EndToEndTests.Select_monitor_switches_capture_and_resends_screen_info` bir kez kararsız düştü (neden bulunamadı).
+4. Kalan kararsız testler (yeniden koşturmada geçti): FileBrowseTests.Limits_busy_truncation_and_oversize,
+   DomainAuthWindowsTests.Event_log_writes_metadata (EventLog Access denied), LanTests.Discovery_announce_is_seen_and_expires,
+   SchannelInnerTlsTests.Cng_host… ve EndToEndTests.Select_monitor… (tanılama eklendi, neden henüz görülmedi).
+   Windows CI artık test projelerini sırayla koşturuyor (-m:1).
+5. Ürün kararı bekleyen: S7 P5 kuyruk yaşı payı (50 ms) gerçek ağ titreşiminde pencereyi 2'de tutabilir — gerçek ağda ölç.
 
 ## Birleştirme notu (S6-msi + S6-ad)
 - İlke değer adları tek yerde: `PolicyNames` (Core/Policy/HostPolicy.cs). Genel ilkeler `RegistryPolicySource` + `HostPolicy`;
