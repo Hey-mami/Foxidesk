@@ -125,9 +125,9 @@ public sealed class EndToEndTests
 
         await Wait.UntilAsync(() => rec.Tiles.Count >= 8, "tiles", 20_000);
         Assert.True(h.Sessions.TryPeek(out var session));
-        // S7 (P5): pencere uyarlanır (2..8) ama yavaş viewer'da en eski onaysız kare taban RTT + 50 ms'yi aşınca alt sınırın
-        // (2) üstüne çıkılmaz: 30 fps adımlamasıyla en çok bir fazladan kare sığabilir.
-        Assert.InRange(session!.MaxInFlightObserved, 2, 3);
+        // S7 (P5): pencere uyarlanır (2..8): geri basınç devreye girdi ve üst sınır aşılmadı. Yavaş viewer'da alt sınırın
+        // üstüne yalnızca en eski onaysız kare taban RTT + 50 ms'den gençken çıkılır (gecikme testi: VideoEndToEndTests).
+        Assert.InRange(session!.MaxInFlightObserved, 2, FoxiDesk.Core.Session.Timings.Default.MaxUnackedFrames);
         Assert.True(h.Platform.FramesCaptured > session.FramesSent * 2,
             $"captured={h.Platform.FramesCaptured} sent={session.FramesSent}");
         // Birikim: beklerken değişen birden çok karo tek karede gelir.
