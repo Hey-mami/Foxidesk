@@ -49,8 +49,15 @@ public sealed record UnattendedSettingsSummary(bool ServiceInstalled, bool Servi
     public bool CanInstall => !ServiceInstalled;
     public bool HasDevices => Devices.Count > 0;
 
-    public static UnattendedSettingsSummary Build(ServiceStatus? status, bool installed)
+    /// <param name="policy">S6-2: Grup İlkesi katılımsız erişimi yasaklıyorsa kart bunu söyler (servis de reddeder).</param>
+    public static UnattendedSettingsSummary Build(ServiceStatus? status, bool installed, FoxiDesk.Core.Policy.HostPolicy? policy = null)
     {
+        if (policy is { UnattendedAllowed: false })
+        {
+            return new(installed, status != null, false, "Katılımsız erişim kurumunuz tarafından kapatıldı",
+                "Bu ayar kurumunuz tarafından yönetiliyor. Her bağlantı için onay sorulur; yerel yönetici bile katılımsız erişimi açamaz.",
+                []);
+        }
         if (!installed)
         {
             return new(false, false, false, "Servis kurulu değil",

@@ -258,9 +258,125 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # S6-1 (ADR-008): kurumsal dağıtım MSI paketi (WiX 5.0.2, MS-RL; imzasız — imza ileride, anahtar CI'a girmez).
+  # Koşucuda sessiz kur → servis + güvenlik duvarı kuralları + dosyalar denetlenir → aynı sürümü yeniden kur (MajorUpgrade)
+  # → sessiz kaldır → servis/kurallar/dizin silinmiş olmalı.
+  msi:
+    name: msi (WiX)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Uygulama + servis (win-x64, self-contained klasör)
+        run: >-
+          dotnet publish app/FoxiDesk.Desktop -c Release -r win-x64 --self-contained
+          -p:RestoreLockedMode=true
+          -o out/msi-payload
+      - name: WiX restore (kilit dosyası kipi)
+        run: dotnet restore deploy/msi/FoxiDesk.Msi.wixproj --locked-mode
+      - name: MSI derle
+        shell: pwsh
+        run: |
+          dotnet build deploy/msi/FoxiDesk.Msi.wixproj -c Release --no-restore "-p:PayloadDir=$env:GITHUB_WORKSPACE\out\msi-payload\"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force out/msi | Out-Null
+          Copy-Item deploy/msi/bin/x64/Release/*.msi out/msi/
+          Get-ChildItem out/msi
+      - name: MSI duman testi (sessiz kur / denetle / yükselt / kaldır)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $brand = Get-Content brand/brand.json -Raw | ConvertFrom-Json
+          $product = $brand.productName
+          $svcName = ($product -replace '[^A-Za-z0-9]', '') + 'Service'
+          $msi = (Get-ChildItem out/msi -Filter *.msi | Select-Object -First 1).FullName
+          $dir = Join-Path $env:ProgramFiles $product
+          function Run-Msi([string[]]$a, [string]$log) {
+            $p = Start-Process msiexec.exe -ArgumentList ($a + @('/qn', '/norestart', '/l*v', $log)) -Wait -PassThru
+            if ($p.ExitCode -notin 0, 3010) {
+              Get-Content $log -Tail 80
+              throw "msiexec $($a -join ' ') çıkış kodu $($p.ExitCode)"
+            }
+          }
+          function Fw-Rules { @(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "$product*" }) }
+
+          Write-Host "::group::Kur"
+          Run-Msi @('/i', "`"$msi`"") "$env:RUNNER_TEMP\msi-install.log"
+          Write-Host '::endgroup::'
+          foreach ($f in 'FoxiDesk.exe', 'FoxiDesk.Service.exe', 'FoxiDesk.Core.dll') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "Eksik dosya: $f" }
+          }
+          if (Get-ChildItem $dir -Filter *.pdb -ErrorAction SilentlyContinue) { throw 'pdb kurulmamalı' }
+          $svc = Get-CimInstance Win32_Service -Filter "Name='$svcName'"
+          if (-not $svc) { throw "Servis yok: $svcName" }
+          Write-Host "Servis: $($svc.Name) '$($svc.DisplayName)' $($svc.StartMode) $($svc.State) $($svc.StartName) $($svc.PathName)"
+          if ($svc.StartMode -ne 'Auto' -or $svc.StartName -ne 'LocalSystem') { throw 'Servis otomatik/LocalSystem değil' }
+          if ($svc.PathName -notlike "*$dir*") { throw 'Servis yolu Program Files dışında' }
+          $rules = Fw-Rules
+          $rules | Format-Table DisplayName, Profile, Direction, Action, Enabled -AutoSize | Out-String | Write-Host
+          if ($rules.Count -ne 8) { throw "8 güvenlik duvarı kuralı bekleniyordu, $($rules.Count) var" }
+          foreach ($r in $rules) {
+            if ([string]$r.Profile -match 'Public|Any') { throw "Kural ortak ağda açık: $($r.DisplayName) ($($r.Profile))" }
+            $pf = $r | Get-NetFirewallPortFilter
+            if ("$($pf.LocalPort)" -notin '45000-45009', '45100') { throw "Beklenmeyen port: $($r.DisplayName) $($pf.LocalPort)" }
+          }
+          $lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$product.lnk"
+          if (-not (Test-Path $lnk)) { throw "Başlat menüsü kısayolu yok: $lnk" }
+          # Katılımsız erişim KAPALI kalmalı (MSI ayar yazmaz; servis kendi varsayılanıyla başlar).
+          Start-Sleep -Seconds 5
+          $cfg = Join-Path $env:ProgramData "$product\Service\service.json"
+          if (Test-Path $cfg) {
+            $c = Get-Content $cfg -Raw | ConvertFrom-Json
+            if ($c.unattended.enabled -eq $true) { throw 'Katılımsız erişim kurulumdan sonra açık!' }
+          }
+          Write-Host "Kurulum doğrulandı. Servis durumu: $((Get-Service $svcName).Status)"
+
+          Write-Host "::group::Aynı sürümü yeniden kur (MajorUpgrade)"
+          Run-Msi @('/i', "`"$msi`"") "$env:RUNNER_TEMP\msi-upgrade.log"
+          Write-Host '::endgroup::'
+          if (-not (Get-Service $svcName -ErrorAction SilentlyContinue)) { throw 'Yükseltmeden sonra servis yok' }
+          if ((Fw-Rules).Count -ne 8) { throw "Yükseltmeden sonra kural sayısı $((Fw-Rules).Count)" }
+          $products = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $product })
+          if ($products.Count -ne 1) { throw "Programlar listesinde $($products.Count) kayıt (1 bekleniyordu)" }
+
+          Write-Host "::group::Kaldır"
+          Run-Msi @('/x', "`"$msi`"") "$env:RUNNER_TEMP\msi-uninstall.log"
+          Write-Host '::endgroup::'
+          if (Get-Service $svcName -ErrorAction SilentlyContinue) { throw 'Kaldırmadan sonra servis duruyor' }
+          if ((Fw-Rules).Count -ne 0) { throw 'Kaldırmadan sonra güvenlik duvarı kuralı kaldı' }
+          if (Test-Path (Join-Path $dir 'FoxiDesk.exe')) { throw 'Kaldırmadan sonra dosyalar kaldı' }
+          if (Test-Path $lnk) { throw 'Kaldırmadan sonra kısayol kaldı' }
+          Write-Host 'MSI duman testi başarılı.'
+      - name: MSI günlükleri
+        if: failure()
+        shell: pwsh
+        run: |
+          foreach ($l in Get-ChildItem $env:RUNNER_TEMP -Filter 'msi-*.log' -ErrorAction SilentlyContinue) {
+            Write-Host "::group::$($l.Name)"
+            Get-Content $l.FullName | Select-String -Pattern 'Return value 3|error|Error 1|CustomAction' | Select-Object -First 60 | ForEach-Object { $_.Line }
+            Write-Host '::endgroup::'
+          }
+      - name: MSI SHA256SUMS
+        shell: pwsh
+        working-directory: out/msi
+        run: |
+          Get-ChildItem *.msi | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: FoxiDesk-msi-x64
+          path: out/msi/
+          if-no-files-found: error
+          retention-days: 14
+
   release-artifacts:
     name: release artifacts
-    needs: [go, go-tools, server, dotnet-linux, windows]
+    needs: [go, go-tools, server, dotnet-linux, windows, msi]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20

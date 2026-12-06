@@ -93,6 +93,9 @@ public sealed record Permissions(bool View, bool Control, bool Clipboard, bool F
 /// <param name="OfferFileRead">
 /// S5-2: platform dosya göz atma/indirme destekliyor; onay panelinde "Dosya alabilir" seçeneği (varsayılan işaretsiz) gösterilir.
 /// </param>
+/// <param name="OfferFileTransfer">
+/// S6-2: "Dosya gönderebilir" seçeneği gösterilsin mi (merkezi ilke yasaklıyorsa false). Yaptırım host'tadır; bu yalnızca arayüz.
+/// </param>
 public sealed record ConsentRequest(
     string PeerName,
     string PeerFingerprintHex,
@@ -100,7 +103,8 @@ public sealed record ConsentRequest(
     bool PeerVerified,
     string? PeerOrganization,
     bool OfferUnattendedAllowlist = false,
-    bool OfferFileRead = false);
+    bool OfferFileRead = false,
+    bool OfferFileTransfer = true);
 
 /// <param name="AllowUnattended">
 /// S4-2: kullanıcı onay panelinde bu cihazı katılımsız erişim izin listesine eklemeyi açıkça seçti (yalnızca

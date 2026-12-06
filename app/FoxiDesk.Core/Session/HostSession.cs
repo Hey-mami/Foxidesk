@@ -73,6 +73,12 @@ internal sealed partial class HostSession
 
     public Action<SessionInfo>? Started { get; init; }
 
+    /// <summary>
+    /// S6-2: bu oturum için merkezi ilke anlık görüntüsü (ajan her bağlantıda okur). Gelen bağlantı kapalıysa ret;
+    /// dosya izinleri kısıtlanır, yeniden başlatma reddedilir. Sohbet/çizim/araçlar/katılımsız ajan tarafında kapatılır.
+    /// </summary>
+    public Policy.HostPolicy Policy { get; init; } = FoxiDesk.Core.Policy.HostPolicy.None;
+
     /// <summary>S4-2: katılımsız erişim (yalnızca servis modunda). null: UNATTENDED_AUTH her zaman reddedilir.</summary>
     public IUnattendedAccess? Unattended { get; init; }
 
@@ -141,8 +147,11 @@ internal sealed partial class HostSession
             ConsentResult? consent = null;
             string? reject = null;
             Task? endedBy = null;
+            bool policyReject = false;
             if (_busyReject)
                 reject = CloseReasons.Busy;
+            else if (!Policy.IncomingAllowed)
+                (reject, policyReject) = (CloseReasons.Rejected, true); // S6-2: kurum gelen bağlantıları kapatmış; onay sorulmaz
             else if (!hello.Codecs.Contains(ProtocolLimits.CodecJpegTiles))
                 reject = CloseReasons.Unsupported;
             else if (_viewerUnattended)
@@ -159,7 +168,7 @@ internal sealed partial class HostSession
             {
                 reason = reject ?? CloseReasons.Rejected;
                 // Önce denetim kaydı: viewer reddi gördüğünde kayıt yazılmış olur (sıra belirli).
-                Audit("reject", detail: reason);
+                Audit("reject", detail: policyReject ? "policy" : reason);
                 await _conn.SendAsync(MessageType.Consent,
                     Messages.EncodeConsent(new ConsentMessage(false, Permissions.None, reason)), ct).ConfigureAwait(false);
                 return;
@@ -355,7 +364,8 @@ internal sealed partial class HostSession
         Task reader, Task pinger, CancellationToken ct)
     {
         var request = new ConsentRequest(_peerName, _channel.PeerFingerprintHex, _channel.SecurityCode, false, null,
-            OfferUnattendedAllowlist: Unattended is not null, OfferFileRead: _platform.FileRoots is not null);
+            OfferUnattendedAllowlist: Unattended is not null, OfferFileRead: _platform.FileRoots is not null && Policy.FileReadAllowed,
+            OfferFileTransfer: Policy.FileTransferAllowed);
         using var askCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task<ConsentResult> ask;
         try

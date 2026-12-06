@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           revision="1.0" schemaVersion="1.0"
+                           xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>FoxiDesk</displayName>
+  <description>FoxiDesk uzaktan destek için merkezi (kurumsal) ilkeler.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_FoxiDesk_0_2">FoxiDesk 0.2 ve sonrası</string>
+      <string id="Cat_FoxiDesk">FoxiDesk</string>
+      <string id="Cat_Session">Oturum izinleri</string>
+
+      <string id="DisableIncoming">Bu bilgisayara gelen bağlantıları kapat</string>
+      <string id="DisableIncoming_Help">Etkinleştirilirse bu bilgisayara hiç kimse bağlanamaz: gelen her istek kullanıcıya sorulmadan reddedilir ve denetim kaydına yazılır. Kullanıcı yine başka bilgisayarlara bağlanabilir.
+
+Devre dışı bırakılırsa veya yapılandırılmazsa gelen bağlantılar normal şekilde (her seferinde onay sorularak) kabul edilir.</string>
+
+      <string id="AllowUnattended">Katılımsız erişime izin ver</string>
+      <string id="AllowUnattended_Help">Katılımsız erişim (onay sormadan bağlanma; izin listesi + şifre) kullanılabilir mi.
+
+Devre dışı bırakılırsa katılımsız erişim YASAKTIR: yerel yönetici açmış olsa bile çalışmaz, onay penceresinde "katılımsız erişim izni ver" seçeneği görünmez.
+
+Etkinleştirilirse yerel yönetici katılımsız erişimi açabilir. Bu ilke katılımsız erişimi kendiliğinden AÇMAZ; varsayılan yine kapalıdır ve şifre ile izin listesi yerelde yönetici tarafından ayarlanır.
+
+Yapılandırılmazsa yerel yönetici karar verir (varsayılan kapalı).</string>
+
+      <string id="MaxViewers">Aynı anda en fazla bağlantı</string>
+      <string id="MaxViewers_Help">Bu bilgisayara aynı anda bağlanabilecek en fazla kişi (1–4). Kullanıcının Ayarlar'daki seçiminin yerine geçer; ayar kilitli görünür. Her bağlanan kişi yine ayrı onay ister.
+
+Yapılandırılmazsa kullanıcının seçimi geçerlidir (varsayılan 2).</string>
+
+      <string id="AllowLanNameBroadcast">Bilgisayar adını yerel ağda yayınla</string>
+      <string id="AllowLanNameBroadcast_Help">Etkinleştirilirse yerel ağ duyurusunda bu bilgisayarın adı da yayınlanır; teknisyen bilgisayar adıyla bağlanabilir.
+
+Devre dışı bırakılırsa veya yapılandırılmazsa ad yayınlanmaz (varsayılan KAPALI); yalnızca 9 haneli ID duyurulur.</string>
+
+      <string id="AllowFileTransfer">"Dosya gönderebilir" iznine izin ver</string>
+      <string id="AllowFileTransfer_Help">Bağlanan kişinin bu bilgisayara (İndirilenler klasörüne) dosya gönderip gönderemeyeceği.
+
+Devre dışı bırakılırsa onay penceresinde bu seçenek görünmez ve gelen dosya istekleri reddedilir.
+
+Etkinleştirilirse veya yapılandırılmazsa seçenek her bağlantıda kullanıcıya sunulur (kullanıcı yine kendisi işaretler).</string>
+
+      <string id="AllowFileRead">"Dosya alabilir" iznine izin ver</string>
+      <string id="AllowFileRead_Help">Bağlanan kişinin bu bilgisayardaki dosyalara göz atıp indirip indiremeyeceği.
+
+Devre dışı bırakılırsa onay penceresinde "Dosya alabilir" görünmez ve oturum sırasında da açılamaz.
+
+Etkinleştirilirse veya yapılandırılmazsa seçenek her bağlantıda kullanıcıya sunulur (varsayılan işaretsiz).</string>
+
+      <string id="AllowChat">Sohbete izin ver</string>
+      <string id="AllowChat_Help">Devre dışı bırakılırsa oturumlarda sohbet kapalıdır. Etkinleştirilirse veya yapılandırılmazsa açıktır.</string>
+
+      <string id="AllowAnnotation">Ekranda çizime izin ver</string>
+      <string id="AllowAnnotation_Help">Devre dışı bırakılırsa bağlanan kişi ekrana çizim yapamaz. Etkinleştirilirse veya yapılandırılmazsa kullanıcı oturum sırasında çizime izin verip kapatabilir.</string>
+
+      <string id="AllowSessionTools">Oturum araçlarına izin ver</string>
+      <string id="AllowSessionTools_Help">Oturum araçları: sistem bilgisi, bilgisayarı kilitleme, uzaktan yeniden başlatma, Wake-on-LAN için MAC adresi.
+
+Devre dışı bırakılırsa bu araçların hiçbiri kullanılamaz.</string>
+
+      <string id="AllowRemoteRestart">Uzaktan yeniden başlatmaya izin ver</string>
+      <string id="AllowRemoteRestart_Help">Devre dışı bırakılırsa bağlanan kişi bilgisayarı yeniden başlatamaz (kullanıcıya sorulmaz bile).
+
+Etkinleştirilirse veya yapılandırılmazsa yeniden başlatma her seferinde kullanıcıya sorulur; katılımsız oturumda yalnızca yerel yönetici ayarı izin veriyorsa çalışır. "Oturum araçlarına izin ver" kapalıysa bu ilke etkisizdir.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="MaxViewers">
+        <decimalTextBox refId="MaxViewersValue" defaultValue="1" spinStep="1">En fazla kişi (1–4):</decimalTextBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

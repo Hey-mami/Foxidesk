@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  S6-1 (ADR-008): makine başına kurulum.
+  - Program Files\<Ürün>: FoxiDesk.exe (WPF) + FoxiDesk.Service.exe (self-contained .NET klasörü).
+  - Windows servisi (LocalSystem, otomatik). Katılımsız erişim KAPALI kalır: MSI hiçbir ayar yazmaz (PLAN.md §5 madde 2).
+  - Güvenlik duvarı: TCP 45000-45009 ve UDP 45100, yalnızca etki alanı + özel ağ profilleri, yalnızca bu iki program.
+  - Kaldırma: servis durdurulur/silinir, kurallar silinir. Kullanıcı verileri (%AppData%) ve servis verileri
+    (%ProgramData%\<Ürün>, cihaz kimliği + denetim kaydı) BIRAKILIR (docs/kurumsal-dagitim.md).
+  Değişkenler (ProductName vb.) FoxiDesk.Msi.wixproj'da brand/brand.json'dan gelir.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="$(ProductName)"
+           Manufacturer="$(Manufacturer)"
+           Version="$(ProductVersion)"
+           UpgradeCode="{6F1C2B7E-3D4A-4E8B-9C21-5A7D0E4B8F13}"
+           Scope="perMachine"
+           Language="1055"
+           Codepage="1254"
+           Compressed="yes"
+           InstallerVersion="500">
+    <SummaryInformation Description="$(ProductName) uzaktan destek" Manufacturer="$(Manufacturer)" Codepage="1254" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Daha yeni bir [ProductName] sürümü zaten kurulu. Kurulum durduruldu." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Programlar ve Özellikler: yalnızca Kaldır (Değiştir/Onar yok). -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="$(ProductName)" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="$(ProductName)" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="AppExe" />
+      <ComponentRef Id="ServiceExe" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <!-- Yayımlanan klasördeki diğer her şey (çalışma zamanı, dll'ler, tr\ kaynakları). İki exe aşağıda ayrıca. -->
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Files Include="$(PayloadDir)**">
+        <Exclude Files="$(PayloadDir)FoxiDesk.exe" />
+        <Exclude Files="$(PayloadDir)FoxiDesk.Service.exe" />
+        <Exclude Files="$(PayloadDir)*.pdb" />
+      </Files>
+    </ComponentGroup>
+
+    <Component Id="AppExe" Directory="INSTALLFOLDER" Guid="{0B6C3A51-7E2D-4F19-A8C4-2D9E61F05B72}">
+      <File Id="AppExeFile" Source="$(PayloadDir)FoxiDesk.exe" KeyPath="yes">
+        <!-- Makine başına kurulumda ProgramMenuFolder = tüm kullanıcılar (ICE43/ICE57 bu durumda yanlış alarm, wixproj'da açıklandı). -->
+        <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="$(ProductName)"
+                  Description="$(ProductName) uzaktan destek" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+        <!-- Kullanıcı uygulaması da (servis yokken) yerel ağda bağlantı kabul eder ve cihazları bulur. -->
+        <fw:FirewallException Id="FwAppTcpDomain" Name="$(ProductName) (TCP 45000-45009, etki alanı)" Port="45000-45009" Protocol="tcp" Profile="domain" Scope="any" />
+        <fw:FirewallException Id="FwAppTcpPrivate" Name="$(ProductName) (TCP 45000-45009, özel)" Port="45000-45009" Protocol="tcp" Profile="private" Scope="any" />
+        <fw:FirewallException Id="FwAppUdpDomain" Name="$(ProductName) (UDP 45100, etki alanı)" Port="45100" Protocol="udp" Profile="domain" Scope="any" />
+        <fw:FirewallException Id="FwAppUdpPrivate" Name="$(ProductName) (UDP 45100, özel)" Port="45100" Protocol="udp" Profile="private" Scope="any" />
+      </File>
+    </Component>
+
+    <Component Id="ServiceExe" Directory="INSTALLFOLDER" Guid="{9E47D2C8-1B53-4A6F-B0D7-83C5E2A14F06}">
+      <File Id="ServiceExeFile" Source="$(PayloadDir)FoxiDesk.Service.exe" KeyPath="yes">
+        <fw:FirewallException Id="FwSvcTcpDomain" Name="$(ProductName) Servisi (TCP 45000-45009, etki alanı)" Port="45000-45009" Protocol="tcp" Profile="domain" Scope="any" />
+        <fw:FirewallException Id="FwSvcTcpPrivate" Name="$(ProductName) Servisi (TCP 45000-45009, özel)" Port="45000-45009" Protocol="tcp" Profile="private" Scope="any" />
+        <fw:FirewallException Id="FwSvcUdpDomain" Name="$(ProductName) Servisi (UDP 45100, etki alanı)" Port="45100" Protocol="udp" Profile="domain" Scope="any" />
+        <fw:FirewallException Id="FwSvcUdpPrivate" Name="$(ProductName) Servisi (UDP 45100, özel)" Port="45100" Protocol="udp" Profile="private" Scope="any" />
+      </File>
+      <!-- ServicePaths ile aynı ad/görünen ad. LocalSystem, otomatik başlatma. -->
+      <ServiceInstall Id="HostService" Name="$(ServiceName)" DisplayName="$(ProductName) Servisi"
+                      Description="$(ProductName) uzaktan destek servisi. Her bağlantıda onay sorulur; katılımsız erişim yalnızca yönetici açarsa çalışır."
+                      Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
+        <!-- Çökerse 10 sn sonra yeniden başlat; sayaç 1 günde sıfırlanır (MSI'ın kendi tablosu güvenilmez: WIX1149). -->
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                            RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="HostServiceControl" Name="$(ServiceName)" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+  </Fragment>
+</Wix>

@@ -166,7 +166,7 @@ public static class Program
         {
             FoxiDesk.Windows.Service.SecureDirectory.Ensure(FoxiDesk.Windows.Service.ServicePaths.DataDir, usersCanRead: false);
             var store = new FoxiDesk.Core.Service.ServiceConfigStore(FoxiDesk.Windows.Service.ServicePaths.ConfigFile);
-            var window = new Views.UnattendedAdminWindow(new Views.UnattendedAdminViewModel(store)) { Icon = AppIcons.Window };
+            var window = new Views.UnattendedAdminWindow(new Views.UnattendedAdminViewModel(store, FoxiDesk.Windows.Policy.HostPolicyReader.Current())) { Icon = AppIcons.Window };
             return app.Run(window);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)

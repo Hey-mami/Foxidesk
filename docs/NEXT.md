@@ -1,5 +1,16 @@
 # Nerede kaldık?
 
+## Kurumsal dağıtım: MSI + Grup İlkesi (S6-1, S6-2, dal `faz/ci-s6-msi`)
+- MSI: Actions → **FoxiDesk-msi-x64** (imzasız). Kurulum/GPO/Intune adımları ve ilke listesi: `docs/kurumsal-dagitim.md`.
+- WiX **5.0.2**'de sabit (MS-RL, ücretsiz). WiX 6+ "Open Source Maintenance Fee" ister; v5 güvenlik desteği bitti →
+  ürün sahibi kararı bekliyor (ADR-008).
+- Güvenlik özeti: ilkeler yalnızca kısıtlar (onay atlatılamaz), yaptırım host'ta her bağlantıda yeniden okunarak; ilke yalnızca
+  HKLM'den (kullanıcı yazamaz); MSI katılımsız erişimi açmaz, ayar yazmaz; güvenlik duvarı ortak ağda kapalı ve programa bağlı;
+  repoda/CI'da anahtar yok.
+- Gerçek makinede bakılacaklar: etki alanı GPO yazılım dağıtımı (açılışta kurulum), ADMX'in GPMC'de Türkçe görünmesi,
+  `gpupdate` sonrası Ayarlar'da kilitli ayarlar, imzasız MSI'ın SmartScreen/AppLocker davranışı.
+- S6-3/S6-4 için: yeni ilke ekleme adımları `docs/kurumsal-dagitim.md` sonunda (`PolicyNames` + ADMX + test).
+
 **Dal:** `faz/2-uygulama` — Sprint 1 bitti. `main`'e henüz birleştirilmedi (v0.1.0 kullanıcı VM testinden sonra).
 
 ## Durum

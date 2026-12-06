@@ -74,12 +74,15 @@ public sealed class ConsentViewModel : ObservableObject
         }
     }
 
+    /// <summary>S6-2: "Dosya gönderebilir" seçeneği sunulsun mu (Grup İlkesi yasaklıyorsa gizlenir; host da reddeder).</summary>
+    public bool OfferFiles => Request.OfferFileTransfer;
+
     public bool AllowFiles
     {
         get => _allowFiles;
         set
         {
-            if (Set(ref _allowFiles, value)) PermissionsChanged();
+            if (Set(ref _allowFiles, value && OfferFiles)) PermissionsChanged();
         }
     }
 

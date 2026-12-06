@@ -183,6 +183,22 @@
 
         <!-- ── Güvenlik ── -->
         <StackPanel Visibility="{Binding Section, Converter={x:Static c:VisibleIfEquals.Instance}, ConverterParameter=Security}">
+          <!-- S6-2: Grup İlkesi ile yönetilen ayarlar (salt okunur) -->
+          <StackPanel Visibility="{Binding IsManaged, Converter={x:Static c:VisibleIf.Instance}}">
+            <TextBlock Text="Kurum ilkeleri" Style="{StaticResource Text.GroupLabel}"/>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+              <StackPanel>
+                <TextBlock Text="{Binding PolicyIntro}" Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding PolicyLines}" Margin="0,8,0,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding StringFormat='• {0}'}" Style="{StaticResource Text.Hint}" TextWrapping="Wrap" Margin="0,2"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
           <!-- S4-2: katılımsız erişim (varsayılan kapalı; değişiklik yalnızca yönetici penceresinde) -->
           <StackPanel Visibility="{Binding Unattended, Converter={x:Static c:VisibleIf.Instance}}">
             <TextBlock Text="Katılımsız erişim" Style="{StaticResource Text.GroupLabel}"/>
@@ -213,7 +229,7 @@
           <TextBlock Text="Aynı anda bağlantı" Style="{StaticResource Text.GroupLabel}"/>
           <Border Style="{StaticResource Group}" Margin="0,0,0,16">
             <DockPanel Margin="16,10">
-              <Border DockPanel.Dock="Right" Style="{StaticResource Segmented}">
+              <Border DockPanel.Dock="Right" Style="{StaticResource Segmented}" IsEnabled="{Binding MaxViewersEditable}">
                 <StackPanel Orientation="Horizontal">
                   <RadioButton Style="{StaticResource RadioButton.Segment}" Content="1" GroupName="maxv"
                                IsChecked="{Binding MaxViewers, Converter={x:Static c:EqualsTo.Instance}, ConverterParameter=1}"/>
@@ -228,6 +244,9 @@
               <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                 <TextBlock Text="En fazla kişi"/>
                 <TextBlock Text="Her bağlanan kişi ayrıca onayınızı ister." Style="{StaticResource Text.Hint}" TextWrapping="Wrap"/>
+                <!-- S6-2: Grup İlkesi ile kilitli -->
+                <TextBlock Text="{Binding ManagedNote}" Style="{StaticResource Text.Hint}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Visibility="{Binding MaxViewersLocked, Converter={x:Static c:VisibleIf.Instance}}"/>
               </StackPanel>
             </DockPanel>
           </Border>

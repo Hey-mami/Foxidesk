@@ -282,6 +282,18 @@ public static class ScreenshotRunner
             s.Section = SettingsSection.Connection;
         }));
         yield return ("43-main-settings-security", () => Main(vm => Settings(vm, SettingsSection.Security)));
+        // S6-2: Grup İlkesi ile yönetilen bilgisayar: "Kurum ilkeleri" kartı, kilitli "En fazla kişi", katılımsız erişim kapalı.
+        yield return ("43b-main-settings-security-managed", () => Main(vm =>
+        {
+            var policy = FoxiDesk.Core.Policy.HostPolicy.Read(new FoxiDesk.Core.Policy.MemoryPolicySource()
+                .Set(FoxiDesk.Core.Policy.PolicyNames.AllowUnattended, 0)
+                .Set(FoxiDesk.Core.Policy.PolicyNames.AllowFileRead, 0)
+                .Set(FoxiDesk.Core.Policy.PolicyNames.MaxViewers, 1)
+                .Set(FoxiDesk.Core.Policy.PolicyNames.AllowRemoteRestart, 0));
+            Settings(vm, SettingsSection.Security, policy);
+            vm.Settings!.Unattended = UnattendedSettingsSummary.Build(null, installed: true, policy);
+        }));
+        yield return ("16-main-host-managed", () => Main(vm => vm.HostState = HostState.Managed));
         yield return ("44-main-settings-updates", () => Main(vm => Settings(vm, SettingsSection.Updates)));
         yield return ("45-main-settings-about", () => Main(vm => Settings(vm, SettingsSection.About)));
 
@@ -326,6 +338,8 @@ public static class ScreenshotRunner
             vm.AllowFiles = true;
             vm.AllowFileRead = true;
         }));
+        // S6-2: Grup İlkesi dosya izinlerini yasaklamış: iki dosya seçeneği de gösterilmez.
+        yield return ("64b-consent-policy-nofiles", () => Consent(SampleRequest("Ali Yılmaz — X Bilişim") with { OfferFileRead = false, OfferFileTransfer = false }, 23, null));
 
         var n = 80;
         foreach (var st in new[] { "connecting", "consent", "connected", "viewonly", "filedrop", "filexfer", "error", "fullscreen" })
@@ -473,7 +487,7 @@ public static class ScreenshotRunner
         vm.ModeBadgeTip = "Sunucu: 192.168.1.10:8443";
     }
 
-    private static void Settings(MainViewModel vm, SettingsSection section)
+    private static void Settings(MainViewModel vm, SettingsSection section, FoxiDesk.Core.Policy.HostPolicy? policy = null)
     {
         var s = new AppSettings
         {
@@ -484,7 +498,7 @@ public static class ScreenshotRunner
         };
         s.BlockedAt[Fp1] = new DateTimeOffset(2026, 11, 27, 10, 0, 0, TimeSpan.Zero);
         vm.Page = MainPage.Settings;
-        vm.Settings = new SettingsViewModel(s, "192.168.1.23") { Section = section, Theme = ThemeManager.Theme, Accent = ThemeManager.Accent };
+        vm.Settings = new SettingsViewModel(s, "192.168.1.23", policy) { Section = section, Theme = ThemeManager.Theme, Accent = ThemeManager.Accent };
         if (section == SettingsSection.General) vm.Settings.DisplayName = "Ayşe Demir — Muhasebe ";
     }
 
